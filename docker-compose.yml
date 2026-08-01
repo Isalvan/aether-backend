@@ -1,0 +1,87 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: aether-backend-app
+    container_name: aether_backend_app
+    restart: unless-stopped
+    working_dir: /var/www/html
+    environment:
+      SERVICE_NAME: app
+      APP_ENV: local
+    volumes:
+      - .:/var/www/html
+    networks:
+      - aether_network
+    depends_on:
+      - postgres
+      - redis
+      - rabbitmq
+
+  web:
+    image: nginx:alpine
+    container_name: aether_backend_web
+    restart: unless-stopped
+    ports:
+      - "8000:80"
+    volumes:
+      - .:/var/www/html
+      - ./docker/nginx/conf.d:/etc/nginx/conf.d
+    networks:
+      - aether_network
+    depends_on:
+      - app
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: aether_backend_postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-aether_backend}
+      POSTGRES_USER: ${DB_USERNAME:-aether_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-secret}
+    volumes:
+      - aether_postgres_data:/var/lib/postgresql/data
+    networks:
+      - aether_network
+
+  redis:
+    image: redis:alpine
+    container_name: aether_backend_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - aether_redis_data:/data
+    networks:
+      - aether_network
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: aether_backend_rabbitmq
+    restart: unless-stopped
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-guest}
+    volumes:
+      - aether_rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - aether_network
+
+networks:
+  aether_network:
+    driver: bridge
+
+volumes:
+  aether_postgres_data:
+    driver: local
+  aether_redis_data:
+    driver: local
+  aether_rabbitmq_data:
+    driver: local
