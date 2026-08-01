@@ -2,13 +2,24 @@
 
 namespace Platform\System\Http\Controllers;
 
+use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
+use OpenApi\Attributes as OA;
 
 class HealthCheckController extends Controller
 {
+    #[OA\Get(
+        path: '/api/v1/health',
+        summary: 'Endpoint de salud del sistema',
+        description: 'Devuelve el estado de conectividad con PostgreSQL, Redis y RabbitMQ.',
+        tags: ['System'],
+        responses: [
+            new OA\Response(response: 200, description: 'Todos los servicios están operativos'),
+            new OA\Response(response: 503, description: 'Uno o más servicios fallaron la comprobación de salud')
+        ]
+    )]
     public function __invoke(): JsonResponse
     {
         $status = [
