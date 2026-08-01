@@ -1,0 +1,24 @@
+includes:
+    - vendor/larastan/larastan/extension.neon
+
+parameters:
+
+    paths:
+        - app
+        - src
+        - bootstrap
+        - config
+        - routes
+
+    # Level 5 analysis rule level for strict type checking
+    level: 5
+
+    parallel:
+        maximumNumberOfProcesses: 1
+
+    ignoreErrors:
+        - '#Trait Platform\\System\\Traits\\HasUuidV7 is used zero times#'
+
+    excludePaths:
+        - storage
+        - vendor

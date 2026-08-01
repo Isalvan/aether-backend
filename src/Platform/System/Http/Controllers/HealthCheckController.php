@@ -64,8 +64,8 @@ class HealthCheckController extends Controller
     {
         try {
             $connection = @fsockopen(
-                config('queue.connections.rabbitmq.host', env('RABBITMQ_HOST', 'rabbitmq')),
-                config('queue.connections.rabbitmq.port', env('RABBITMQ_PORT', 5672)),
+                (string) config('queue.connections.rabbitmq.host', 'rabbitmq'),
+                (int) config('queue.connections.rabbitmq.port', 5672),
                 $errno,
                 $errstr,
                 2
