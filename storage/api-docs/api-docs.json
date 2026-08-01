@@ -1,0 +1,34 @@
+{
+    "openapi": "3.0.0",
+    "info": {
+        "title": "Aether Backend API",
+        "description": "API central del ecosistema Aether (Monolito Modular)",
+        "version": "1.0.0"
+    },
+    "paths": {
+        "/api/v1/health": {
+            "get": {
+                "tags": [
+                    "System"
+                ],
+                "summary": "Endpoint de salud del sistema",
+                "description": "Devuelve el estado de conectividad con PostgreSQL, Redis y RabbitMQ.",
+                "operationId": "fa9db7a0642e2e0d6ecb20b965c5a01d",
+                "responses": {
+                    "200": {
+                        "description": "Todos los servicios están operativos"
+                    },
+                    "503": {
+                        "description": "Uno o más servicios fallaron la comprobación de salud"
+                    }
+                }
+            }
+        }
+    },
+    "tags": [
+        {
+            "name": "System",
+            "description": "System"
+        }
+    ]
+}
