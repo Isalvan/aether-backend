@@ -909,7 +909,21 @@ La migración de autenticación puede requerir que los usuarios restablezcan su 
 
 # 24. Convenciones de desarrollo
 
-* Código, clases, variables, eventos, commits y nombres técnicos en inglés.
+## 24.1. Flujo de trabajo en Git (Modus Operandi)
+
+1. **Creación de Issue**: Todo trabajo, funcionalidad o corrección debe comenzar creando una **Issue** en GitHub que describa el requisito o problema a resolver.
+2. **Nomenclatura de Ramas**: Cada rama de desarrollo debe crearse a partir de un Issue utilizando la siguiente estructura de nombres:
+   - `<tipo>/<numero_issue>/<descripcion_corta>` (ejemplo: `feat/12/user-authentication` o `fix/45/redis-connection-timeout`).
+   - Los tipos permitidos son: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`.
+3. **Conventional Commits**: Los mensajes de commit deben seguir la estructura `<tipo>: #<numero_issue> - <Descripcion en español>` (ejemplo: `docs: #1 - Añadir convenciones del flujo de git`, `feat: #12 - Añadir endpoint de registro de usuarios`).
+   - Excepcionalmente, si no hay número de issue se utilizará `<tipo>: <Descripcion en español>` (ejemplo: `docs: Actualizar flujo de desarrollo`).
+4. **Pull Request (PR)**: Al finalizar el trabajo en la rama:
+   - Se abrirá un **Pull Request** hacia la rama `main`.
+   - El PR debe vincular explícitamente el Issue correspondiente (utilizando palabras clave como `Closes #numero_issue` o `Fixes #numero_issue`).
+   - El PR debe incluir un **resumen claro** de los cambios realizados, qué se ha probado y cualquier aspecto relevante para revisión.
+
+## 24.2. Reglas generales de código
+
 * Textos visibles preparados para internacionalización.
 * Usar funcionalidades nativas de Laravel cuando sean suficientes.
 * No añadir dependencias sin justificar su necesidad.
