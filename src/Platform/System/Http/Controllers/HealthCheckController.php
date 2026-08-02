@@ -17,7 +17,7 @@ class HealthCheckController extends Controller
         tags: ['System'],
         responses: [
             new OA\Response(response: 200, description: 'Todos los servicios están operativos'),
-            new OA\Response(response: 503, description: 'Uno o más servicios fallaron la comprobación de salud')
+            new OA\Response(response: 503, description: 'Uno o más servicios fallaron la comprobación de salud'),
         ]
     )]
     public function __invoke(): JsonResponse
@@ -44,6 +44,7 @@ class HealthCheckController extends Controller
     {
         try {
             DB::connection()->getPdo();
+
             return ['status' => 'ok', 'driver' => 'postgresql'];
         } catch (\Throwable $e) {
             return ['status' => 'error', 'message' => $e->getMessage()];
@@ -54,6 +55,7 @@ class HealthCheckController extends Controller
     {
         try {
             Redis::ping();
+
             return ['status' => 'ok'];
         } catch (\Throwable $e) {
             return ['status' => 'error', 'message' => $e->getMessage()];
@@ -73,6 +75,7 @@ class HealthCheckController extends Controller
 
             if ($connection) {
                 fclose($connection);
+
                 return ['status' => 'ok'];
             }
 

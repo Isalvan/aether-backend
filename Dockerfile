@@ -1,32 +1,39 @@
-FROM php:8.2-fpm
+FROM php:8.4-fpm-alpine
 
-# Instalar dependencias del sistema
-RUN apt-get update && apt-get install -y \
+ARG WWWUSER=1000
+ARG WWWGROUP=1000
+
+# Instalar dependencias del sistema y extensiones PHP para Alpine
+RUN apk add --no-cache \
+    bash \
     git \
     curl \
     libpng-dev \
-    libonig-dev \
+    oniguruma-dev \
     libxml2-dev \
     libzip-dev \
-    libpq-dev \
+    postgresql-dev \
     zip \
-    unzip
+    unzip \
+    linux-headers \
+    $PHPIZE_DEPS
 
-# Limpiar cache
-RUN apt-get clean && rm -rf /var/lib/apt/lists/*
-
-# Instalar extensiones PHP requeridas por Laravel y Redis
-RUN docker-php-ext-install pdo_pgsql mbstring exif pcntl bcmath gd zip
+# Instalar extensiones PHP
+RUN docker-php-ext-install pdo_pgsql mbstring exif pcntl bcmath gd zip sockets
 RUN pecl install redis && docker-php-ext-enable redis
 
-# Obtener la versión más reciente de Composer
-COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
+# Obtener Composer desde imagen fija de release
+COPY --from=composer:2.8 /usr/bin/composer /usr/bin/composer
 
-# Directorio de trabajo
+# Configurar usuario no root
+RUN addgroup -g ${WWWGROUP} appuser && \
+    adduser -u ${WWWUSER} -G appuser -s /bin/sh -D appuser
+
 WORKDIR /var/www/html
 
-# Ajustar permisos
-RUN chown -R www-data:www-data /var/www/html
+RUN chown -R appuser:appuser /var/www/html
+
+USER appuser
 
 EXPOSE 9000
 CMD ["php-fpm"]
