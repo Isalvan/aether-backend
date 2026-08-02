@@ -361,6 +361,7 @@ No se expondrán identificadores incrementales sensibles a los clientes.
 
 * Timestamps almacenados en UTC.
 * Fechas intercambiadas mediante ISO 8601.
+* Los Enums respaldados (Backed Enums) pertenecen a su entidad correspondiente y llevarán el prefijo del nombre de la entidad (ej: `UserStatus` para la entidad `User`, `WalletType` para la entidad `Wallet`).
 * Importes monetarios almacenados como enteros en su unidad mínima o mediante tipos decimales controlados; nunca como `float`.
 * Las operaciones financieras deben incluir moneda explícita.
 * Las migraciones deben ser reversibles cuando resulte seguro.

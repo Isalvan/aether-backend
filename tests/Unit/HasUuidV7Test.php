@@ -1,8 +1,8 @@
 <?php
 
-use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
+use Platform\Identity\Models\User;
 use Platform\System\Traits\HasUuidV7;
 
 class TestDummyUuidModel extends Model
