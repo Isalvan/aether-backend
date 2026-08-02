@@ -27,8 +27,12 @@ return new class extends Migration
             $table->softDeletes();
         });
 
-        // Garantizar unicidad case-insensitive del e-mail a nivel de PostgreSQL
-        DB::statement('CREATE UNIQUE INDEX users_email_unique ON users (LOWER(email));');
+        // Restricciones de valor a nivel de motor de PostgreSQL
+        DB::statement("ALTER TABLE users ADD CONSTRAINT users_status_check CHECK (status IN ('active', 'disabled', 'deleted'));");
+        DB::statement("ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin', 'user'));");
+
+        // Garantizar unicidad case-insensitive y sin espacios del e-mail a nivel de PostgreSQL
+        DB::statement('CREATE UNIQUE INDEX users_email_unique ON users (LOWER(TRIM(email)));');
 
         Schema::create('password_reset_tokens', function (Blueprint $table) {
             $table->string('email')->primary();

@@ -59,13 +59,51 @@ it('provides helper methods for account status checks', function () {
         ->and($deletedUser->isDeleted())->toBeTrue();
 });
 
-it('supports soft deletes without physically removing the record from database', function () {
+it('supports soft deletes without physically removing the record from database and updates status to deleted', function () {
     $user = UserFactory::new()->create();
     $userId = $user->id;
 
+    expect($user->status)->toBe(UserStatus::ACTIVE);
+
     $user->delete();
 
+    $softDeletedUser = User::withTrashed()->find($userId);
+
     expect(User::find($userId))->toBeNull()
-        ->and(User::withTrashed()->find($userId))->not()->toBeNull()
-        ->and(User::withTrashed()->find($userId)->trashed())->toBeTrue();
+        ->and($softDeletedUser)->not()->toBeNull()
+        ->and($softDeletedUser->trashed())->toBeTrue()
+        ->and($softDeletedUser->status)->toBe(UserStatus::DELETED)
+        ->and($softDeletedUser->isDeleted())->toBeTrue();
+});
+
+it('enforces email uniqueness including surrounding spaces at PostgreSQL database level', function () {
+    UserFactory::new()->create(['email' => 'user@mail.com']);
+
+    expect(fn () => Illuminate\Support\Facades\DB::table('users')->insert([
+        'id' => (string) Str::uuid7(),
+        'name' => 'Duplicate Test',
+        'email' => '  USER@MAIL.COM  ',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]))->toThrow(QueryException::class);
+});
+
+it('enforces check constraints for status and role at PostgreSQL database level', function () {
+    expect(fn () => Illuminate\Support\Facades\DB::table('users')->insert([
+        'id' => (string) Str::uuid7(),
+        'name' => 'Invalid Status',
+        'email' => 'invalidstatus@mail.com',
+        'status' => 'invalid_status_value',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]))->toThrow(QueryException::class);
+
+    expect(fn () => Illuminate\Support\Facades\DB::table('users')->insert([
+        'id' => (string) Str::uuid7(),
+        'name' => 'Invalid Role',
+        'email' => 'invalidrole@mail.com',
+        'role' => 'super_god_role',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]))->toThrow(QueryException::class);
 });

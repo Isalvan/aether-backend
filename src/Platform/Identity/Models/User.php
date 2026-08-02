@@ -19,6 +19,23 @@ class User extends Authenticatable
 {
     use HasFactory, HasUuidV7, Notifiable, SoftDeletes;
 
+    protected static function boot(): void
+    {
+        parent::boot();
+
+        static::deleting(function (User $user) {
+            $user->status = UserStatus::DELETED;
+            $user->saveQuietly();
+        });
+
+        static::restoring(function (User $user) {
+            if ($user->status === UserStatus::DELETED) {
+                $user->status = UserStatus::ACTIVE;
+                $user->saveQuietly();
+            }
+        });
+    }
+
     /**
      * The attributes that are mass assignable.
      *
