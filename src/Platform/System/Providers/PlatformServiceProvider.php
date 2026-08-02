@@ -4,6 +4,7 @@ namespace Platform\System\Providers;
 
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
+use Platform\System\Http\Controllers\HealthCheckController;
 
 class PlatformServiceProvider extends ServiceProvider
 {
@@ -21,7 +22,7 @@ class PlatformServiceProvider extends ServiceProvider
     {
         Route::prefix('api/v1')
             ->group(function () {
-                Route::get('/health', \Platform\System\Http\Controllers\HealthCheckController::class);
+                Route::get('/health', HealthCheckController::class);
             });
     }
 }

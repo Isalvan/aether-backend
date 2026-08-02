@@ -16,8 +16,7 @@ parameters:
     parallel:
         maximumNumberOfProcesses: 1
 
-    ignoreErrors:
-        - '#Trait Platform\\System\\Traits\\HasUuidV7 is used zero times#'
+    ignoreErrors: []
 
     excludePaths:
         - storage

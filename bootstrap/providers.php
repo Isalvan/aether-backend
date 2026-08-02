@@ -1,9 +1,11 @@
 <?php
 
 use App\Providers\AppServiceProvider;
+use L5Swagger\L5SwaggerServiceProvider;
+use Platform\System\Providers\PlatformServiceProvider;
 
 return [
     AppServiceProvider::class,
-    Platform\System\Providers\PlatformServiceProvider::class,
-    L5Swagger\L5SwaggerServiceProvider::class,
+    PlatformServiceProvider::class,
+    L5SwaggerServiceProvider::class,
 ];

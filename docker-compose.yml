@@ -15,12 +15,15 @@ services:
     networks:
       - aether_network
     depends_on:
-      - postgres
-      - redis
-      - rabbitmq
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
 
   web:
-    image: nginx:alpine
+    image: nginx:1.26-alpine
     container_name: aether_backend_web
     restart: unless-stopped
     ports:
@@ -34,7 +37,7 @@ services:
       - app
 
   postgres:
-    image: postgres:15-alpine
+    image: postgres:15.10-alpine
     container_name: aether_backend_postgres
     restart: unless-stopped
     ports:
@@ -43,24 +46,34 @@ services:
       POSTGRES_DB: ${DB_DATABASE:-aether_backend}
       POSTGRES_USER: ${DB_USERNAME:-aether_user}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-secret}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-aether_user} -d ${DB_DATABASE:-aether_backend}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
     volumes:
       - aether_postgres_data:/var/lib/postgresql/data
     networks:
       - aether_network
 
   redis:
-    image: redis:alpine
+    image: redis:7.4-alpine
     container_name: aether_backend_redis
     restart: unless-stopped
     ports:
       - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
     volumes:
       - aether_redis_data:/data
     networks:
       - aether_network
 
   rabbitmq:
-    image: rabbitmq:3-management-alpine
+    image: rabbitmq:3.13-management-alpine
     container_name: aether_backend_rabbitmq
     restart: unless-stopped
     ports:
@@ -69,6 +82,11 @@ services:
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-guest}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
     volumes:
       - aether_rabbitmq_data:/var/lib/rabbitmq
     networks:
