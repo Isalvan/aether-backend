@@ -58,3 +58,7 @@ El 2026-09-16, en Docker Desktop y contra `aether_backend_testing`, Pest complet
 ## Trabajo F0.3 (verificación local)
 
 D-01, D-02 y D-03 quedaron aceptadas en ADR-0001. Se añadió la unicidad parcial del correo para cuentas no eliminadas, la exigencia de cuenta activa al aceptar y el consumo con `lockForUpdate()` dentro de una transacción. La prueba `ZZInvitationConcurrencyTest` ejerce el bloqueo con dos conexiones PostgreSQL reales. Verificación final: Pest 27 pruebas y 67 aserciones, Larastan sin errores con `--memory-limit=512M` y Pint correcto en 50 archivos. F0.3 queda verificada localmente.
+
+## Trabajo F1.I1 (implementación en progreso)
+
+Sanctum v4 quedó instalado y publicado, con `statefulApi`, cookie CSRF, CORS con credenciales y orígenes explícitos. `SanctumContractTest` pasa 3 pruebas y 8 aserciones. Registro, login, logout e identidad siguen fuera de esta unidad y no se presentan como endpoints disponibles.

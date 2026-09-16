@@ -6,6 +6,7 @@
 - `GET /up`: salud proporcionada por Laravel.
 - `/api/documentation`: Swagger UI configurada por L5 Swagger.
 - `/`: página inicial del framework.
+- `GET /sanctum/csrf-cookie`: cookie CSRF para clientes de primera parte; no autentica por sí sola.
 
 No hay endpoints de usuarios, invitaciones, login, aplicaciones, Flowt o Zenith. `routes/api.php` está vacío. La disponibilidad en ejecución se verifica con `route:list` y peticiones, no solo leyendo estos archivos.
 
@@ -22,6 +23,13 @@ El formato común de errores, paginación y correlación se cierra en I1 antes d
 Registro con invitación, inicio/cierre de sesión e identidad actual. Por operación fijar método, URL, datos, respuestas, requisitos de sesión/CSRF, validación, rate limiting y ejemplos sin datos reales. Esta lista no asigna rutas definitivas ni declara operaciones disponibles.
 
 La sesión de primera parte usa Sanctum con cookies; no sustituirla por tokens persistentes en localStorage. La cookie de sesión es HttpOnly; la cookie CSRF que lea el cliente sigue el mecanismo del framework y no es una credencial de sesión.
+
+## I1 — contrato de sesión
+
+- Sanctum está instalado y el middleware `statefulApi` está activo para rutas API.
+- `SANCTUM_STATEFUL_DOMAINS` define los hosts de frontends de primera parte.
+- `CORS_ALLOWED_ORIGINS` define orígenes explícitos; se envían credenciales y nunca se usa `*`.
+- Registro, login, logout e identidad actual se implementan en I2–I3; esta tarea solo deja preparado y probado el contrato de cookies/CSRF/CORS.
 
 ## OpenAPI
 
