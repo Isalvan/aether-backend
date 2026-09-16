@@ -13,7 +13,7 @@ Una tarea pequeña y un hito de producto activo. Cumplir criterios, verificar y 
 | ID | Trabajo | Terminado cuando |
 | --- | --- | --- |
 | F0.1 | Aislar PostgreSQL de pruebas | Base exclusiva, configuración efectiva y cachés comprobadas; suite no toca desarrollo; procedimiento reproducible |
-| F0.2 | Verificar fundamentos e invitaciones | Docker inicia; migraciones en base aislada; Pest, Larastan y Pint comprobados; resultados registrados |
+| F0.2 | Verificar fundamentos e invitaciones | Docker inicia; migraciones en base aislada; Pest, Larastan y Pint comprobados; resultados registrados (verificación local 2026-09-16) |
 | F0.3 | Cerrar diferencias de Identity | D-01, D-02 y D-03 resueltas; revisados expiración, doble consumo y concurrencia de invitaciones |
 | F0.4 | Preparar integración existente | Rama de invitaciones revisada y verificaciones adjuntas; consultar PR si se trabaja con GitHub; registrar integración cuando ocurra |
 
