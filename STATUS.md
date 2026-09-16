@@ -55,6 +55,6 @@ En la rama `chore/aislar-base-pruebas` se añadió la configuración de PHPUnit 
 
 El 2026-09-16, en Docker Desktop y contra `aether_backend_testing`, Pest completo pasó con 15 pruebas y 38 aserciones. Larastan pasó con `--memory-limit=512M`; el límite predeterminado de 128M provocó un crash sin diagnóstico de código. Pint detectó un único problema en `tests/Feature/UserTest.php`, se corrigió con Pint sobre ese archivo y la comprobación final pasó en 38 archivos. F0.2 queda verificada localmente.
 
-## Trabajo F0.3 (implementación en progreso)
+## Trabajo F0.3 (verificación local)
 
-D-01, D-02 y D-03 quedaron aceptadas en ADR-0001. Se añadió la unicidad parcial del correo para cuentas no eliminadas, la exigencia de cuenta activa al aceptar y la prueba de doble consumo; la implementación usa `lockForUpdate()` dentro de una transacción. Las pruebas de invitaciones pasan 10/25 y las de usuarios 10/22. Falta una prueba de dos procesos/conexiones que ejerza la carrera completa sobre una fila ya confirmada fuera de la transacción de `RefreshDatabase`; F0.3 no se declara cerrada hasta verificar ese criterio.
+D-01, D-02 y D-03 quedaron aceptadas en ADR-0001. Se añadió la unicidad parcial del correo para cuentas no eliminadas, la exigencia de cuenta activa al aceptar y el consumo con `lockForUpdate()` dentro de una transacción. La prueba `ZZInvitationConcurrencyTest` ejerce el bloqueo con dos conexiones PostgreSQL reales. Verificación final: Pest 27 pruebas y 67 aserciones, Larastan sin errores con `--memory-limit=512M` y Pint correcto en 50 archivos. F0.3 queda verificada localmente.
