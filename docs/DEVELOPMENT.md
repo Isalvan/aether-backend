@@ -31,15 +31,16 @@ Compose publica puertos sin restringirlos explícitamente a loopback. Revisar la
 
 ## Pruebas: requisito previo pendiente (F0.1)
 
-Actualmente `phpunit.xml` señala `aether_backend` y varios tests usan `RefreshDatabase`, que reconstruye tablas. **No ejecutar la suite con esa configuración contra una base con datos.** Un `--env=testing` por sí solo no garantiza aislamiento.
+Actualmente varios tests usan `RefreshDatabase`, que reconstruye tablas. La configuración de PHPUnit apunta a `aether_backend_testing` y `aether_testing_user`; **no ejecutar la suite si la guardia previa informa otra conexión**. Un `--env=testing` por sí solo no garantiza aislamiento.
 
 La tarea F0.1 debe:
 
-1. Crear una base exclusiva, por ejemplo `aether_backend_testing`, con permisos limitados a esa base.
-2. Ajustar la configuración de pruebas, comprobar precedencia de variables y eliminar configuración cacheada del entorno local cuando corresponda.
-3. Añadir una comprobación que falle antes de migrar si el destino no es de pruebas.
-4. Confirmar la conexión efectiva sin volcar contraseñas y comprobar que los datos de desarrollo permanecen intactos.
-5. Documentar la creación y recreación de la base aislada.
+1. En un volumen PostgreSQL nuevo, `docker/postgres/init-testing.sql` crea automáticamente la base `aether_backend_testing` y el usuario limitado `aether_testing_user`.
+2. Para un volumen existente, crear la base y permisos ejecutando ese SQL como administrador dentro del contenedor PostgreSQL; no borrar el volumen de desarrollo.
+3. Limpiar la caché antes de probar: `docker compose exec app php artisan config:clear`.
+4. La guardia de `tests/bootstrap.php` comprueba entorno, driver, base, usuario y conexión efectiva antes de cargar cualquier test o `RefreshDatabase`; falla sin mostrar contraseñas.
+5. Verificar que la base de desarrollo conserva un marcador sintético tras migrar la base de pruebas y que el usuario de pruebas no puede conectarse a ella.
+6. Documentar cada creación o recreación en el registro de la tarea, sin copiar credenciales a salidas públicas.
 
 Este documento define el requisito; la configuración aún no está corregida. Las pruebas de health necesitan PostgreSQL, Redis y RabbitMQ, aunque las de negocio utilicen cola sync.
 

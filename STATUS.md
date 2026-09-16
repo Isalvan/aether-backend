@@ -46,3 +46,7 @@ Sanctum, Socialite/Google, registro, login/logout, sesión actual, revocación, 
 Revisados código, migraciones, tests, configuración, historial y diff. No se ejecutaron Pest, Larastan o Pint. PHP no estaba en PATH y Docker no ofrecía motor accesible durante la auditoría previa de esta sesión. No demuestra fallo del código ni ausencia de despliegue externo.
 
 No hay un porcentaje de avance medible. Actualizar esta fotografía con fecha, commit, comandos y resultados cuando se verifique el entorno.
+
+## Trabajo F0.1 (implementación pendiente de verificación)
+
+En la rama `chore/aislar-base-pruebas` se añadió la configuración de PHPUnit para `aether_backend_testing`/`aether_testing_user`, una guardia previa en `tests/bootstrap.php`, la inicialización Docker de la base aislada y el procedimiento documentado. `git diff --check` no reportó errores. PHP no está disponible en el PATH del host y Docker mostró restricciones de acceso a su configuración; todavía no se ha demostrado la creación de la base, la ejecución de migraciones ni la integridad de los datos de desarrollo. F0.1 no está completada.
