@@ -89,6 +89,16 @@ it('enforces email uniqueness including surrounding spaces at PostgreSQL databas
     ]))->toThrow(QueryException::class);
 });
 
+it('allows explicit email reuse after soft deleting the previous account', function () {
+    $deletedUser = UserFactory::new()->create(['email' => 'reusable@aether.local']);
+    $deletedUser->delete();
+
+    $replacement = UserFactory::new()->create(['email' => 'REUSABLE@AETHER.LOCAL']);
+
+    expect($replacement->email)->toBe('reusable@aether.local')
+        ->and(User::withTrashed()->where('email', 'reusable@aether.local')->count())->toBe(2);
+});
+
 it('enforces check constraints for status and role at PostgreSQL database level', function () {
     expect(fn () => DB::table('users')->insert([
         'id' => (string) Str::uuid7(),

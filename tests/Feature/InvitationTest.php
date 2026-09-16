@@ -90,6 +90,27 @@ it('accepts an invitation transactionally for matching user', function () {
         ->and($acceptedInvitation->accepted_by_user_id)->toBe($user->id);
 });
 
+it('does not consume an invitation twice', function () {
+    $createAction = app(CreateInvitation::class);
+    $acceptAction = app(AcceptInvitation::class);
+
+    $result = $createAction->execute('twice@aether.local');
+    $user = UserFactory::new()->create(['email' => 'twice@aether.local']);
+
+    $acceptAction->execute($result['token'], $user);
+
+    expect(fn () => $acceptAction->execute($result['token'], $user))
+        ->toThrow(InvalidArgumentException::class);
+});
+
+it('rejects consuming an invitation for a disabled account', function () {
+    $result = app(CreateInvitation::class)->execute('disabled@aether.local');
+    $user = UserFactory::new()->disabled()->create(['email' => 'disabled@aether.local']);
+
+    expect(fn () => app(AcceptInvitation::class)->execute($result['token'], $user))
+        ->toThrow(InvalidArgumentException::class);
+});
+
 it('prevents consuming an invitation with a non-matching user email', function () {
     $createAction = app(CreateInvitation::class);
     $acceptAction = app(AcceptInvitation::class);

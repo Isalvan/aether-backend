@@ -34,6 +34,10 @@ class AcceptInvitation
                 throw new InvalidArgumentException('La invitación no está en estado pendiente (expirada, revocada o ya aceptada).');
             }
 
+            if (! $user->isActive()) {
+                throw new InvalidArgumentException('La cuenta no está activa.');
+            }
+
             $invitation->update([
                 'accepted_at' => now(),
                 'accepted_by_user_id' => $user->id,

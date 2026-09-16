@@ -10,9 +10,9 @@ El propietario confirmó el 2026-09-16: primer hito con invitaciones y contrase�
 
 | ID | Pregunta | Propuesta para evaluar | Cuándo resolver |
 | --- | --- | --- | --- |
-| D-01 | ¿Qué representa pending y cuándo se activa? | Evitar confundir invitación sin cuenta con cuenta pendiente; definir si falta verificar correo o aprobación y sus transiciones | F0.3, antes de registro |
-| D-02 | ¿Nombres de campos y reutilización de correo tras borrado? | Mantener name/password de Laravel; conservar unicidad global hasta definir recuperación y purga; corregir diseño si se acepta | F0.3, antes de nuevas migraciones de identidad |
-| D-03 | ¿Verificación y recuperación de correo en el MVP? | Separar notificaciones de producto de correo de seguridad; definir mecanismo, proveedor o procedimiento administrativo, prueba de propiedad y caducidad | Antes de abrir acceso real y del flujo afectado |
+| D-01 | ¿Qué representa pending y cuándo se activa? | Resuelta en ADR-0001: no se usa para invitaciones; queda reservada para activaciones futuras | Resuelta 2026-09-16 |
+| D-02 | ¿Nombres de campos y reutilización de correo tras borrado? | Resuelta en ADR-0001: `name/password` y unicidad parcial entre cuentas no eliminadas | Resuelta 2026-09-16 |
+| D-03 | ¿Verificación y recuperación de correo en el MVP? | Resuelta en ADR-0001: fuera de F0.3; gestión administrativa sin flujos parciales | Resuelta 2026-09-16 |
 | D-04 | ¿Cuándo actualizar PHP/Laravel? | Mantener runtime actual durante F0; evaluar compatibilidad y migración en tarea separada | Antes de cambiar dependencias/runtime |
 | D-05 | ¿Qué trabajos van a Redis o RabbitMQ? | Reservar RabbitMQ para integración relevante y outbox; documentar si Redis mantiene trabajos internos concretos | Antes del primer worker de negocio |
 | D-06 | ¿Cuál es la fuente OpenAPI? | Adoptar atributos PHP y generación reproducible, o YAML como fuente única con pipeline explícito; evitar edición manual de tres copias | I1 |

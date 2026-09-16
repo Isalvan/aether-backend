@@ -153,7 +153,7 @@ La vinculación de identidades debe evitar:
 
 ## 6.2. Estados de una cuenta
 
-Objetivo pendiente de precisar en D-01: definir qué condición mantiene una cuenta en `pending` y qué permite activarla. Una invitación aún no consumida no implica por sí sola que exista una cuenta. Actualmente el código solo admite `active`, `disabled` y `deleted`; no añadir un estado sin definir sus transiciones y pruebas.
+Según ADR-0001, una invitación válida crea/activa la cuenta directamente en `active`; `pending` queda reservado para futuras activaciones reales, como verificación de correo o aprobación administrativa. Una invitación aún no consumida no implica por sí sola que exista una cuenta.
 
 Como mínimo:
 
