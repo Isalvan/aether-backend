@@ -48,6 +48,7 @@ class User extends Authenticatable
         'avatar_url',
         'password',
         'status',
+        'role',
         'last_login_at',
     ];
 

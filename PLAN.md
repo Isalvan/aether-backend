@@ -26,8 +26,8 @@ Depende de F0.1–F0.3. Resultado: un invitado crea cuenta, entra, consulta su i
 | ID | Trabajo | Criterios de aceptación |
 | --- | --- | --- |
 | I1 | Contrato y Sanctum | OpenAPI definido; dominios explícitos; cookies, CSRF y CORS probados |
-| I2 | Registro invitado | Registro cerrado; correo/token coinciden; cuenta y consumo atómicos; token no reutilizable; errores sin enumeración; hash de contraseña; roles del cliente rechazados/ignorados |
-| I3 | Login, identidad, logout | Rotación al entrar, invalidación al salir, identidad mínima, rate limiting, fallos de credenciales y acceso anónimo probados |
+| I2 | Registro invitado | Registro cerrado; correo/token coinciden; cuenta y consumo atómicos; token no reutilizable; errores sin enumeración; hash de contraseña; roles del cliente rechazados/ignorados (verificado localmente 2026-09-16) |
+| I3 | Login, identidad, logout | Rotación al entrar, invalidación al salir, identidad mínima, rate limiting, fallos de credenciales y acceso anónimo probados (verificado localmente 2026-09-16) |
 | I4 | Estados y sesiones | Disabled/deleted bloquean también sesiones previas; pending según D-01; restauración sin reactivar credenciales antiguas |
 | I5 | Bootstrap y auditoría | Primer admin por proceso explícito y repetible; último admin protegido; acciones sensibles auditadas sin secretos |
 | I6 | Cierre | Pruebas API, negativas y aislamiento; contrato y recorrido manual documentados; calidad verificada |

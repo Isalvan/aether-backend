@@ -62,3 +62,7 @@ D-01, D-02 y D-03 quedaron aceptadas en ADR-0001. Se añadió la unicidad parcia
 ## Trabajo F1.I1 (implementación en progreso)
 
 Sanctum v4 quedó instalado y publicado, con `statefulApi`, cookie CSRF, CORS con credenciales y orígenes explícitos. `SanctumContractTest` pasa 3 pruebas y 8 aserciones. Registro, login, logout e identidad siguen fuera de esta unidad y no se presentan como endpoints disponibles.
+
+## Flujo F1.I2–I3 (verificación local)
+
+Implementado el flujo HTTP de primera parte: `POST /api/v1/auth/register` exige invitación válida y crea la cuenta activa; `POST /api/v1/auth/login` rota la sesión y rechaza credenciales inválidas o cuentas no activas; `GET /api/v1/auth/me` devuelve identidad mínima; `POST /api/v1/auth/logout` invalida sesión y token CSRF. Se aplican validación, rate limiting y rechazo de roles enviados por cliente. La suite completa pasa con 34 pruebas y 99 aserciones; Larastan y Pint también pasan. Verificación realizada en Docker contra la base aislada.

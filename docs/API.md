@@ -31,6 +31,15 @@ La sesión de primera parte usa Sanctum con cookies; no sustituirla por tokens p
 - `CORS_ALLOWED_ORIGINS` define orígenes explícitos; se envían credenciales y nunca se usa `*`.
 - Registro, login, logout e identidad actual se implementan en I2–I3; esta tarea solo deja preparado y probado el contrato de cookies/CSRF/CORS.
 
+## Flujo de acceso disponible (I2–I3)
+
+- `POST /api/v1/auth/register`: `name`, `email`, `password` e `invitation_token`; requiere cookie CSRF y crea una cuenta `active`.
+- `POST /api/v1/auth/login`: `email` y `password`; requiere cookie CSRF y establece sesión.
+- `GET /api/v1/auth/me`: requiere sesión Sanctum.
+- `POST /api/v1/auth/logout`: requiere sesión Sanctum y cookie CSRF; invalida la sesión.
+
+Las respuestas de validación son `422`, credenciales anónimas reciben `401` y el límite de autenticación es de 10 solicitudes por minuto y dirección IP. Verificación y recuperación por correo siguen fuera del MVP.
+
 ## OpenAPI
 
 Hay tres representaciones actuales: `docs/openapi/openapi.yaml`, atributos PHP y `storage/api-docs/api-docs.json`. Swagger está configurado para leer JSON de storage; editar el YAML no garantiza actualizar la UI.
