@@ -42,6 +42,8 @@ La tarea F0.1 debe:
 5. Verificar que la base de desarrollo conserva un marcador sintético tras migrar la base de pruebas y que el usuario de pruebas no puede conectarse a ella.
 6. Documentar cada creación o recreación en el registro de la tarea, sin copiar credenciales a salidas públicas.
 
+En una instalación existente, además de crear la base aislada, revoca `CONNECT` para `PUBLIC` en `aether_backend` y lo concede explícitamente a `aether_user`; así el usuario de pruebas no puede entrar por el permiso público predeterminado de PostgreSQL.
+
 Este documento define el requisito; la configuración aún no está corregida. Las pruebas de health necesitan PostgreSQL, Redis y RabbitMQ, aunque las de negocio utilicen cola sync.
 
 ## Comandos tras resolver aislamiento

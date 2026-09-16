@@ -10,6 +10,13 @@ if (! is_file($autoload)) {
 
 require $autoload;
 
+// Fijar el destino seguro antes de que Laravel o RefreshDatabase se inicialicen.
+putenv('APP_ENV=testing');
+putenv('DB_CONNECTION=pgsql');
+putenv('DB_DATABASE=aether_backend_testing');
+putenv('DB_USERNAME=aether_testing_user');
+putenv('DB_PASSWORD=testing_only_secret');
+
 $required = [
     'APP_ENV' => 'testing',
     'DB_CONNECTION' => 'pgsql',
@@ -17,8 +24,18 @@ $required = [
     'DB_USERNAME' => 'aether_testing_user',
 ];
 
+$environment = static function (string $key, ?string $default = null): ?string {
+    $value = getenv($key);
+
+    if ($value !== false) {
+        return $value;
+    }
+
+    return $_ENV[$key] ?? $_SERVER[$key] ?? $default;
+};
+
 foreach ($required as $key => $expected) {
-    if (getenv($key) !== $expected) {
+    if ($environment($key) !== $expected) {
         throw new RuntimeException("Ejecución abortada: {$key} no apunta al entorno aislado de pruebas.");
     }
 }
@@ -29,11 +46,11 @@ if (is_file($cachedConfig)) {
     throw new RuntimeException('Ejecución abortada: elimina la caché de configuración antes de ejecutar pruebas.');
 }
 
-$host = getenv('DB_HOST') ?: 'postgres';
-$port = getenv('DB_PORT') ?: '5432';
-$database = getenv('DB_DATABASE');
-$username = getenv('DB_USERNAME');
-$password = getenv('DB_PASSWORD') ?: '';
+$host = $environment('DB_HOST', 'postgres');
+$port = $environment('DB_PORT', '5432');
+$database = $environment('DB_DATABASE');
+$username = $environment('DB_USERNAME');
+$password = $environment('DB_PASSWORD', '');
 
 try {
     $pdo = new PDO(

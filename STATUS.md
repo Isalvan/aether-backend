@@ -47,6 +47,6 @@ Revisados código, migraciones, tests, configuración, historial y diff. No se e
 
 No hay un porcentaje de avance medible. Actualizar esta fotografía con fecha, commit, comandos y resultados cuando se verifique el entorno.
 
-## Trabajo F0.1 (implementación pendiente de verificación)
+## Trabajo F0.1 (verificación local)
 
-En la rama `chore/aislar-base-pruebas` se añadió la configuración de PHPUnit para `aether_backend_testing`/`aether_testing_user`, una guardia previa en `tests/bootstrap.php`, la inicialización Docker de la base aislada y el procedimiento documentado. `git diff --check` no reportó errores. PHP no está disponible en el PATH del host y Docker mostró restricciones de acceso a su configuración; todavía no se ha demostrado la creación de la base, la ejecución de migraciones ni la integridad de los datos de desarrollo. F0.1 no está completada.
+En la rama `chore/aislar-base-pruebas` se añadió la configuración de PHPUnit para `aether_backend_testing`/`aether_testing_user`, una guardia previa en `tests/bootstrap.php`, la inicialización Docker de la base aislada y el procedimiento documentado. El 2026-09-16, con Docker Desktop activo, `./vendor/bin/pest --list-tests` pasó la guardia y `./vendor/bin/pest tests/Feature/UserTest.php` pasó 9 pruebas; la base de desarrollo conservó sus 4 migraciones y el usuario de pruebas fue rechazado al intentar conectarse a ella. `git diff --check` no reportó errores. La suite completa, Larastan y Pint quedan para F0.2; F0.1 queda verificada localmente.
