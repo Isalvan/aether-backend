@@ -1,0 +1,48 @@
+# Estado del proyecto
+
+Revisión: 2026-09-16. Alcance: copia local, inspección estática, sin consultar GitHub en vivo ni entornos desplegados.
+
+## Resumen
+
+Fundamentos implementados y comienzo de Platform/Identity. Sin flujo de autenticación usable por los frontends. Flowt y Zenith solo contienen `.gitkeep`.
+
+La revisión partió de `fb05a1c`, rama `feat/8/implementar-sistema-invitaciones`. `main` local apuntaba a `04fce79`: invitaciones aún no integradas en ese main. `origin/*` son referencias locales, no una comprobación actual del remoto. Árbol limpio al comenzar; esta entrega modifica documentación.
+
+## Inventario
+
+| Área | Evidencia | Estado |
+| --- | --- | --- |
+| Laravel | Lock 12.64.0; Dockerfile PHP 8.4 | Configurado; ejecución no verificada |
+| Infraestructura | Compose: app, Nginx, PostgreSQL 15.10, Redis 7.4, RabbitMQ 3.13 | Definida |
+| Modularidad | Autoload Platform/Flowt/Zenith y PlatformServiceProvider | Estructura inicial |
+| Salud | HealthCheckController | Ruta implementada; RabbitMQ se comprueba por TCP |
+| Usuarios | User y migración users | UUIDv7, correo normalizado, rol, estados, soft delete |
+| Invitaciones | 5 acciones, modelo, migración y aether:invite | Lógica interna sin endpoints HTTP |
+| Calidad | Pest, Larastan nivel 5 y Pint | Configurados; resultados actuales desconocidos |
+| Datos | 4 migraciones, 9 tablas | Núcleo técnico, usuarios e invitaciones |
+| Pruebas | 6 archivos de casos + Pest.php y TestCase.php | 23 casos declarados; no ejecutados en esta revisión |
+| Sentry | Dependencia Composer | Integración y filtrado no certificados |
+| API | Health, /up, Swagger y rutas del framework | Sin API de negocio ni autenticación |
+
+`AcceptInvitation` recibe un usuario ya existente; no crea la cuenta. Los enums no constituyen autorización HTTP. Las tablas de sesiones y recuperación no implementan esos flujos.
+
+## Pendiente
+
+Sanctum, Socialite/Google, registro, login/logout, sesión actual, revocación, administración, catálogo de aplicaciones, acceso por usuario, auditoría, notificaciones, outbox, consumidores, CRM, Flowt, Zenith e importadores. No se observa CI ni configuración de producción en el repositorio inspeccionado.
+
+## Diferencias y riesgos
+
+1. `phpunit.xml` usa `aether_backend`, igual que desarrollo por defecto; existen pruebas `RefreshDatabase`. Aislar antes de ejecutar.
+2. Objetivo con `pending`; código con `active`, `disabled`, `deleted`. Falta su ciclo de vida.
+3. Diseño con `password_hash`/`display_name`; código con `password`/`name`. La unicidad actual también incluye cuentas borradas; el diseño propone índice parcial.
+4. Objetivo PHP 8.5/Laravel 13 frente a Docker PHP 8.4 y lock Laravel 12.64.0. Actualización separada, no implícita.
+5. `.env.example` usa Redis para colas; objetivo RabbitMQ para eventos relevantes. Sin outbox ni servicios worker/scheduler en Compose.
+6. Health expone mensajes de excepciones y solo prueba un puerto RabbitMQ. Endurecer antes de exposición pública.
+7. Compose publica puertos de los servicios de datos. Configuración local, no de producción.
+8. OpenAPI tiene YAML manual, atributos PHP y JSON de Swagger; falta cerrar política de generación.
+
+## Verificaciones
+
+Revisados código, migraciones, tests, configuración, historial y diff. No se ejecutaron Pest, Larastan o Pint. PHP no estaba en PATH y Docker no ofrecía motor accesible durante la auditoría previa de esta sesión. No demuestra fallo del código ni ausencia de despliegue externo.
+
+No hay un porcentaje de avance medible. Actualizar esta fotografía con fecha, commit, comandos y resultados cuando se verifique el entorno.

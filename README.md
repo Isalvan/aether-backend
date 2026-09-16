@@ -1,74 +1,42 @@
-# ⚡ Aether Backend
+# Aether Backend
 
-Aether Backend es el núcleo modular API RESTful construido con **Laravel 12/13 (PHP 8.4/8.5)** bajo una arquitectura de **Monolito Modular** (`Platform`, `Flowt`, `Zenith`).
+Backend central del ecosistema Aether: monolito modular Laravel con Platform, Flowt y Zenith. Actualmente existen fundamentos técnicos, usuarios e invitaciones internas; todavía no hay login ni API de negocio. Consulta el [estado comprobado](STATUS.md).
 
----
+## Por dónde empezar
 
-## 🚀 Requisitos Previos
+- [PLAN.md](PLAN.md): siguiente tarea e hitos con criterios de aceptación.
+- [PROJECT.md](PROJECT.md): qué debe ser el producto.
+- [AGENTS.md](AGENTS.md): instrucciones para agentes de IA.
+- [Documentación](docs/README.md): índice completo.
+- [CONTRIBUTING.md](CONTRIBUTING.md): cómo realizar y entregar cambios.
 
-- **Docker Desktop** (con Docker Engine y Docker Compose).
-- **Git**.
+Primer hito confirmado: acceso por invitación y contraseña. Google viene después. Próxima tarea técnica: F0.1, aislar PostgreSQL de pruebas.
 
----
+## Entorno
 
-## 🛠️ Instalación y Arranque Rápido
+El lock fija Laravel 12.64.0 y Docker usa PHP 8.4. Compose define Nginx, PostgreSQL 15.10, Redis 7.4 y RabbitMQ 3.13. Las versiones futuras de PROJECT son objetivos, no el runtime ya instalado.
 
-1. **Clonar el repositorio**:
-   ```bash
-   git clone https://github.com/Isalvan/aether-backend.git
-   cd aether-backend
-   ```
+Se necesitan Git y Docker Desktop con el motor activo. Desde esta carpeta, crear .env a partir de .env.example solo si no existe; revisar valores locales y seguir [DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-2. **Configurar variables de entorno**:
-   ```bash
-   cp .env.example .env
-   ```
+```sh
+docker compose up -d --build
+docker compose exec app composer install
+```
 
-3. **Levantar el entorno con Docker**:
-   ```bash
-   docker compose up -d --build
-   ```
+En una instalación nueva sin APP_KEY, generar la clave con Artisan dentro de app. Confirmar la base de destino antes de ejecutar migraciones. No regenerar claves de un entorno existente.
 
-4. **Ejecutar Migraciones y Seeds**:
-   ```bash
-   docker compose exec app php artisan migrate
-   ```
+## Comprobar la API
 
----
+- [Health](http://localhost:8000/api/v1/health)
+- [Laravel up](http://localhost:8000/up)
+- [Swagger](http://localhost:8000/api/documentation)
 
-## 🧪 Pruebas y Análisis Estático
+Solo son accesibles si el entorno está iniciado. Invitaciones se generan internamente mediante aether:invite; no hay registro HTTP todavía.
 
-- **Ejecutar Pruebas Unitarias e Integración (Pest)**:
-  ```bash
-  docker compose exec app ./vendor/bin/pest
-  ```
+## Pruebas
 
-- **Ejecutar Análisis Estático de Código (Larastan Nivel 5)**:
-  ```bash
-  docker compose exec app ./vendor/bin/phpstan analyse
-  ```
+Pest, Larastan y Pint están configurados. **Antes de ejecutar Pest, completar F0.1:** phpunit.xml apunta actualmente a la base de desarrollo por defecto y las pruebas pueden reconstruir tablas. Procedimiento y comandos en [DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-- **Formatear Código con Laravel Pint**:
-  ```bash
-  docker compose exec app ./vendor/bin/pint
-  ```
+## Producción
 
----
-
-## 🌐 Endpoints y Documentación Swagger
-
-- **Swagger UI**: [http://localhost:8000/api/documentation](http://localhost:8000/api/documentation)
-- **Health Check Endpoint**: [http://localhost:8000/api/v1/health](http://localhost:8000/api/v1/health)
-- **Laravel Up Health Check**: [http://localhost:8000/up](http://localhost:8000/up)
-
----
-
-## 🔌 Servicios y Puertos Locales
-
-| Servicio | Puerto Host | Descripción |
-| :--- | :--- | :--- |
-| **Nginx Web** | `8000` | Servidor HTTP / Reverse Proxy |
-| **PostgreSQL** | `5432` | Base de datos relacional (v15) |
-| **Redis** | `6379` | Caché y Queue interna (v7.4) |
-| **RabbitMQ** | `5672` | Broker de eventos de integración |
-| **RabbitMQ Dashboard**| `15672` | Panel de gestión Web de RabbitMQ |
+El Compose actual es local. El despliegue requiere configuración y comprobaciones de [OPERATIONS.md](docs/OPERATIONS.md). No publicar directamente los servicios de datos.

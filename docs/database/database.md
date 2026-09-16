@@ -1,10 +1,12 @@
-Aether Backend — Database Design
+# Aether Backend — Database Design
+
+> Diseño objetivo, no inventario del esquema desplegado. Revisión documental: 2026-09-16. Consultar [DATABASE.md](../../DATABASE.md) para la implementación actual y las diferencias conocidas. `password_hash`/`display_name`, `pending`, unicidad de correo tras borrado y tipos temporales requieren reconciliación antes de nuevas migraciones. Las secciones de Flowt y Zenith se conservan como diseño de trabajo; validar el código fuente legacy antes de fijar importadores. No están implementadas por figurar aquí.
 
 1. Purpose
 
 This document defines the target PostgreSQL data model for Aether Backend.It covers the shared Platform, Flowt, Zenith, asynchronous infrastructure,data ownership, integrity rules, indexes, deletion policies, derived data,and the migration strategy from the current Firebase/Firestore projects.
 
-This is the authoritative database design. Application code, migrations,imports, API contracts, and background workers must follow it unless a laterArchitectural Decision Record explicitly replaces a decision.
+This is the target database design, subordinate to PROJECT.md and explicit owner decisions. Existing implementation differences are tracked in DATABASE.md and docs/decisions/README.md. Resolve them before implementation; do not silently rename existing columns or rewrite deployed migrations. Accepted architectural decisions must update the affected specification.
 
 The design is intentionally relational. Existing Firestore documents must notbe converted one-to-one into PostgreSQL tables without applying the boundariesand invariants defined here.
 

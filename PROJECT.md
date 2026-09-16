@@ -1,5 +1,15 @@
 # Aether Backend
 
+> Especificación de producto y arquitectura objetivo. Revisada documentalmente el 2026-09-16. Describe lo que debe construirse; no acredita su implementación. El estado comprobado está en [STATUS.md](STATUS.md), el trabajo ordenado en [PLAN.md](PLAN.md) y las reglas de agentes en [AGENTS.md](AGENTS.md). Índice: [docs/README.md](docs/README.md).
+
+## Autoridad y alcance de la documentación
+
+Las instrucciones explícitas del propietario tienen prioridad. Este documento define los requisitos del producto; las decisiones aceptadas deben actualizarlo cuando lo modifiquen. El código y las migraciones describen la implementación existente. Si difieren, registrar la brecha y resolverla en la tarea correspondiente, sin confundir objetivo con funcionalidad disponible.
+
+El diseño detallado de base de datos desarrolla estos requisitos, pero contiene diferencias pendientes respecto al núcleo implementado. [DATABASE.md](DATABASE.md) las identifica. Las propuestas de [decisiones](docs/decisions/README.md) no son aprobaciones implícitas.
+
+Orden confirmado por el propietario el 2026-09-16: primer hito de acceso con invitaciones y correo/contraseña; Google en el siguiente hito. El desglose operativo de PLAN no sustituye las seis fases de producto de la sección 22.
+
 ## 1. Propósito de este documento
 
 Este documento define la visión, objetivos, arquitectura, tecnologías, requisitos y reglas de desarrollo de Aether Backend.
@@ -142,6 +152,8 @@ La vinculación de identidades debe evitar:
 * Enumeración de usuarios mediante mensajes de error.
 
 ## 6.2. Estados de una cuenta
+
+Objetivo pendiente de precisar en D-01: definir qué condición mantiene una cuenta en `pending` y qué permite activarla. Una invitación aún no consumida no implica por sí sola que exista una cuenta. Actualmente el código solo admite `active`, `disabled` y `deleted`; no añadir un estado sin definir sus transiciones y pruebas.
 
 Como mínimo:
 
@@ -511,6 +523,8 @@ Los módulos no deben implementar sistemas de notificaciones paralelos.
 
 ## 14.1. Backend
 
+La lista siguiente es el objetivo tecnológico original. La base implementada usa PHP 8.4 en Docker y Laravel 12.64.0 en el lock; Sanctum y Socialite aún no están instalados. La actualización a PHP 8.5/Laravel 13 se evalúa en una tarea independiente (D-04), sin asumir que es necesaria para retomar el desarrollo.
+
 * PHP 8.5.
 * Laravel 13.
 * Composer.
@@ -530,6 +544,8 @@ Los módulos no deben implementar sistemas de notificaciones paralelos.
 * Pruebas de arquitectura para proteger límites entre módulos cuando resulte útil.
 
 ## 14.3. Infraestructura
+
+El entorno local actual utiliza Nginx. Caddy y la topología de producción que se describen aquí siguen pendientes; consultar [OPERATIONS.md](docs/OPERATIONS.md).
 
 * Docker.
 * Docker Compose.
@@ -785,6 +801,8 @@ Sentry no sustituye la monitorización externa de disponibilidad. Se utilizará 
 
 # 21. Pruebas
 
+Antes de ejecutar pruebas con persistencia debe existir una base exclusiva y comprobarse la conexión efectiva. La configuración actual de `phpunit.xml` apunta a `aether_backend`, igual que desarrollo por defecto: resolver F0.1 antes de usar `RefreshDatabase`. Ver [DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
 Cada funcionalidad relevante debe incluir pruebas proporcionales a su riesgo.
 
 ## 21.1. Tipos
@@ -815,6 +833,8 @@ No se perseguirá cobertura del 100 % como objetivo aislado. Se priorizará cubr
 ---
 
 # 22. Orden de desarrollo
+
+Estas fases definen el orden general del producto. Las tareas, dependencias, criterios de aceptación y punto de reanudación se mantienen únicamente en [PLAN.md](PLAN.md). El estado de ejecución se mantiene en [STATUS.md](STATUS.md).
 
 ## Fase 1: fundamentos
 
@@ -910,18 +930,9 @@ La migración de autenticación puede requerir que los usuarios restablezcan su 
 
 # 24. Convenciones de desarrollo
 
-## 24.1. Flujo de trabajo en Git (Modus Operandi)
+## 24.1. Flujo de trabajo en Git
 
-1. **Creación de Issue**: Todo trabajo, funcionalidad o corrección debe comenzar creando una **Issue** en GitHub que describa el requisito o problema a resolver.
-2. **Nomenclatura de Ramas**: Cada rama de desarrollo debe crearse a partir de un Issue utilizando la siguiente estructura de nombres:
-   - `<tipo>/<numero_issue>/<descripcion_corta>` (ejemplo: `feat/12/user-authentication` o `fix/45/redis-connection-timeout`).
-   - Los tipos permitidos son: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`.
-3. **Conventional Commits**: Los mensajes de commit deben seguir la estructura `<tipo>: #<numero_issue> - <Descripcion en español>` (ejemplo: `docs: #1 - Añadir convenciones del flujo de git`, `feat: #12 - Añadir endpoint de registro de usuarios`).
-   - Excepcionalmente, si no hay número de issue se utilizará `<tipo>: <Descripcion en español>` (ejemplo: `docs: Actualizar flujo de desarrollo`).
-4. **Pull Request (PR)**: Al finalizar el trabajo en la rama:
-   - Se abrirá un **Pull Request** hacia la rama `main`.
-   - El PR debe vincular explícitamente el Issue correspondiente (utilizando palabras clave como `Closes #numero_issue` o `Fixes #numero_issue`).
-   - El PR debe incluir un **resumen claro** de los cambios realizados, qué se ha probado y cualquier aspecto relevante para revisión.
+El procedimiento operativo se mantiene en [CONTRIBUTING.md](CONTRIBUTING.md): issues y ramas por tarea para trabajo en GitHub, Conventional Commits en español y PR con evidencia de verificación. El trabajo local explícitamente autorizado puede avanzar sin inventar una issue ni abrir comunicaciones externas como efecto secundario. Preservar siempre los cambios existentes.
 
 ## 24.2. Reglas generales de código
 
@@ -946,42 +957,9 @@ La migración de autenticación puede requerir que los usuarios restablezcan su 
 
 # 25. Instrucciones para agentes de IA
 
-Antes de modificar código:
+Las instrucciones compartidas están en [AGENTS.md](AGENTS.md). Leerlo antes de modificar el repositorio. GEMINI.md y CLAUDE.md son entradas a la misma fuente; no contienen reglas paralelas.
 
-1. Leer este documento completo.
-2. Revisar la estructura y convenciones existentes.
-3. Identificar el módulo propietario de la funcionalidad.
-4. Comprobar cambios locales existentes.
-5. No sobrescribir trabajo ajeno.
-6. Determinar riesgos de seguridad, datos y compatibilidad.
-
-Durante la implementación:
-
-* Realizar cambios pequeños y coherentes.
-* No rediseñar áreas no relacionadas.
-* No introducir dependencias sin necesidad.
-* No inventar requisitos.
-* Preguntar cuando una decisión pueda cambiar sustancialmente el producto.
-* Aplicar migraciones seguras.
-* Añadir autorización explícita.
-* Añadir pruebas relevantes.
-* Actualizar OpenAPI y documentación.
-* Preservar compatibilidad cuando sea posible.
-* No introducir secretos, correos personales, UID ni datos reales.
-* No simular que una operación fue verificada si no lo fue.
-
-Después de implementar:
-
-* Ejecutar formato.
-* Ejecutar análisis estático.
-* Ejecutar pruebas.
-* Revisar migraciones.
-* Revisar permisos.
-* Revisar aislamiento por usuario.
-* Documentar decisiones relevantes.
-* Resumir claramente qué cambió y qué no pudo comprobarse.
-
-Si una petición contradice este documento, debe señalarse la contradicción antes de implementar, salvo que el propietario esté modificando explícitamente la decisión.
+El agente debe contrastar objetivo, estado e implementación, preservar trabajo ajeno, limitarse al alcance autorizado y presentar resultados verificables. Si una petición cambia explícitamente una decisión del propietario, actualizar la documentación afectada; si la intención es ambigua y cambia el producto, resolverla antes de implementar el comportamiento dependiente.
 
 ---
 

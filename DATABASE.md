@@ -1,47 +1,47 @@
-# DATABASE.md - Definición del Esquema de Datos y Persistencia
+# Persistencia: implementación y objetivo
 
-## Visión General de la Base de Datos
+Revisión: 2026-09-16. El esquema implementado se obtiene de database/migrations. El [diseño detallado](docs/database/database.md) describe el objetivo futuro; no acredita tablas ya creadas en ningún entorno.
 
-Aether Backend utiliza **PostgreSQL 15+** como motor relacional de base de datos principal, suplementado por **Redis 7.4** para caché e hiper-rendimiento de colas internas, y **RabbitMQ 3.13** para mensajería asíncrona entre módulos y eventos de integración.
+## Migraciones existentes
 
----
+Cuatro migraciones crean nueve tablas: users, password_reset_tokens, sessions, cache, cache_locks, jobs, job_batches, failed_jobs e invitations.
 
-## Directivas de Diseño y Convenciones
+### users
 
-### 1. Identificadores Primarios (UUIDv7)
-- Todos los modelos y tablas relacionales del dominio Aether utilizan **UUIDv7** secuenciales como clave primaria.
-- Definición en migraciones: `$table->uuid('id')->primary();`
-- Claves foráneas asociadas: `$table->foreignUuid('user_id')->constrained();`
-- Trait del modelo Eloquent: `Platform\System\Traits\HasUuidV7`
+UUIDv7 generado por HasUuidV7. Campos: name, email, avatar_url nullable, password nullable con cast hash, email_verified_at, status, role, last_login_at, remember_token, timestamps y deleted_at.
 
-### 2. Estructura de Tablas Base
+- Estado por defecto active; CHECK permite active, disabled, deleted.
+- Rol por defecto user; CHECK permite user, admin.
+- Índice único LOWER(TRIM(email)), incluso para cuentas con soft delete.
+- El borrado lógico sincroniza estado deleted; la restauración actual devuelve active.
+- No hay todavía gestión completa de sesiones o permisos alrededor de estas transiciones.
 
-#### `users` (Platform Domain)
-| Columna | Tipo | Restricciones | Descripción |
-| :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PRIMARY KEY` | Identificador único UUIDv7 |
-| `name` | `VARCHAR(255)` | `NOT NULL` | Nombre completo del usuario |
-| `email` | `VARCHAR(255)` | `UNIQUE, NOT NULL` | Correo electrónico principal |
-| `email_verified_at` | `TIMESTAMP` | `NULLABLE` | Verificación de correo |
-| `password` | `VARCHAR(255)` | `NOT NULL` | Contraseña cifrada |
-| `remember_token` | `VARCHAR(100)` | `NULLABLE` | Token de sesión persistente |
-| `created_at` | `TIMESTAMP` | `NOT NULL` | Fecha de creación |
-| `updated_at` | `TIMESTAMP` | `NOT NULL` | Fecha de actualización |
+### invitations
 
-#### `sessions`
-| Columna | Tipo | Restricciones | Descripción |
-| :--- | :--- | :--- | :--- |
-| `id` | `VARCHAR(255)` | `PRIMARY KEY` | ID de sesión |
-| `user_id` | `UUID` | `NULLABLE, INDEX` | Referencia al usuario (foreignUuid) |
-| `ip_address` | `VARCHAR(45)` | `NULLABLE` | IP del cliente |
-| `user_agent` | `TEXT` | `NULLABLE` | User agent del navegador |
-| `payload` | `LONGTEXT` | `NOT NULL` | Datos de la sesión cifrados |
-| `last_activity` | `INTEGER` | `INDEX` | Marca temporal unix |
+UUIDv7, correo normalizado, token_hash único, creador opcional, aceptante opcional, expiración, aceptación, revocación y timestamps. Índice único parcial de correo mientras aceptación y revocación sean nulas. La expiración no forma parte del predicado: crear una invitación revoca las anteriores no consumidas.
 
----
+La FK del creador usa cascade ante borrado físico; la del aceptante usa set null. Revisar conservación de auditoría antes de purga. Aceptar bloquea la fila en una transacción, pero recibe una cuenta ya existente.
 
-## Reparto de Responsabilidades en Almacenamiento
+### Tablas del framework
 
-- **PostgreSQL**: Estado persistente del sistema, modelos funcionales y relaciones relacionales.
-- **Redis**: Caché de alto rendimiento y colas internas del framework Laravel (`database`/`redis`).
-- **RabbitMQ**: Publicación y consumo de eventos de integración entre módulos (`rabbitmq`).
+sessions.user_id es UUID nullable e indexado, sin FK declarada. No dar por cifrado el payload: depende de SESSION_ENCRYPT, cuyo valor por defecto en configuración es false. .env.example selecciona Redis para sesiones, aunque exista la tabla SQL.
+
+Las tablas técnicas mantienen las claves del framework; UUIDv7 se aplica a entidades de dominio, no obliga a rehacer toda tabla interna.
+
+## Convenciones objetivo
+
+PostgreSQL conserva datos canónicos; Redis contiene datos temporales, caché y sesiones; RabbitMQ transporta eventos. No sustituyen la persistencia de negocio. Flowt usa dinero en unidades mínimas con moneda, nunca float. Instantes UTC y diseño con TIMESTAMPTZ; fechas de calendario separadas.
+
+Las migraciones actuales usan timestamp/timestamps. No afirmar que ya cumplen todos los tipos del diseño futuro.
+
+## Diferencias por resolver
+
+| Diseño | Implementación | Tratamiento |
+| --- | --- | --- |
+| password_hash / display_name | password / name | D-02; no renombrar sin decisión y migración |
+| pending | No existe | D-01; definir transiciones |
+| Correo único solo no borrados | Único también tras soft delete | D-02; definir recuperación/reutilización |
+| TIMESTAMPTZ | timestamp de Laravel | Revisar por tarea antes de migrar datos |
+| Tablas Platform/Flowt/Zenith | Núcleo e invitaciones | Construcción incremental |
+
+Consultar [decisiones](docs/decisions/README.md). Primero aislar la base de pruebas según [desarrollo](docs/DEVELOPMENT.md); no ejecutar RefreshDatabase contra datos locales.
