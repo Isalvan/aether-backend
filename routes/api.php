@@ -20,4 +20,12 @@ Route::prefix('v1/admin')
         require __DIR__.'/admin/users.php';
         require __DIR__.'/admin/invitations.php';
         require __DIR__.'/admin/audit.php';
+        require __DIR__.'/admin/applications.php';
+    });
+
+// Aplicaciones del usuario autenticado.
+Route::prefix('v1/applications')
+    ->middleware(['web', 'account.session', 'auth:sanctum', 'throttle:session'])
+    ->group(function () {
+        require __DIR__.'/applications.php';
     });
