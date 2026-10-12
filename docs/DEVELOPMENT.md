@@ -93,6 +93,29 @@ docker compose exec app php artisan aether:user:enable correo@ejemplo.com
 
 Estos comandos operan bajo el tipo de actor `system` (`actor_user_id: null`) en la tabla `audit_entries`, no requieren identidades precargadas en el repositorio y devuelven mensajes de error que no filtran información confidencial.
 
+## Configurar Google en local
+
+Para habilitar y probar la autenticación federada con Google OAuth en el entorno de desarrollo local, seguir los siguientes pasos:
+
+1. **Crear un proyecto en Google Cloud Console**: Acceder a [Google Cloud Console](https://console.cloud.google.com/) y crear un proyecto nuevo (o seleccionar uno existente).
+2. **Configurar la pantalla de consentimiento OAuth**: En el menú de navegación, acceder a "APIs y servicios" > "Pantalla de consentimiento de OAuth". Seleccionar el tipo de usuario **Externo** y configurar la aplicación en **Modo de pruebas**, añadiendo el propio correo como usuario de prueba en la lista de usuarios autorizados.
+3. **Crear credenciales de OAuth**: Acceder a "Credenciales" > "Crear credenciales" > "ID de cliente de OAuth" y seleccionar el tipo de aplicación **Aplicación web**.
+4. **Configurar la URI de redireccionamiento autorizado**: En la sección "URI de redireccionamiento autorizados", añadir exactamente:
+   ```text
+   http://localhost:8000/api/v1/auth/google/callback
+   ```
+5. **Configurar variables en `.env`**: Copiar el ID de cliente generado y el secreto de cliente a las variables correspondientes en el archivo `.env` local (nunca incluirlos en el repositorio ni subirlos a control de versiones):
+   ```env
+   GOOGLE_CLIENT_ID=tu_cliente_id.apps.googleusercontent.com
+   GOOGLE_CLIENT_SECRET=tu_secreto_de_cliente
+   ```
+6. **Limpiar la caché de configuración**: Aplicar los cambios en el entorno de ejecución dentro del contenedor:
+   ```sh
+   docker compose exec app php artisan config:clear
+   ```
+
+Si las variables `GOOGLE_CLIENT_ID` o `GOOGLE_CLIENT_SECRET` están vacías o no se han definido, el flujo de autenticación con Google responde redirigiendo con `code=not_configured` a la URL de retorno configurada (`/console`), sin llegar a contactar con los servidores de Google. El resto de funcionalidades de la plataforma y el inicio de sesión con correo y contraseña continúan funcionando con total normalidad.
+
 ## Consola de pruebas
 
 Para facilitar la verificación manual interactiva en local sin necesidad de compilar ni desplegar frontends externos de cliente o administración, el backend incluye una consola de desarrollo servida directamente por Laravel (`resources/console/`):

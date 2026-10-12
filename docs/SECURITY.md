@@ -13,7 +13,34 @@ Requisitos derivados de [PROJECT.md](../PROJECT.md). Son criterios de implementa
 - Bootstrap del primer administrador sin identidades personales codificadas: flujo explícito mediante invitación (`aether:invite`), registro estándar y concesión de rol (`aether:admin:grant`), sin crear cuentas ni manipular contraseñas por consola (ADR-0002).
 - Protección del último administrador: invariante protegido en API y consola mediante bloqueo pesimista en PostgreSQL (`FOR UPDATE`); ninguna operación puede dejar el sistema sin al menos un administrador activo y no eliminado (responde HTTP 409 o fallo en consola).
 
-## Autorización y aislamiento
+### Seguridad del flujo OAuth (Google)
+
+El flujo de autenticación federada con Google (`laravel/socialite`, Fase 4, ADR-0004) cubre explícitamente los siguientes vectores de riesgo:
+- **Protección contra falsificación de peticiones (`state`)**: Al iniciar la redirección (`/api/v1/auth/google/redirect`), se genera un parámetro criptográfico `state` que se vincula a la sesión. El callback (`/api/v1/auth/google/callback`) valida estrictamente dicho valor; cualquier discrepancia, reutilización o ausencia de `state` aborta la operación redirigiendo con `code=provider_error` sin consumir datos ni iniciar sesión.
+- **Prevención de redirección abierta (*open redirect*)**: La redirección posterior al callback de Google no admite URLs arbitrarias enviadas por el cliente. El destino final es estrictamente fijo y determinado por el servidor mediante `config('platform.auth.google_return_url')` (por defecto `/console`), añadiendo únicamente parámetros de estado (`?google=ok&action=...` o `?google=error&code=...`). Nunca se transmiten datos de usuario ni tokens a través de parámetros de URL.
+- **Prevención de secuestro de cuenta (*account takeover*)**:
+  - Mapeo unívoco por identificador inmutable: Las cuentas se vinculan únicamente a través del claim `sub` (`provider_subject`) del proveedor OpenID Connect, nunca por la dirección de correo electrónico.
+  - Prohibición de vinculación automática: El sistema **nunca** asocia una cuenta existente a una identidad de Google por coincidencia de correo. La vinculación (`intent=link`) exige una sesión activa previa y una acción deliberada del usuario.
+  - Verificación obligatoria de correo en el proveedor: Se exige que Google certifique el correo como verificado (`email_verified = true`). Cualquier respuesta con correo no verificado se rechaza de inmediato con `code=email_not_verified`.
+- **Prevención de enumeración de usuarios**: Ante un intento de inicio de sesión con una identidad de Google no vinculada o asociada a una cuenta no activa (`disabled` o `deleted`), la respuesta devuelve siempre el mismo código genérico `code=not_allowed`, impidiendo deducir si una cuenta o correo existe en la plataforma. De igual modo, en `intent=register`, un fallo de invitación o un correo ya registrado devuelven indistintamente `code=not_allowed`.
+- **Admisión cerrada ineludible**: Una identidad de Google no evade el sistema de invitaciones. El registro federado (`intent=register`) requiere un token de invitación válido para la dirección devuelta por Google, el cual se valida y consume de forma atómica en la misma transacción en que se crea la cuenta.
+
+### Política de credenciales y gestión de sesiones (Fase 4, ADR-0004)
+
+- **Complejidad y almacenamiento de contraseñas**: Longitud mínima de 12 caracteres y máxima de 255. Almacenadas exclusivamente mediante los algoritmos de hash seguros del framework (Bcrypt con factor de coste adecuado).
+- **Cuentas federadas**: Cuentas registradas con Google se inicializan sin contraseña local (`has_password: false`). Pueden fijar una contraseña en cualquier momento mediante `PUT /api/v1/account/password` sin requerir contraseña previa.
+- **Modificación de contraseña**: Si la cuenta ya tiene contraseña, se exige la contraseña actual (`current_password`) y se valida que la nueva contraseña difiera de la anterior.
+- **Prevención de pérdida de acceso**: Se bloquea la desvinculación de Google (`DELETE /api/v1/account/identities/google` responde HTTP 409 Conflict) si la cuenta no cuenta con contraseña local, evitando dejar al usuario sin ningún mecanismo de autenticación disponible.
+- **Restablecimiento administrativo de contraseña**:
+  - Al no enviar correos automáticos (ADR-0001), los restablecimientos son emitidos por un administrador con permiso `platform.admin` (`POST /api/v1/admin/users/{user}/password-reset`), generando un token de 64 caracteres de un solo uso.
+  - En la base de datos (`password_reset_tokens`) solo se almacena el hash SHA-256 del token.
+  - Caducidad configurable (`platform.auth.password_reset_ttl_minutes`, por defecto 60 minutos); emitir un nuevo token invalida cualquier token previo.
+  - Consumo público en `POST /api/v1/auth/password/reset`: valida token y correo, consume el token, actualiza la contraseña y cierra todas las sesiones. Ante cualquier token inválido, expirado, correo inexistente o cuenta no activa, responde con el mismo error de validación genérico en `token` para prevenir la enumeración de usuarios.
+- **Revocación de sesiones concurrentes**: Todo cambio de contraseña, restablecimiento administrativo o revocación explícita (`POST /api/v1/account/sessions/revoke-others`) incrementa `session_version` en base de datos. Esto invalida de manera instantánea cualquier otra sesión abierta en otros dispositivos o navegadores.
+- **Límites de peticiones (*rate limiting*)**:
+  - `throttle:auth`: 10 peticiones por minuto por IP para registro, inicio de sesión, redirección y callback de Google, y restablecimiento de contraseña.
+  - `throttle:session`: 120 peticiones por minuto por cuenta para operaciones estándar de sesión y cuenta propia.
+  - `throttle:sensitive`: 6 peticiones por minuto por cuenta para operaciones de alto impacto (cambio de contraseña, desvinculación de proveedores de identidad y revocación de sesiones).
 
 Obtener propietario desde sesión. Filtrar consultas, autorizar la operación y comprobar referencias hijas. Cubrir con tests A/B, incluyendo listados, recursos individuales, actualizaciones y trabajos en segundo plano. Una aplicación desactivada no debe poder usarse llamando directamente a la API.
 

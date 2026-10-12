@@ -84,7 +84,7 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 - **Resultado**: Catálogo de aplicaciones y acceso por usuario.
 - **Dónde se prueba**: Consola de pruebas (`http://localhost:8000/console`) y Swagger UI (`http://localhost:8000/api/documentation`).
 - **Depende de**: Fase 2 integrada en `main`.
-- **Estado**: Verificada localmente el 2026-10-12 en rama `feat/16/fase-3-aplicaciones` (issue #16); pendiente de integrar por Pull Request hacia `main`.
+- **Estado**: Verificada localmente el 2026-10-12 e integrada en `main` (issue #16, PR #17).
 
 ### Criterios de aceptación
 
@@ -99,6 +99,7 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 - **Resultado**: Login con Google vinculado a cuenta local; establecer/cambiar contraseña.
 - **Dónde se prueba**: Navegador (redirección y retorno de Google OAuth) y Swagger UI.
 - **Depende de**: Fase 3.
+- **Estado**: En curso en la rama `feat/18/fase-4-google-y-contrasena` (issue #18).
 
 ### Criterios de aceptación
 

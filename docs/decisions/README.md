@@ -28,5 +28,6 @@ Un ADR registra contexto, alternativas, decisión y consecuencias. Usar [TEMPLAT
 - [ADR-0001: Decisiones de identidad para el MVP](0001-identity-mvp-decisions.md) (aceptada, 2026-09-16).
 - [ADR-0002: Decisiones de administración, autorización y auditoría](0002-administracion-y-auditoria.md) (aceptada, 2026-10-12).
 - [ADR-0003: Catálogo de aplicaciones, acceso por usuario y consola de pruebas](0003-catalogo-de-aplicaciones-y-acceso.md) (aceptada, 2026-10-12).
+- [ADR-0004: Google OAuth, credenciales y sesiones](0004-google-y-credenciales.md) (aceptada, 2026-10-12).
 
 Una propuesta solo pasa a aceptada con evidencia de la decisión del propietario o dentro de una elección técnica rutinaria autorizada y coherente con PROJECT. Citar fecha y motivo; actualizar la especificación afectada. No crear ADR aceptados retroactivamente inventando conversaciones.
