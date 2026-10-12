@@ -11,6 +11,14 @@ DUMP_FILE="$1"
 TARGET_DB="$2"
 FORCE_FLAG="${3:-}"
 
+# El nombre de destino se usa en consultas SQL: solo se admite un identificador simple.
+case "$TARGET_DB" in
+  ''|[!a-z_]*|*[!a-z0-9_]*)
+    echo "Error: el nombre de la base de destino solo admite minúsculas, cifras y guion bajo, y no puede empezar por cifra." >&2
+    exit 1
+    ;;
+esac
+
 # Cargar variables con soporte nativo de PG* y respaldo en DB_*
 PGHOST="${PGHOST:-${DB_HOST:-}}"
 PGPORT="${PGPORT:-${DB_PORT:-5432}}"

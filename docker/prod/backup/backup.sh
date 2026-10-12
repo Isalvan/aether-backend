@@ -1,6 +1,9 @@
 #!/bin/sh
 set -eu
 
+# Las copias y sus sumas solo las lee el usuario del servicio.
+umask 077
+
 # Cargar variables con soporte nativo de PG* y respaldo en DB_*
 PGHOST="${PGHOST:-${DB_HOST:-}}"
 PGPORT="${PGPORT:-${DB_PORT:-5432}}"
