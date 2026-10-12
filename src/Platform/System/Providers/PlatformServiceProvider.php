@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Platform\Events\Broker\RabbitMqConnection;
+use Platform\Events\Commands\ConsumeEventsCommand;
 use Platform\Events\Commands\PruneEventsCommand;
 use Platform\Events\Commands\PublishOutboxCommand;
 use Platform\Events\Commands\SetupEventsCommand;
@@ -36,6 +37,7 @@ class PlatformServiceProvider extends ServiceProvider
 
         if ($this->app->runningInConsole()) {
             $this->commands([
+                ConsumeEventsCommand::class,
                 DisableUserCommand::class,
                 EnableUserCommand::class,
                 GrantAdminCommand::class,

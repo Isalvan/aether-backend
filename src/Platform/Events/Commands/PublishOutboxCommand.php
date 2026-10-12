@@ -46,6 +46,7 @@ class PublishOutboxCommand extends Command
                     if ($once) {
                         return self::SUCCESS;
                     }
+                    // @phpstan-ignore booleanNot.alwaysTrue (la señal cambia $stop por referencia)
                     if (! $stop) {
                         usleep(max(1, (int) config('platform.events.outbox.poll_milliseconds', 1000)) * 1000);
                     }

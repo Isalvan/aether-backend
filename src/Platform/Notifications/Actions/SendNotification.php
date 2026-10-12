@@ -14,7 +14,7 @@ use Platform\Notifications\Models\Notification;
 
 class SendNotification
 {
-    /** @param array<string, scalar|null> $context */
+    /** @param array<array-key, mixed> $context Claves de texto; valores escalares o nulos. Se valida en ejecución. */
     public function execute(string $userId, string $type, string $title, string $body, ?string $applicationKey = null, ?string $actionUrl = null, array $context = [], ?CarbonInterface $expiresAt = null): Notification
     {
         if (! Str::isUuid($userId) || ! User::query()->whereKey($userId)->where('status', '!=', UserStatus::DELETED->value)->exists()) {
