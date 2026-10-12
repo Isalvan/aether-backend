@@ -95,6 +95,81 @@ services:
     networks:
       - aether_network
 
+  # Publica en RabbitMQ los eventos pendientes de la bandeja de salida.
+  outbox:
+    image: aether-backend-app
+    container_name: aether_backend_outbox
+    restart: unless-stopped
+    working_dir: /var/www/html
+    command: ["php", "artisan", "aether:outbox:publish"]
+    stop_signal: SIGTERM
+    stop_grace_period: 15s
+    environment:
+      SERVICE_NAME: outbox
+      APP_ENV: local
+    volumes:
+      - .:/var/www/html
+      - aether_vendor:/var/www/html/vendor
+    networks:
+      - aether_network
+    depends_on:
+      app:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # Consume las colas de eventos de todos los consumidores registrados.
+  consumers:
+    image: aether-backend-app
+    container_name: aether_backend_consumers
+    restart: unless-stopped
+    working_dir: /var/www/html
+    command: ["php", "artisan", "aether:events:consume"]
+    stop_signal: SIGTERM
+    stop_grace_period: 15s
+    environment:
+      SERVICE_NAME: consumers
+      APP_ENV: local
+    volumes:
+      - .:/var/www/html
+      - aether_vendor:/var/www/html/vendor
+    networks:
+      - aether_network
+    depends_on:
+      app:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # Tareas programadas (limpieza de eventos y notificaciones).
+  scheduler:
+    image: aether-backend-app
+    container_name: aether_backend_scheduler
+    restart: unless-stopped
+    working_dir: /var/www/html
+    command: ["php", "artisan", "schedule:work"]
+    stop_signal: SIGTERM
+    stop_grace_period: 15s
+    environment:
+      SERVICE_NAME: scheduler
+      APP_ENV: local
+    volumes:
+      - .:/var/www/html
+      - aether_vendor:/var/www/html/vendor
+    networks:
+      - aether_network
+    depends_on:
+      app:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
 networks:
   aether_network:
     driver: bridge

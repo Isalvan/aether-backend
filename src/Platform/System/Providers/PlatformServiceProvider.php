@@ -13,6 +13,7 @@ use Platform\Identity\Commands\InviteUserCommand;
 use Platform\Identity\Commands\RevokeAdminCommand;
 use Platform\Identity\Enums\UserRole;
 use Platform\Identity\Models\User;
+use Platform\Notifications\Commands\PruneNotificationsCommand;
 use Platform\System\Http\Controllers\HealthCheckController;
 
 class PlatformServiceProvider extends ServiceProvider
@@ -36,6 +37,7 @@ class PlatformServiceProvider extends ServiceProvider
                 EnableUserCommand::class,
                 GrantAdminCommand::class,
                 InviteUserCommand::class,
+                PruneNotificationsCommand::class,
                 RevokeAdminCommand::class,
             ]);
         }
