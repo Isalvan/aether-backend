@@ -3,6 +3,7 @@
 use Database\Factories\UserFactory;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Platform\Identity\Enums\UserRole;
 use Platform\Identity\Enums\UserStatus;
@@ -79,7 +80,7 @@ it('supports soft deletes without physically removing the record from database a
 it('enforces email uniqueness including surrounding spaces at PostgreSQL database level', function () {
     UserFactory::new()->create(['email' => 'user@mail.com']);
 
-    expect(fn () => Illuminate\Support\Facades\DB::table('users')->insert([
+    expect(fn () => DB::table('users')->insert([
         'id' => (string) Str::uuid7(),
         'name' => 'Duplicate Test',
         'email' => '  USER@MAIL.COM  ',
@@ -88,8 +89,18 @@ it('enforces email uniqueness including surrounding spaces at PostgreSQL databas
     ]))->toThrow(QueryException::class);
 });
 
+it('allows explicit email reuse after soft deleting the previous account', function () {
+    $deletedUser = UserFactory::new()->create(['email' => 'reusable@aether.local']);
+    $deletedUser->delete();
+
+    $replacement = UserFactory::new()->create(['email' => 'REUSABLE@AETHER.LOCAL']);
+
+    expect($replacement->email)->toBe('reusable@aether.local')
+        ->and(User::withTrashed()->where('email', 'reusable@aether.local')->count())->toBe(2);
+});
+
 it('enforces check constraints for status and role at PostgreSQL database level', function () {
-    expect(fn () => Illuminate\Support\Facades\DB::table('users')->insert([
+    expect(fn () => DB::table('users')->insert([
         'id' => (string) Str::uuid7(),
         'name' => 'Invalid Status',
         'email' => 'invalidstatus@mail.com',
@@ -98,7 +109,7 @@ it('enforces check constraints for status and role at PostgreSQL database level'
         'updated_at' => now(),
     ]))->toThrow(QueryException::class);
 
-    expect(fn () => Illuminate\Support\Facades\DB::table('users')->insert([
+    expect(fn () => DB::table('users')->insert([
         'id' => (string) Str::uuid7(),
         'name' => 'Invalid Role',
         'email' => 'invalidrole@mail.com',

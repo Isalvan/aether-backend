@@ -1,5 +1,15 @@
 # Aether Backend
 
+> Especificación de producto y arquitectura objetivo. Revisada documentalmente el 2026-09-16. Describe lo que debe construirse; no acredita su implementación. El estado comprobado está en [STATUS.md](STATUS.md), el trabajo ordenado en [PLAN.md](PLAN.md) y las reglas de agentes en [AGENTS.md](AGENTS.md). Índice: [docs/README.md](docs/README.md).
+
+## Autoridad y alcance de la documentación
+
+Las instrucciones explícitas del propietario tienen prioridad. Este documento define los requisitos del producto; las decisiones aceptadas deben actualizarlo cuando lo modifiquen. El código y las migraciones describen la implementación existente. Si difieren, registrar la brecha y resolverla en la tarea correspondiente, sin confundir objetivo con funcionalidad disponible.
+
+El diseño detallado de base de datos desarrolla estos requisitos, pero contiene diferencias pendientes respecto al núcleo implementado. [DATABASE.md](DATABASE.md) las identifica. Las propuestas de [decisiones](docs/decisions/README.md) no son aprobaciones implícitas.
+
+Orden confirmado por el propietario el 2026-09-16: primer hito de acceso con invitaciones y correo/contraseña; Google en el siguiente hito. El desglose operativo de PLAN no sustituye las seis fases de producto de la sección 22.
+
 ## 1. Propósito de este documento
 
 Este documento define la visión, objetivos, arquitectura, tecnologías, requisitos y reglas de desarrollo de Aether Backend.
@@ -142,6 +152,8 @@ La vinculación de identidades debe evitar:
 * Enumeración de usuarios mediante mensajes de error.
 
 ## 6.2. Estados de una cuenta
+
+Según ADR-0001, una invitación válida crea/activa la cuenta directamente en `active`; `pending` queda reservado para futuras activaciones reales, como verificación de correo o aprobación administrativa. Una invitación aún no consumida no implica por sí sola que exista una cuenta.
 
 Como mínimo:
 
@@ -511,6 +523,8 @@ Los módulos no deben implementar sistemas de notificaciones paralelos.
 
 ## 14.1. Backend
 
+La base implementada usa PHP 8.5 en Docker y Laravel 13 desde el 2026-10-12 (D-04 resuelta). Sanctum está instalado; Socialite todavía no.
+
 * PHP 8.5.
 * Laravel 13.
 * Composer.
@@ -530,6 +544,8 @@ Los módulos no deben implementar sistemas de notificaciones paralelos.
 * Pruebas de arquitectura para proteger límites entre módulos cuando resulte útil.
 
 ## 14.3. Infraestructura
+
+El entorno local actual utiliza Nginx. Caddy y la topología de producción que se describen aquí siguen pendientes; consultar [OPERATIONS.md](docs/OPERATIONS.md).
 
 * Docker.
 * Docker Compose.
@@ -785,6 +801,8 @@ Sentry no sustituye la monitorización externa de disponibilidad. Se utilizará 
 
 # 21. Pruebas
 
+Antes de ejecutar pruebas con persistencia debe existir una base exclusiva y comprobarse la conexión efectiva. `phpunit.xml` y la guardia de `tests/bootstrap.php` fuerzan la base aislada `aether_backend_testing` y el entorno `testing`. Ver [DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
 Cada funcionalidad relevante debe incluir pruebas proporcionales a su riesgo.
 
 ## 21.1. Tipos
@@ -816,75 +834,20 @@ No se perseguirá cobertura del 100 % como objetivo aislado. Se priorizará cubr
 
 # 22. Orden de desarrollo
 
-## Fase 1: fundamentos
+Estas fases definen el orden general del producto (fases 0 a 9). Cada fase concluye en un resultado verificable. Los criterios de aceptación, dependencias, forma de prueba y punto de reanudación se mantienen en detalle en [PLAN.md](PLAN.md). El estado de ejecución se mantiene en [STATUS.md](STATUS.md).
 
-* Crear proyecto Laravel.
-* Preparar Docker Compose.
-* Configurar PostgreSQL, Redis y RabbitMQ.
-* Establecer estructura modular.
-* Añadir herramientas de calidad.
-* Definir convenciones de API.
-* Preparar documentación OpenAPI.
-* Implementar salud y configuración básica.
+* **Fase 0: Poner orden** — Fundamentos técnicos, entorno Docker, herramientas de calidad, stack alineado (PHP 8.5, Laravel 13) y documentación al día.
+* **Fase 1: Entrar y salir** — Contrato OpenAPI y Swagger UI interactivo; flujo completo de registro, login, identidad y logout; revocación de sesiones para cuentas deshabilitadas o eliminadas.
+* **Fase 2: Administración** — Bootstrap del primer administrador por comando; API administrativa de usuarios, invitaciones, estados y roles; protección del último admin y auditoría básica.
+* **Fase 3: Aplicaciones** — Catálogo de aplicaciones, disponibilidad, asignación y acceso por usuario.
+* **Fase 4: Google y contraseña** — Autenticación con Google vinculada a cuenta local; establecimiento y cambio de contraseña.
+* **Fase 5: Eventos y notificaciones** — Envelope común, transactional outbox, colas RabbitMQ, reintentos, idempotencia, fallos visibles y notificaciones internas.
+* **Fase 6: Despliegue en casa** — Caddy con HTTPS, servicios de datos privados, backups cifrados y restauración probada, Sentry filtrado y CI.
+* **Fase 7: Flowt** — Carteras, libro de movimientos, transferencias, suscripciones e importación desde Firebase.
+* **Fase 8: Zenith** — Catálogo de ejercicios, rutinas, entrenamientos, métricas e importación.
+* **Fase 9: Ecosistema** — Automatizaciones por código entre Flowt y Zenith mediante eventos desacoplados.
 
-## Fase 2: Platform
-
-* Cuentas.
-* Invitaciones.
-* Correo y contraseña.
-* Google OAuth.
-* Vinculación de identidades.
-* Sesiones.
-* Estados de cuenta.
-* Roles.
-* Catálogo de aplicaciones.
-* Acceso por usuario.
-* Auditoría básica.
-* Aether CRM mínimo.
-
-## Fase 3: infraestructura asíncrona
-
-* RabbitMQ.
-* Envelope común de eventos.
-* Transactional outbox.
-* Reintentos.
-* Idempotencia.
-* Dead-letter queues.
-* Visualización administrativa de fallos.
-* Notificaciones internas.
-
-## Fase 4: Flowt
-
-Flowt se migrará antes que Zenith porque:
-
-* Es la aplicación más importante del ecosistema.
-* Contiene datos financieros más sensibles.
-* Sus reglas de negocio requieren mayor precisión.
-* Obliga a validar correctamente seguridad, auditoría y copias de seguridad.
-* Proporciona una prueba más exigente de la arquitectura.
-
-La migración deberá conservar los datos históricos necesarios y utilizar procesos de importación repetibles e idempotentes.
-
-## Fase 5: Zenith
-
-Zenith se migrará después de estabilizar Platform y Flowt.
-
-Su integración aprovechará:
-
-* Identidad central.
-* Aplicaciones activadas.
-* Eventos.
-* Notificaciones.
-* Auditoría.
-* Automatizaciones programadas.
-
-## Fase 6: integración del ecosistema
-
-* Automatizaciones definidas por código.
-* Comunicación Flowt–Zenith mediante eventos.
-* Mejoras del hub Aether.
-* Administración avanzada desde Aether CRM.
-* Preparación para nuevas aplicaciones.
+Para el detalle de dependencias, alcance y criterios de cada fase, consultar [PLAN.md](PLAN.md).
 
 ---
 
@@ -910,18 +873,9 @@ La migración de autenticación puede requerir que los usuarios restablezcan su 
 
 # 24. Convenciones de desarrollo
 
-## 24.1. Flujo de trabajo en Git (Modus Operandi)
+## 24.1. Flujo de trabajo en Git
 
-1. **Creación de Issue**: Todo trabajo, funcionalidad o corrección debe comenzar creando una **Issue** en GitHub que describa el requisito o problema a resolver.
-2. **Nomenclatura de Ramas**: Cada rama de desarrollo debe crearse a partir de un Issue utilizando la siguiente estructura de nombres:
-   - `<tipo>/<numero_issue>/<descripcion_corta>` (ejemplo: `feat/12/user-authentication` o `fix/45/redis-connection-timeout`).
-   - Los tipos permitidos son: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`.
-3. **Conventional Commits**: Los mensajes de commit deben seguir la estructura `<tipo>: #<numero_issue> - <Descripcion en español>` (ejemplo: `docs: #1 - Añadir convenciones del flujo de git`, `feat: #12 - Añadir endpoint de registro de usuarios`).
-   - Excepcionalmente, si no hay número de issue se utilizará `<tipo>: <Descripcion en español>` (ejemplo: `docs: Actualizar flujo de desarrollo`).
-4. **Pull Request (PR)**: Al finalizar el trabajo en la rama:
-   - Se abrirá un **Pull Request** hacia la rama `main`.
-   - El PR debe vincular explícitamente el Issue correspondiente (utilizando palabras clave como `Closes #numero_issue` o `Fixes #numero_issue`).
-   - El PR debe incluir un **resumen claro** de los cambios realizados, qué se ha probado y cualquier aspecto relevante para revisión.
+El procedimiento operativo se mantiene en [CONTRIBUTING.md](CONTRIBUTING.md): issues y ramas por tarea para trabajo en GitHub, Conventional Commits en español y PR con evidencia de verificación. El trabajo local explícitamente autorizado puede avanzar sin inventar una issue ni abrir comunicaciones externas como efecto secundario. Preservar siempre los cambios existentes.
 
 ## 24.2. Reglas generales de código
 
@@ -946,42 +900,9 @@ La migración de autenticación puede requerir que los usuarios restablezcan su 
 
 # 25. Instrucciones para agentes de IA
 
-Antes de modificar código:
+Las instrucciones compartidas están en [AGENTS.md](AGENTS.md). Leerlo antes de modificar el repositorio. GEMINI.md y CLAUDE.md son entradas a la misma fuente; no contienen reglas paralelas.
 
-1. Leer este documento completo.
-2. Revisar la estructura y convenciones existentes.
-3. Identificar el módulo propietario de la funcionalidad.
-4. Comprobar cambios locales existentes.
-5. No sobrescribir trabajo ajeno.
-6. Determinar riesgos de seguridad, datos y compatibilidad.
-
-Durante la implementación:
-
-* Realizar cambios pequeños y coherentes.
-* No rediseñar áreas no relacionadas.
-* No introducir dependencias sin necesidad.
-* No inventar requisitos.
-* Preguntar cuando una decisión pueda cambiar sustancialmente el producto.
-* Aplicar migraciones seguras.
-* Añadir autorización explícita.
-* Añadir pruebas relevantes.
-* Actualizar OpenAPI y documentación.
-* Preservar compatibilidad cuando sea posible.
-* No introducir secretos, correos personales, UID ni datos reales.
-* No simular que una operación fue verificada si no lo fue.
-
-Después de implementar:
-
-* Ejecutar formato.
-* Ejecutar análisis estático.
-* Ejecutar pruebas.
-* Revisar migraciones.
-* Revisar permisos.
-* Revisar aislamiento por usuario.
-* Documentar decisiones relevantes.
-* Resumir claramente qué cambió y qué no pudo comprobarse.
-
-Si una petición contradice este documento, debe señalarse la contradicción antes de implementar, salvo que el propietario esté modificando explícitamente la decisión.
+El agente debe contrastar objetivo, estado e implementación, preservar trabajo ajeno, limitarse al alcance autorizado y presentar resultados verificables. Si una petición cambia explícitamente una decisión del propietario, actualizar la documentación afectada; si la intención es ambigua y cambia el producto, resolverla antes de implementar el comportamiento dependiente.
 
 ---
 

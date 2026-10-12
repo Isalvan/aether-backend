@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Laravel\Sanctum\HasApiTokens;
 use Platform\Identity\Enums\UserRole;
 use Platform\Identity\Enums\UserStatus;
 use Platform\System\Traits\HasUuidV7;
@@ -17,7 +18,7 @@ use Platform\System\Traits\HasUuidV7;
  */
 class User extends Authenticatable
 {
-    use HasFactory, HasUuidV7, Notifiable, SoftDeletes;
+    use HasApiTokens, HasFactory, HasUuidV7, Notifiable, SoftDeletes;
 
     protected static function boot(): void
     {
@@ -47,6 +48,7 @@ class User extends Authenticatable
         'avatar_url',
         'password',
         'status',
+        'role',
         'last_login_at',
     ];
 

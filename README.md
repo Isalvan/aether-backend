@@ -1,74 +1,48 @@
-# ⚡ Aether Backend
+# Aether Backend
 
-Aether Backend es el núcleo modular API RESTful construido con **Laravel 12/13 (PHP 8.4/8.5)** bajo una arquitectura de **Monolito Modular** (`Platform`, `Flowt`, `Zenith`).
+Backend central del ecosistema Aether: monolito modular Laravel con Platform, Flowt y Zenith. Fase 0 completada y verificada localmente: fundamentos técnicos, calidad, stack alineado y flujo de autenticación de primera parte implementado. Consulta el [estado comprobado](STATUS.md).
 
----
+## Por dónde empezar
 
-## 🚀 Requisitos Previos
+- [PLAN.md](PLAN.md): siguiente fase e hitos con criterios de aceptación (próxima: Fase 1 — Entrar y salir).
+- [PROJECT.md](PROJECT.md): visión de producto y arquitectura objetivo.
+- [AGENTS.md](AGENTS.md): instrucciones comunes para agentes de IA.
+- [Documentación](docs/README.md): índice completo de especificaciones.
+- [CONTRIBUTING.md](CONTRIBUTING.md): método de trabajo y flujo de entrega.
 
-- **Docker Desktop** (con Docker Engine y Docker Compose).
-- **Git**.
+Siguiente fase: **Fase 1 — Entrar y salir** (contrato OpenAPI, recorrido desde Swagger UI y revocación de sesiones para cuentas deshabilitadas o eliminadas).
 
----
+## Entorno
 
-## 🛠️ Instalación y Arranque Rápido
+Stack real: PHP 8.5 (imagen `php:8.5-fpm-alpine`), Laravel 13, PostgreSQL 15.10, Redis 7.4, RabbitMQ 3.13 y Nginx 1.26 en local (Caddy se reserva para producción).
 
-1. **Clonar el repositorio**:
-   ```bash
-   git clone https://github.com/Isalvan/aether-backend.git
-   cd aether-backend
-   ```
+Se necesitan Git y Docker Desktop con el motor activo. Desde esta carpeta, crear `.env` a partir de `.env.example` solo si no existe; revisar valores locales (verificar un único `REDIS_HOST=redis`) y seguir [DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-2. **Configurar variables de entorno**:
-   ```bash
-   cp .env.example .env
-   ```
+```sh
+docker compose up -d --build
+docker compose exec app composer install
+```
 
-3. **Levantar el entorno con Docker**:
-   ```bash
-   docker compose up -d --build
-   ```
+En una instalación nueva sin `APP_KEY`, generar la clave con Artisan dentro de `app`. Confirmar la base de destino antes de ejecutar migraciones. No regenerar claves de un entorno existente.
 
-4. **Ejecutar Migraciones y Seeds**:
-   ```bash
-   docker compose exec app php artisan migrate
-   ```
+## Comprobar la API
 
----
+- [Health](http://localhost:8000/api/v1/health)
+- [Laravel up](http://localhost:8000/up)
+- [Swagger UI](http://localhost:8000/api/documentation)
 
-## 🧪 Pruebas y Análisis Estático
+Accesibles con el entorno Docker iniciado. Endpoints de autenticación implementados en código: `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `GET /api/v1/auth/me` y `POST /api/v1/auth/logout`. Su especificación interactiva en Swagger UI se completa en la Fase 1.
 
-- **Ejecutar Pruebas Unitarias e Integración (Pest)**:
-  ```bash
-  docker compose exec app ./vendor/bin/pest
-  ```
+## Pruebas y calidad
 
-- **Ejecutar Análisis Estático de Código (Larastan Nivel 5)**:
-  ```bash
-  docker compose exec app ./vendor/bin/phpstan analyse
-  ```
+Pest, Larastan y Pint están configurados y verificados. La persistencia de pruebas está aislada en la base exclusiva `aether_backend_testing` y protegida por la guardia de `tests/bootstrap.php`. Procedimiento y comandos en [DEVELOPMENT.md](docs/DEVELOPMENT.md):
 
-- **Formatear Código con Laravel Pint**:
-  ```bash
-  docker compose exec app ./vendor/bin/pint
-  ```
+```sh
+docker compose exec app ./vendor/bin/pest
+docker compose exec app ./vendor/bin/phpstan analyse --memory-limit=512M
+docker compose exec app ./vendor/bin/pint --test
+```
 
----
+## Producción
 
-## 🌐 Endpoints y Documentación Swagger
-
-- **Swagger UI**: [http://localhost:8000/api/documentation](http://localhost:8000/api/documentation)
-- **Health Check Endpoint**: [http://localhost:8000/api/v1/health](http://localhost:8000/api/v1/health)
-- **Laravel Up Health Check**: [http://localhost:8000/up](http://localhost:8000/up)
-
----
-
-## 🔌 Servicios y Puertos Locales
-
-| Servicio | Puerto Host | Descripción |
-| :--- | :--- | :--- |
-| **Nginx Web** | `8000` | Servidor HTTP / Reverse Proxy |
-| **PostgreSQL** | `5432` | Base de datos relacional (v15) |
-| **Redis** | `6379` | Caché y Queue interna (v7.4) |
-| **RabbitMQ** | `5672` | Broker de eventos de integración |
-| **RabbitMQ Dashboard**| `15672` | Panel de gestión Web de RabbitMQ |
+El Compose actual es para desarrollo local. El despliegue requiere configuración y comprobaciones de [OPERATIONS.md](docs/OPERATIONS.md) (Fase 6). No publicar directamente los servicios de datos al exterior.

@@ -1,0 +1,77 @@
+# Entorno de desarrollo
+
+## Base real
+
+PHP 8.5 (imagen `php:8.5-fpm-alpine`), Laravel 13, PostgreSQL 15.10, Redis 7.4, RabbitMQ 3.13 y Nginx 1.26 en entorno local (Caddy se reserva para el despliegue en producción). `composer.json` admite PHP ^8.2 como restricción mínima de dependencias.
+
+Requisitos locales: Git y Docker Desktop con motor activo. Ejecutar desde la raíz de `aether-backend`. PHP, Composer y Artisan siempre dentro del contenedor `app`.
+
+## Primera instalación
+
+1. Crear `.env` a partir de `.env.example` únicamente si no existe. Revisar configuración y credenciales locales (verificar que exista un único `REDIS_HOST=redis`). No sobrescribir `APP_KEY` de un entorno existente.
+2. `docker compose up -d --build`
+3. `docker compose exec app composer install`
+4. Solo en instalación nueva sin clave: `docker compose exec app php artisan key:generate`
+5. Confirmar que la conexión apunta a la base local prevista; entonces `docker compose exec app php artisan migrate`.
+6. `docker compose exec app php artisan route:list` y comprobar `/api/v1/health`.
+
+El Dockerfile no instala las dependencias PHP del proyecto en la imagen; el volumen monta la carpeta de trabajo local. No omitir Composer en un clon nuevo. Vite no es requisito para la API JSON; sus assets necesitan su propio entorno Node si se modifican.
+
+## Servicios locales
+
+| Servicio | Puerto host |
+| --- | --- |
+| Nginx | 8000 |
+| PostgreSQL | 5432 |
+| Redis | 6379 |
+| RabbitMQ AMQP | 5672 |
+| RabbitMQ gestión | 15672 |
+
+Compose publica puertos sin restringirlos explícitamente a loopback. Revisar la exposición de red del equipo. No usar esta configuración como despliegue público.
+
+## Aislamiento de pruebas
+
+La suite de pruebas utiliza `RefreshDatabase`, que reconstruye las tablas en cada ciclo. Para evitar destruir o alterar los datos de desarrollo, la persistencia de pruebas está estrictamente aislada en una base de datos y un usuario exclusivos: `aether_backend_testing` y `aether_testing_user`.
+
+### Guardia de aislamiento (`tests/bootstrap.php`)
+
+Antes de cargar el framework o ejecutar cualquier prueba, la guardia en `tests/bootstrap.php`:
+1. Fija y valida las variables obligatorias: `APP_ENV=testing`, `DB_CONNECTION=pgsql`, `DB_DATABASE=aether_backend_testing` y `DB_USERNAME=aether_testing_user`. Si alguna apunta a otro destino, aborta inmediatamente.
+2. Comprueba que no exista caché de configuración (`bootstrap/cache/config.php`), abortando la ejecución para evitar configuraciones desactualizadas o heredadas.
+3. Establece una conexión PDO real con PostgreSQL y consulta `SELECT current_database()` y `SELECT current_user`. Si la conexión efectiva no coincide con la base y usuario autorizados de pruebas, aborta la ejecución sin mostrar contraseñas.
+
+### Inicialización de la base aislada
+
+- **En un volumen PostgreSQL nuevo**: El script `docker/postgres/init-testing.sql` (montado en `/docker-entrypoint-initdb.d/20-testing.sql`) crea automáticamente la base `aether_backend_testing` y el usuario limitado `aether_testing_user` con los permisos necesarios sobre el esquema `public`.
+- **En un volumen existente**: Ejecutar ese SQL como administrador dentro del contenedor PostgreSQL sin borrar el volumen de datos de desarrollo:
+  ```sh
+  docker compose exec postgres psql -U postgres -d postgres -f /docker-entrypoint-initdb.d/20-testing.sql
+  ```
+  Asimismo, revocar `CONNECT` sobre `aether_backend` para el rol `PUBLIC` y concederlo explícitamente a `aether_user`, asegurando que `aether_testing_user` no pueda conectarse a la base de desarrollo por permisos predeterminados.
+- **Limpieza de caché antes de probar**:
+  ```sh
+  docker compose exec app php artisan config:clear
+  ```
+
+Las pruebas de salud comprueban la disponibilidad de PostgreSQL, Redis y RabbitMQ; las pruebas de negocio utilizan cola sincrónica (`sync`).
+
+## Comandos de calidad y verificación
+
+```sh
+docker compose exec app ./vendor/bin/pest
+docker compose exec app ./vendor/bin/phpstan analyse --memory-limit=512M
+docker compose exec app ./vendor/bin/pint --test
+```
+
+Larastan requiere `--memory-limit=512M` para evitar cierres abruptos por límite de memoria. Pint sin `--test` modifica archivos directamente; limitarlo a los cambios propios cuando corresponda. `composer audit` requiere acceso a avisos de dependencias y no reemplaza las pruebas.
+
+## Diagnóstico y resolución de incidencias
+
+- Comprobar estado y registros de contenedores:
+  ```sh
+  docker compose ps
+  docker compose logs --tail=100 app web
+  docker compose exec app php artisan route:list
+  ```
+- **Trampa conocida de `REDIS_HOST`**: Si `.env` define `REDIS_HOST` dos veces (por ejemplo, si se conserva el bloque por defecto de Laravel con `127.0.0.1` al final del archivo), el endpoint `/api/v1/health` devuelve 503 y las sesiones fallan en el contenedor. Debe quedar una única definición: `REDIS_HOST=redis`.
+- No publicar logs sin revisar datos sensibles. Si el motor no responde, registrar el bloqueo; no fingir una ejecución correcta ni cambiar a SQLite, porque las migraciones usan tipos y restricciones SQL específicos de PostgreSQL.

@@ -1,0 +1,25 @@
+# Mapa de documentación
+
+Para retomar: leer [estado](../STATUS.md) y [plan](../PLAN.md). La Fase 0 (poner orden) está completada y verificada localmente. La siguiente fase es la **Fase 1 — Entrar y salir** (contrato OpenAPI, recorrido desde Swagger UI y revocación de sesiones para cuentas deshabilitadas o eliminadas).
+
+| Documento | Responsabilidad |
+| --- | --- |
+| [README](../README.md) | Entrada y arranque local |
+| [PROJECT](../PROJECT.md) | Producto y arquitectura objetivo |
+| [AGENTS](../AGENTS.md) | Instrucciones comunes para agentes |
+| [CONTRIBUTING](../CONTRIBUTING.md) | Método de trabajo y flujo de entrega |
+| [STATUS](../STATUS.md) | Estado observado y evidencia |
+| [PLAN](../PLAN.md) | Fases, dependencias y criterios de aceptación |
+| [DATABASE](../DATABASE.md) | Esquema actual y diferencias |
+| [Diseño de datos](database/database.md) | Modelo futuro detallado y notas legacy (diseño; no editar) |
+| [Desarrollo](DEVELOPMENT.md) | Entorno y persistencia aislada de pruebas |
+| [API](API.md) | Contrato y reglas de rutas |
+| [Seguridad](SECURITY.md) | Requisitos y comprobaciones |
+| [Operación](OPERATIONS.md) | Despliegue y recuperación (Fase 6) |
+| [Decisiones](decisions/README.md) | Preguntas abiertas y registro ADR |
+
+## Mantenimiento
+
+Enlazar en lugar de duplicar especificaciones. Usar enlaces relativos, sin rutas personales. Una decisión aceptada actualiza también la especificación afectada. Estado = hechos verificados; plan = trabajo por fases; proyecto = requisitos de producto. Documentar una tarea no la completa.
+
+El diseño de datos conserva detalles aún no implementados. Verificar el comportamiento de los proyectos fuente antes de fijar importadores. No convertir toda la visión en migraciones de una sola vez.

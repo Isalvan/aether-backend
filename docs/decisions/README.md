@@ -1,0 +1,27 @@
+# Decisiones y preguntas abiertas
+
+Revisión: 2026-10-12. Las decisiones de producto vigentes están en [PROJECT.md](../../PROJECT.md). Aquí se registran discrepancias y decisiones arquitectónicas; no son permiso para modificar el código sin tarea autorizada ni requisitos nuevos aceptados.
+
+## Orden confirmado
+
+El propietario confirmó el orden de desarrollo reflejado en [PLAN.md](../../PLAN.md): fases 0 a 9, avanzando una fase cada vez con visto bueno previo. La arquitectura existente mantiene monolito modular (`src/Platform`, `src/Flowt`, `src/Zenith`), sesión de primera parte y migración de Flowt antes de Zenith.
+
+## Registro de decisiones
+
+| ID | Pregunta | Estado y resolución | Cuándo resolver |
+| --- | --- | --- | --- |
+| D-01 | ¿Qué representa pending y cuándo se activa? | Resuelta en ADR-0001: no se usa para invitaciones; queda reservada para activaciones futuras de aplicaciones o cuentas. | Resuelta (2026-09-16) |
+| D-02 | ¿Nombres de campos y reutilización de correo tras borrado? | Resuelta en ADR-0001: se mantienen `name`/`password` y se aplica índice único parcial entre cuentas no eliminadas (`WHERE deleted_at IS NULL`). | Resuelta (2026-09-16) |
+| D-03 | ¿Verificación y recuperación de correo en el MVP? | Resuelta en ADR-0001: flujos de correo fuera de la autenticación inicial; gestión administrativa en Fase 2 y recuperación en Fase 4. | Resuelta (2026-09-16) |
+| D-04 | ¿Cuándo actualizar PHP/Laravel? | Resuelta en Fase 0 (issue #10): runtime actualizado a PHP 8.5 (`php:8.5-fpm-alpine`) y framework a Laravel 13; verificado en Docker. | Resuelta (2026-10-12) |
+| D-05 | ¿Qué trabajos van a Redis o RabbitMQ? | Reservar RabbitMQ para integración relevante y transactional outbox; documentar si Redis mantiene trabajos internos o colas técnicas. | Fase 5 |
+| D-06 | ¿Cuál es la fuente OpenAPI? | Adoptar atributos PHP y generación reproducible, o YAML como fuente única con pipeline explícito; evitar edición manual desincronizada de tres copias. | Fase 1 |
+| D-07 | ¿Dónde y con qué objetivos se despliega? | Concretar dominios, HTTPS, host, backups, retención y recuperación sin asumir proveedores específicos. | Fase 6 |
+
+No anticipar decisiones de fases lejanas como requisito bloqueante para las tareas inmediatas.
+
+## Registro ADR
+
+Un ADR registra contexto, alternativas, decisión y consecuencias. Usar [TEMPLATE.md](TEMPLATE.md), nombre `NNNN-descripcion.md` y estado `propuesta`, `aceptada`, `rechazada` o `sustituida`.
+
+Una propuesta solo pasa a aceptada con evidencia de la decisión del propietario o dentro de una elección técnica rutinaria autorizada y coherente con PROJECT. Citar fecha y motivo; actualizar la especificación afectada. No crear ADR aceptados retroactivamente inventando conversaciones.
