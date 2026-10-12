@@ -1,3 +1,7 @@
 <?php
 
-// Flujo OAuth de Google: se carga desde routes/api.php dentro del grupo /api/v1/auth/google (middleware web y throttle:auth).
+use Illuminate\Support\Facades\Route;
+use Platform\Identity\Http\Controllers\GoogleAuthController;
+
+Route::get('/redirect', [GoogleAuthController::class, 'redirect']);
+Route::get('/callback', [GoogleAuthController::class, 'callback']);

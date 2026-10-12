@@ -1,4 +1,7 @@
 <?php
 
-// Identidades externas de la cuenta propia: se carga desde routes/api.php dentro del grupo /api/v1/account,
-// ya protegido con sesión válida.
+use Illuminate\Support\Facades\Route;
+use Platform\Identity\Http\Controllers\AccountIdentityController;
+
+Route::get('/identities', [AccountIdentityController::class, 'index']);
+Route::delete('/identities/google', [AccountIdentityController::class, 'destroy'])->middleware('throttle:sensitive');

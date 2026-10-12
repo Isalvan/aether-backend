@@ -18,6 +18,7 @@ use Platform\System\Traits\HasUuidV7;
  * @property string $id
  * @property string $name
  * @property string $email
+ * @property string|null $password
  * @property UserStatus $status
  * @property UserRole $role
  * @property int $session_version
