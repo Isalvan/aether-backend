@@ -15,7 +15,7 @@
 - `GET /api/v1/auth/me`: requiere sesión activa de Sanctum (`auth:sanctum`). Devuelve el usuario autenticado (`id`, `name`, `email`, `status`, `role`). Solicitudes anónimas o con cuenta inactiva devuelven HTTP 401.
 - `POST /api/v1/auth/logout`: requiere sesión autenticada. Cierra la sesión web, la invalida y regenera el token CSRF (HTTP 204).
 
-Las rutas de autenticación aplican middleware `web`, rate limiting (`throttle:auth`, 10 peticiones por minuto por IP) y validación estricta.
+Las rutas de autenticación aplican middleware `web` y validación estricta. `register` y `login` comparten un límite de 10 peticiones por minuto por IP (`throttle:auth`); `me` y `logout` usan un límite aparte de 120 por minuto por cuenta (`throttle:session`).
 
 No existen todavía endpoints para aplicaciones, administración, Flowt o Zenith.
 

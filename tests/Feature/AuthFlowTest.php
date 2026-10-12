@@ -165,3 +165,16 @@ it('answers in json to invalid api input that does not ask for json', function (
         ->assertUnprocessable()
         ->assertJsonValidationErrors(['email', 'password']);
 });
+
+it('does not spend the login rate limit on identity requests', function () {
+    $user = UserFactory::new()->create(['password' => 'a-very-secure-password']);
+
+    $this->postJson('/api/v1/auth/login', [
+        'email' => $user->email,
+        'password' => 'a-very-secure-password',
+    ])->assertOk();
+
+    for ($request = 0; $request < 15; $request++) {
+        $this->getJson('/api/v1/auth/me')->assertOk();
+    }
+});

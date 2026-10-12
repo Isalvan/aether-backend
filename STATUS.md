@@ -18,9 +18,9 @@ El flujo de acceso de primera parte (`POST /api/v1/auth/register`, `POST /api/v1
 | Salud | HealthCheckController (`/api/v1/health`), `/up` y Swagger UI (`/api/documentation`) | Responden 200; PostgreSQL, Redis y RabbitMQ en ok |
 | Usuarios | User y migración users | UUIDv7, correo normalizado, rol, estados, soft delete e índice único parcial para cuentas no eliminadas |
 | Invitaciones | 5 acciones, modelo, migración y comando `aether:invite` | Integrado con registro HTTP |
-| Calidad | Pest, Larastan nivel 5 y Pint | 67 pruebas y 269 aserciones pasan; Larastan sin errores; Pint correcto en 72 archivos |
+| Calidad | Pest, Larastan nivel 5 y Pint | 68 pruebas y 285 aserciones pasan; Larastan sin errores; Pint correcto en 72 archivos |
 | Datos | 7 migraciones aplicadas en la base de desarrollo | Núcleo técnico, usuarios, invitaciones, unicidad parcial, tokens de Sanctum y `session_version` |
-| Pruebas | 10 archivos de pruebas en `tests/` contra base aislada `aether_backend_testing` | 67 pruebas, 269 aserciones; aislamiento verificado por guardia |
+| Pruebas | 10 archivos de pruebas en `tests/` contra base aislada `aether_backend_testing` | 68 pruebas, 285 aserciones; aislamiento verificado por guardia |
 | Sanctum | Sanctum v4, `statefulApi`, cookies de sesión y CSRF, CORS restrictivo | Verificado en pruebas y configuración |
 | API | Health, /up, Swagger UI y endpoints de acceso (`/register`, `/login`, `/me`, `/logout`) | Implementados y descritos en OpenAPI desde atributos PHP |
 | Sesiones | `session_version`, middleware `account.session`, acciones y comandos `aether:user:disable` / `aether:user:enable` | Verificado en pruebas y en navegador |
@@ -43,7 +43,7 @@ El flujo de acceso de primera parte (`POST /api/v1/auth/register`, `POST /api/v1
 ### Fase 1 (verificación local 2026-10-12)
 
 Verificación en Docker (PHP 8.5.11, Laravel 13.35.0) desde la rama `feat/12/fase-1-entrar-y-salir` (issue #12):
-- **Pest**: 67 pruebas, 269 aserciones, todas pasan contra la base aislada.
+- **Pest**: 68 pruebas, 285 aserciones, todas pasan contra la base aislada.
 - **Larastan nivel 5**: sin errores (`--memory-limit=512M`). **Pint `--test`**: correcto en 72 archivos.
 - **OpenAPI**: `php artisan l5-swagger:generate` produce `/api/v1/health` y las cuatro rutas de acceso con cuerpos, respuestas y esquemas. Los atributos PHP son la fuente única (D-06); se eliminó el YAML manual y el JSON generado ya no se versiona.
 - **Recorrido en navegador** desde el origen de Swagger UI, sin cabecera CSRF manual: registro 201, identidad 200, logout 204, identidad 401, login 200. Tras `aether:user:disable` con la sesión abierta: identidad 401 y login 422.
