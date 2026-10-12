@@ -113,7 +113,7 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 - **Resultado**: Envelope, outbox, reintentos, idempotencia, fallos visibles, notificaciones internas.
 - **Dónde se prueba**: Consola de pruebas (`http://localhost:8000/console`, vistas "Notificaciones" y "Admin · Eventos"), Swagger UI y panel de gestión de RabbitMQ (`http://localhost:15672`).
 - **Depende de**: Platform estabilizado (Fases 1–4). El contenedor RabbitMQ existente no completa la fase por sí solo.
-- **Estado**: Verificada localmente el 2026-10-12 en rama `feat/20/fase-5-eventos-y-notificaciones` (issue #20); pendiente de integrar por Pull Request.
+- **Estado**: Verificada localmente el 2026-10-12 e integrada en `main` (issue #20, PR #21).
 
 ### Criterios de aceptación
 
@@ -129,8 +129,9 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 ## Fase 6 — Despliegue en casa
 
 - **Resultado**: Caddy + HTTPS, servicios privados, backups restaurados, Sentry filtrado, CI.
-- **Dónde se prueba**: Dominio real en producción.
+- **Dónde se prueba**: Ensayo local en `https://localhost:8443` (ver `docs/DEVELOPMENT.md`); después, dominio real en producción.
 - **Depende de**: Requisitos de [OPERATIONS.md](docs/OPERATIONS.md). Esta puerta aplica antes de exponer el backend o tratar datos reales.
+- **Estado**: Preparada y ensayada en local el 2026-10-12 en rama `feat/22/fase-6-despliegue-en-casa` (issue #22): imágenes, Compose de producción, HTTPS con la autoridad interna de Caddy, copias y restauración, publicación de versión y vuelta atrás, y CI en GitHub. **No está desplegada**: falta que el propietario decida servidor, dominio y destino externo de las copias (D-07).
 
 ### Criterios de aceptación
 
@@ -191,6 +192,6 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 
 ## Reanudar
 
-**Siguiente: Fase 6 — Despliegue en casa.**
+**Siguiente: completar el despliegue real de la Fase 6 o empezar la Fase 7 — Flowt.**
 
-Las fases 0 a 4 están integradas en `main` (PR #11, #13, #15, #17 y #19). La Fase 5 queda verificada localmente (2026-10-12) en la rama `feat/20/fase-5-eventos-y-notificaciones` (issue #20) y pendiente de fusión por Pull Request. No se inicia la Fase 6 sin el visto bueno del propietario.
+Las fases 0 a 5 están integradas en `main` (PR #11, #13, #15, #17, #19 y #21). La Fase 6 queda preparada y ensayada en local (2026-10-12) en la rama `feat/22/fase-6-despliegue-en-casa` (issue #22), pendiente de fusión por Pull Request. El despliegue real exige que el propietario decida servidor, dominio y destino externo de las copias; hasta entonces no deben entrar datos reales (la migración desde Firebase de la Fase 7 queda bloqueada por esta puerta, no así el desarrollo de Flowt). No se inicia la siguiente fase sin el visto bueno del propietario.

@@ -119,7 +119,14 @@ if [ "$DB_EXISTS" != "1" ]; then
   echo "Creando base de datos destino '$TARGET_DB'..."
   createdb -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" "$TARGET_DB"
 else
-  echo "Base de datos destino '$TARGET_DB' ya existente."
+  echo "Base de datos destino '$TARGET_DB' ya existente: su contenido se sustituye por el de la copia."
+fi
+
+# Todo en una sola transacción: o la base queda como la copia, o queda como estaba.
+# Si la base ya existía, cada objeto se elimina antes de recrearlo.
+RESTORE_FLAGS="--single-transaction"
+if [ "$DB_EXISTS" = "1" ]; then
+  RESTORE_FLAGS="$RESTORE_FLAGS --clean --if-exists"
 fi
 
 # Descifrar con age y restaurar con pg_restore controlando códigos de salida
@@ -140,7 +147,7 @@ set +e
   age -d -i "$BACKUP_AGE_IDENTITY_FILE" "$DUMP_FILE"
   echo "$?" > "$AGE_STATUS_FILE"
 ) | pg_restore -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" \
-    --no-owner --no-privileges --exit-on-error --dbname="$TARGET_DB"
+    --no-owner --no-privileges --exit-on-error $RESTORE_FLAGS --dbname="$TARGET_DB" > /dev/null
 RESTORE_STATUS=$?
 set -e
 

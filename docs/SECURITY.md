@@ -96,6 +96,44 @@ Dinero exacto con moneda; cambios financieros atómicos; duplicados de mensajes 
 - **Límites aceptados (revisión independiente de 2026-10-12)**: (1) Las colas de espera devuelven el mensaje a la cola de trabajo mediante *dead-lettering* clásico, sin confirmación: si alguien elimina la cola de trabajo mientras hay mensajes en espera, se pierden; por eso `aether:events:setup --fresh` avisa de que destruye mensajes. (2) Un evento sin ningún consumidor suscrito se considera publicado: es el comportamiento buscado en un exchange `topic`. (3) El texto de error guardado junto a un mensaje fallido incluye el mensaje de la excepción (salvo en errores de base de datos); como el payload solo admite identificadores y el listado exige rol admin, se acepta. (4) No se limita el tamaño de los mensajes al consumir: solo publica el propio backend, que limita el payload a 16 KB, y RabbitMQ no es accesible desde fuera. Estos cuatro puntos deben revisarse si algún día publican en el broker sistemas ajenos a este backend.
 - **Confinamiento de RabbitMQ y credenciales**: El broker RabbitMQ y su consola de gestión no se exponen a redes públicas en entornos de producción, operando exclusivamente en redes privadas internas. El usuario y contraseña predeterminados `guest` / `guest` están restringidos exclusivamente al entorno de desarrollo local.
 
+## Producción (Fase 6, ADR-0006)
+
+El modelo de seguridad para el despliegue en servidor doméstico implementa defensa en profundidad y aislamiento estricto sobre `compose.prod.yml`:
+
+- **Aislamiento de servicios de datos y redes**: Los almacenes de persistencia (`postgres`, `redis`, `rabbitmq`) y el servicio de respaldo (`backup`) no publican ningún puerto en el host y residen exclusivamente en la red Docker `internal` configurada con `internal: true`. Esta red carece de salida a Internet y no admite conexiones desde el exterior, impidiendo el acceso directo a bases de datos o brokers tanto desde la red local como desde Internet.
+- **Credenciales dedicadas y mitigación de paneles**: Redis (`--requirepass`) y RabbitMQ utilizan contraseñas y usuarios propios definidos por entorno (`REDIS_PASSWORD`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD`), abandonando los valores predeterminados locales (`guest`). RabbitMQ corre sobre una imagen base sin el plugin de gestión web instalado, suprimiendo la interfaz en el puerto 15672 y eliminando esa superficie de ataque.
+- **Contenedores sin privilegios y sin herramientas de desarrollo**:
+  - La imagen de ejecución (`docker/prod/app/Dockerfile`) crea y ejecuta bajo el usuario y grupo no privilegiados `appuser` (UID 1000).
+  - Todos los contenedores de producción incorporan la opción de seguridad `security_opt: ["no-new-privileges:true"]`, bloqueando cualquier elevación de privilegios (como ejecutables setuid).
+  - El fichero `.dockerignore` excluye del empaquetado de producción los directorios `.git`, `.github`, `tests`, `docs`, `*.md`, ficheros `.env*` y la consola de desarrollo (`resources/console`).
+  - Composer instala dependencias estrictamente sin paquetes de desarrollo (`--no-dev`), optimiza el cargador de clases y elimina el binario de Composer antes de generar la imagen final.
+- **Cabeceras de seguridad y bloqueos en el proxy inverso (Caddy)**:
+  - Caddy es el único servicio que publica puertos en el host (80 y 443) y fuerza la redirección a HTTPS.
+  - Inyección de cabeceras de seguridad: `Strict-Transport-Security: "max-age=31536000; includeSubDomains"`, `X-Content-Type-Options: "nosniff"`, `X-Frame-Options: "DENY"` y `Referrer-Policy: "strict-origin-when-cross-origin"`.
+  - Supresión de cabeceras identificativas del servidor (`-Server`, `-X-Powered-By`).
+  - Restricción del tamaño del cuerpo de la petición a 2 MB (`request_body { max_size 2MB }`).
+  - Bloqueo estricto con HTTP 404 de cualquier ruta oculta o dotfile (`/.*` salvo peticiones legítimas a `/.well-known/*`).
+  - Bloqueo estricto con HTTP 404 de cualquier script PHP directo (`*.php` excepto `index.php`), garantizando que ninguna petición eluda el ciclo de vida de Laravel.
+- **Desactivación de depuración y consola**:
+  - `APP_DEBUG=false` en el entorno de producción.
+  - La directiva `expose_php = Off`, `display_errors = Off` y `display_startup_errors = Off` está configurada en `docker/prod/app/php.ini`.
+  - La consola de pruebas (`/console`) está desactivada (`AETHER_DEV_CONSOLE=false`) y su código fuente no existe dentro del contenedor.
+- **Cifrado obligatorio de copias de seguridad y custodia de claves**:
+  - El script `backup.sh` valida que `BACKUP_AGE_RECIPIENT` comience obligatoriamente por `age1`; se niega en rotundo a escribir cualquier volcado sin cifrar en disco.
+  - Cifrado asimétrico en streaming con `age`: el servidor solo almacena la clave pública para cifrar. La clave privada de descifrado se custodia fuera del servidor en un soporte seguro independiente. Una intrusión en la máquina de producción no permite al atacante descifrar los respaldos históricos.
+  - El script de restauración exige comprobación de integridad SHA256 y requiere el flag `--force-overwrite-production` para prevenir sobreescrituras accidentales de la base de producción.
+- **Higienización de observabilidad (Sentry y logs)**:
+  - Sentry permanece inactivo si no se define `SENTRY_LARAVEL_DSN`.
+  - El filtro `SentryScrubber` sanea todos los eventos antes de enviarlos: solo conserva cabeceras seguras (`accept`, `content-type`, `content-length`, `user-agent`, `x-correlation-id`), elimina las cadenas de consulta de las URLs, anonimiza el usuario conservando únicamente su identificador numérico interno, elimina todas las variables locales de los frames de la pila (`setVars([])`), descarta datos libres y bindings SQL (`sql_bindings = false`), y enmascara direcciones de correo y cadenas con aspecto de clave o token con `[filtrado]`.
+  - Los logs de acceso JSON emitidos por Caddy filtran y eliminan las cabeceras `Cookie`, `Set-Cookie`, `Authorization`, `X-XSRF-TOKEN` y suprimen cualquier cadena de consulta (`?.*`) de las URIs solicitadas.
+- **Endpoint de salud público no informativo**:
+  - `GET /api/v1/health` comprueba la conectividad con PostgreSQL, Redis y RabbitMQ, pero ante cualquier anomalía responde únicamente con `status: "error"` (HTTP 503) sin revelar nombres de host, puertos, credenciales ni trazas de excepción.
+
+### Riesgos vigentes de seguridad (Fase 6)
+
+1. **Swagger UI público (`/api/documentation`)**: La interfaz Swagger UI y la especificación OpenAPI (`storage/api-docs/api-docs.json`) permanecen accesibles públicamente en producción. La documentación describe únicamente el contrato formal de la API; ninguna ruta sensible, administrativa o financiera puede ejecutarse sin sesión válida de usuario autenticado con los permisos correspondientes.
+2. **Copias de seguridad confinadas localmente**: Las copias cifradas residen en el volumen Docker local `backups` del servidor doméstico. Mientras no se configure la sincronización periódica hacia un destino externo independiente fuera del servidor, existe riesgo de pérdida total de datos ante avería física, siniestro o robo del hardware doméstico.
+
 ## Verificación por cambio
 
 Identificar actor, operación, recurso, dueño y datos expuestos. Probar rechazo además de éxito. Para tokens/estados probar caducidad, repetición y transición; para operaciones concurrentes probar el invariante en PostgreSQL. Consultar los riesgos pendientes de STATUS antes de declarar preparado para producción.

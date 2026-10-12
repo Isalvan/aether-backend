@@ -4,9 +4,9 @@ Revisión: 2026-10-12. Alcance: copia local, inspección estática y resultados 
 
 ## Resumen
 
-Cierre de la Fase 5 (Eventos y notificaciones). Las fases 0 a 4 están integradas en `main` (PR #11, #13, #15, #17 y #19). La Fase 5 está implementada y verificada en la rama `feat/20/fase-5-eventos-y-notificaciones` (issue #20), pendiente de integrar mediante Pull Request.
+Cierre de la preparación de la Fase 6 (Despliegue en casa). Las fases 0 a 5 están integradas en `main` (PR #11, #13, #15, #17, #19 y #21). La Fase 6 está implementada y ensayada en local en la rama `feat/22/fase-6-despliegue-en-casa` (issue #22), pendiente de integrar mediante Pull Request.
 
-Se incorporan los eventos de integración sobre RabbitMQ (sobre versionado, bandeja de salida transaccional, publicación recuperable, consumo idempotente, reintentos limitados, cola de fallos y reproceso auditado) y las notificaciones internas con bandeja por usuario. Tres procesos nuevos en Docker Compose: `outbox`, `consumers` y `scheduler`. La consola de pruebas gana las vistas "Notificaciones" y "Admin · Eventos" y un modo oscuro. El flujo de Google de la Fase 4 quedó verificado contra Google real el 2026-10-12. Flowt y Zenith continúan con `.gitkeep`.
+Se incorporan la imagen de producción, Caddy con HTTPS como único punto de entrada, un Compose de producción con los servicios de datos privados, copias de seguridad cifradas con restauración ensayada, Sentry filtrado, identificador de correlación por petición, un endpoint de salud que no revela detalles internos y la integración continua en GitHub Actions. **El backend no está desplegado en ningún servidor**: todo se ha ensayado en este equipo con el dominio `localhost`. Faltan las decisiones del propietario sobre servidor, dominio y destino externo de las copias. Flowt y Zenith continúan con `.gitkeep`.
 
 ## Inventario
 
@@ -26,7 +26,10 @@ Se incorporan los eventos de integración sobre RabbitMQ (sobre versionado, band
 | Credenciales | Cambio de contraseña, cierre de otras sesiones, restablecimiento por administrador | Verificado en pruebas y en navegador |
 | Eventos | `Platform\Events`: sobre, bandeja de salida, publicador, consumo con reintentos y cola de fallos, 6 endpoints de administración, 4 comandos | Verificado en pruebas contra RabbitMQ real y accionando la consola, incluida la caída del broker |
 | Notificaciones | `Platform\Notifications`: contrato `SendNotification`, 5 endpoints, consumidor de eventos y limpieza | Verificado en pruebas y en navegador |
-| Calidad | Pest, Larastan nivel 5 y Pint | 817 pruebas y 4344 aserciones pasan; Larastan sin errores; Pint correcto en 266 archivos |
+| Producción | `compose.prod.yml`, `docker/prod/` (aplicación, Caddy, copias), `.env.production.example` | Ensayado en local con HTTPS de la autoridad interna de Caddy; sin desplegar |
+| Copias | `pg_dump` cifrado con `age`, retención, `restore.sh` | Copia y restauración ensayadas, también sobre la base del entorno de ensayo |
+| Observabilidad | `SentryScrubber`, `X-Correlation-Id`, salud con versión | Verificado en pruebas; sin envío real a Sentry (no hay DSN) |
+| Calidad | Pest, Larastan nivel 5 y Pint; CI en GitHub Actions | 826 pruebas y 4381 aserciones pasan en local y en GitHub; Larastan sin errores; Pint correcto en 270 archivos |
 | Datos | 15 migraciones aplicadas en la base de desarrollo | Añade `outbox_messages`, `consumed_messages` y `notifications` |
 | Pruebas | Pruebas en `tests/` contra base aislada `aether_backend_testing` | 263 pruebas, 1393 aserciones; aislamiento verificado por guardia |
 | Sanctum | Sanctum v4, `statefulApi`, cookies de sesión y CSRF, CORS restrictivo | Verificado en pruebas y configuración |
@@ -35,20 +38,34 @@ Se incorporan los eventos de integración sobre RabbitMQ (sobre versionado, band
 
 ## Pendiente
 
-- **Fase 5 (Eventos y notificaciones)**: Implementada y verificada localmente; pendiente de integración en `main` mediante Pull Request.
-- **Fases 6 a 9**: Despliegue en casa (Fase 6), Flowt (Fase 7), Zenith (Fase 8), Ecosistema (Fase 9).
-- El middleware `app.access` todavía no protege rutas reales (llegará con Flowt). No hay CI: la verificación es local (Fase 6).
+- **Fase 6 (Despliegue en casa)**: preparada y ensayada en local; pendiente de integración en `main` y del despliegue real, que requiere decidir servidor, dominio y destino externo de las copias (D-07).
+- **Fases 7 a 9**: Flowt (Fase 7), Zenith (Fase 8), Ecosistema (Fase 9).
+- El middleware `app.access` todavía no protege rutas reales (llegará con Flowt).
 
 ## Diferencias y riesgos vigentes
 
-1. **Exposición en endpoint de salud**: `GET /api/v1/health` expone mensajes de excepción en el payload JSON ante fallos y únicamente comprueba conexión TCP en RabbitMQ. Endurecer antes de exposición pública.
-2. **Puertos publicados en desarrollo**: Docker Compose publica puertos de los servicios de datos al host (PostgreSQL 5432, Redis 6379, RabbitMQ 5672/15672). Configuración local para depuración, no apta para despliegue público.
+1. **Swagger UI público en producción**: `/api/documentation` queda accesible sin sesión. Describe solo el contrato; decidir si se oculta antes del despliegue real.
+2. **Puertos publicados en desarrollo**: Docker Compose publica puertos de los servicios de datos al host (PostgreSQL 5432, Redis 6379, RabbitMQ 5672/15672). Configuración local para depuración, no apta para despliegue público. En producción (`compose.prod.yml`) solo Caddy publica puertos.
+5. **Copias dentro del servidor**: las copias cifradas quedan en un volumen del propio servidor; falta enviarlas a un destino externo y confirmar los objetivos de recuperación.
 3. **Colas y broker**: Los eventos de integración usan RabbitMQ con `php-amqplib` directo (ADR-0005); las colas técnicas de Laravel siguen en Redis. Límites aceptados del diseño de eventos en `docs/SECURITY.md`. Los procesos `outbox` y `consumers` no escriben logs por mensaje; su estado se consulta en "Admin · Eventos".
 4. **Trampa de `REDIS_HOST` en entorno local**: Si `.env` define `REDIS_HOST` dos veces (por ejemplo, manteniendo el bloque por defecto de Laravel con `127.0.0.1` al final), el health devuelve 503 y las sesiones fallan en el contenedor. Debe mantenerse un único `REDIS_HOST=redis`.
 
 ## Verificaciones
 
-### Fase 5 (verificación local 2026-10-12)
+### Fase 6 (ensayo local 2026-10-12)
+
+Ensayo en Docker Desktop sobre este equipo, proyecto Compose `aether-ensayo`, dominio `localhost`, puertos 8080 y 8443, desde la rama `feat/22/fase-6-despliegue-en-casa` (issue #22):
+- **Pest**: 826 pruebas y 4381 aserciones, todas pasan. **Larastan nivel 5**: sin errores. **Pint `--test`**: correcto en 270 archivos. **CI en GitHub Actions**: el trabajo de calidad y pruebas pasa con los mismos resultados; el de imágenes construye las tres imágenes y valida el Compose.
+- **Imágenes**: la de la aplicación (unos 340 MB) corre como usuario sin privilegios y no contiene pruebas, documentación, `.env` ni la consola. Solo Caddy publica puertos.
+- **HTTPS y cabeceras**: HTTP redirige a HTTPS; HSTS, `nosniff`, `X-Frame-Options` y `Referrer-Policy` presentes; `/.env`, `/.git/config`, `/console` y cualquier `*.php` distinto de `index.php` responden 404. El log de acceso no contiene cookies ni cadenas de consulta.
+- **Recorrido sobre HTTPS**: registro con invitación, inicio de sesión con cookies `Secure`, evento de prueba publicado y notificado por los procesos `outbox` y `consumers`, salud con la versión desplegada y `X-Correlation-Id`.
+- **Copias**: copia cifrada automática al arrancar; se niega a escribir sin clave pública. Restauración en base separada con recuentos idénticos al origen; rechazo de una copia con suma incorrecta y de pisar producción sin el argumento explícito. **El ensayo de restaurar sobre la base en uso falló la primera vez** (las tablas ya existían) y se corrigió: ahora la restauración es una sola transacción que sustituye el contenido; repetida con éxito, recuperando filas borradas a propósito.
+- **Publicación y vuelta atrás**: versión nueva desplegada en unos 20 segundos y vuelta a la anterior cambiando la etiqueta. `outbox` y `consumers` paran en 1 segundo con código 0 al recibir SIGTERM.
+- **Revisión de seguridad independiente**: tres hallazgos, corregidos y comprobados en el ensayo: la contraseña de Redis se interpolaba en un comando de shell, el nombre de la base de destino de la restauración no se validaba, y las copias no fijaban permisos restrictivos.
+- **No verificado**: certificado público real con un dominio propio, exposición a Internet desde una red doméstica, envío real a Sentry, copia a un destino externo, y el comportamiento en el servidor definitivo (Linux), que no es este equipo.
+- **Estado de entrega**: preparada y ensayada en local; pendiente de integración en `main` y del despliegue real.
+
+### Fase 5 (verificación local 2026-10-12; integrada en `main` mediante el PR #21)
 
 Verificación en Docker (PHP 8.5.11, Laravel 13.35.0, RabbitMQ 3.13) desde la rama `feat/20/fase-5-eventos-y-notificaciones` (issue #20):
 - **Pest**: 817 pruebas y 4344 aserciones, todas pasan. **Larastan nivel 5**: sin errores. **Pint `--test`**: correcto en 266 archivos. Las pruebas de eventos hablan con el RabbitMQ real usando el prefijo `aether_testing` y cubren rollback, duplicados, reintentos limitados, cola de fallos, caída del broker y reproceso sin duplicar efectos.

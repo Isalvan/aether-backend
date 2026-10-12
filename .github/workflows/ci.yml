@@ -147,5 +147,21 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Construir imagen de copias de seguridad
+        uses: docker/build-push-action@v6
+        with:
+          context: docker/prod/backup
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Comprobar la sintaxis de los scripts de shell
+        run: |
+          for script in docker/prod/backup/*.sh docker/prod/app/entrypoint.sh; do
+            sh -n "$script"
+          done
+
       - name: Validar configuración de Docker Compose para producción
+        env:
+          AETHER_ENV_FILE: .env.production.example
         run: docker compose -f compose.prod.yml --env-file .env.production.example config --quiet
