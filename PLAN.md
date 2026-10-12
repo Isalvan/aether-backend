@@ -84,7 +84,7 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 - **Resultado**: Catálogo de aplicaciones y acceso por usuario.
 - **Dónde se prueba**: Consola de pruebas (`http://localhost:8000/console`) y Swagger UI (`http://localhost:8000/api/documentation`).
 - **Depende de**: Fase 2 integrada en `main`.
-- **Estado**: En curso en la rama `feat/16/fase-3-aplicaciones` (issue #16).
+- **Estado**: Verificada localmente el 2026-10-12 en rama `feat/16/fase-3-aplicaciones` (issue #16); pendiente de integrar por Pull Request hacia `main`.
 
 ### Criterios de aceptación
 
@@ -189,6 +189,6 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 
 ## Reanudar
 
-**Siguiente: Fase 3 — Aplicaciones.**
+**Siguiente: Fase 4 — Google y contraseña.**
 
-La Fase 0 y la Fase 1 están integradas en `main` (PR #11 y PR #13). La Fase 2 queda verificada localmente (2026-10-12) en la rama `feat/14/fase-2-administracion` (issue #14) y pendiente de fusión por Pull Request hacia `main`. No se inicia la Fase 3 sin el visto bueno del propietario.
+Las fases 0, 1 y 2 están integradas en `main` (PR #11, #13 y #15). La Fase 3 queda verificada localmente (2026-10-12) en la rama `feat/16/fase-3-aplicaciones` (issue #16) y pendiente de fusión por Pull Request. No se inicia la Fase 4 sin el visto bueno del propietario.
