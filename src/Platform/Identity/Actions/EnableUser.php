@@ -4,14 +4,18 @@ namespace Platform\Identity\Actions;
 
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Enums\UserStatus;
 use Platform\Identity\Models\User;
 
 class EnableUser
 {
-    public function execute(User $user): User
+    public function __construct(private ProtectLastAdmin $protectLastAdmin, private RecordAuditEntry $audit) {}
+
+    public function execute(User $user, ?User $actor = null, ?string $ipAddress = null): User
     {
-        return DB::transaction(function () use ($user): User {
+        return DB::transaction(function () use ($user, $actor, $ipAddress): User {
+            $this->protectLastAdmin->lock();
             $account = User::withTrashed()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
 
             if ($account->trashed() || $account->isDeleted()) {
@@ -29,6 +33,8 @@ class EnableUser
             $account->status = UserStatus::ACTIVE;
             $account->session_version++;
             $account->save();
+
+            $this->audit->execute('identity.user.enabled', $actor, $account, ['from' => 'disabled', 'to' => 'active'], ipAddress: $ipAddress);
 
             return $account;
         });

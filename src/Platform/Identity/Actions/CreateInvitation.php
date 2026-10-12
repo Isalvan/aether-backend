@@ -3,7 +3,9 @@
 namespace Platform\Identity\Actions;
 
 use Illuminate\Support\Facades\DB;
+use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Models\Invitation;
+use Platform\Identity\Models\User;
 
 class CreateInvitation
 {
@@ -16,17 +18,25 @@ class CreateInvitation
      *
      * @return array{invitation: Invitation, token: string}
      */
-    public function execute(string $email, ?string $invitedByUserId = null, ?int $expirationDays = null): array
+    public function execute(string $email, ?string $invitedByUserId = null, ?int $expirationDays = null, ?User $actor = null, ?string $ipAddress = null): array
     {
         $normalizedEmail = strtolower(trim($email));
         $expirationDays ??= (int) config('platform.invitations.ttl_days', 7);
 
-        return DB::transaction(function () use ($normalizedEmail, $invitedByUserId, $expirationDays) {
-            // Revocar invitaciones pendientes anteriores para el mismo e-mail
-            Invitation::whereRaw('LOWER(TRIM(email)) = ?', [$normalizedEmail])
+        return DB::transaction(function () use ($normalizedEmail, $invitedByUserId, $expirationDays, $actor, $ipAddress) {
+            $audit = app(RecordAuditEntry::class);
+
+            // El índice parcial incluye también las caducadas sin consumir ni revocar.
+            $previousInvitations = Invitation::whereRaw('LOWER(TRIM(email)) = ?', [$normalizedEmail])
                 ->whereNull('accepted_at')
                 ->whereNull('revoked_at')
-                ->update(['revoked_at' => now()]);
+                ->lockForUpdate()
+                ->get();
+
+            foreach ($previousInvitations as $previousInvitation) {
+                $previousInvitation->update(['revoked_at' => now()]);
+                $audit->execute('identity.invitation.revoked', $actor, $previousInvitation, ['reason' => 'superseded'], ipAddress: $ipAddress);
+            }
 
             $tokenData = $this->tokenGenerator->execute();
 
@@ -36,6 +46,8 @@ class CreateInvitation
                 'invited_by_user_id' => $invitedByUserId,
                 'expires_at' => now()->addDays($expirationDays),
             ]);
+
+            $audit->execute('identity.invitation.created', $actor, $invitation, ['expires_in_days' => $expirationDays], ipAddress: $ipAddress);
 
             return [
                 'invitation' => $invitation,

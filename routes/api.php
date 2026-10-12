@@ -12,3 +12,12 @@ Route::prefix('v1/auth')->middleware(['web', 'account.session', 'auth:sanctum', 
     Route::get('/me', [AuthController::class, 'me']);
     Route::post('/logout', [AuthController::class, 'logout']);
 });
+
+// Administración: exige sesión válida y rol global admin. Cada recurso vive en su fichero.
+Route::prefix('v1/admin')
+    ->middleware(['web', 'account.session', 'auth:sanctum', 'can:platform.admin', 'throttle:session'])
+    ->group(function () {
+        require __DIR__.'/admin/users.php';
+        require __DIR__.'/admin/invitations.php';
+        require __DIR__.'/admin/audit.php';
+    });

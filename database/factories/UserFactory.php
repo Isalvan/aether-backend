@@ -64,6 +64,16 @@ class UserFactory extends Factory
     }
 
     /**
+     * Usuario con rol global de administración.
+     */
+    public function admin(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'role' => UserRole::ADMIN,
+        ]);
+    }
+
+    /**
      * Usuario deshabilitado.
      */
     public function disabled(): static

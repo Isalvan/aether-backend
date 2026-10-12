@@ -2,11 +2,16 @@
 
 namespace Platform\System\Providers;
 
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Platform\Identity\Commands\DisableUserCommand;
 use Platform\Identity\Commands\EnableUserCommand;
+use Platform\Identity\Commands\GrantAdminCommand;
 use Platform\Identity\Commands\InviteUserCommand;
+use Platform\Identity\Commands\RevokeAdminCommand;
+use Platform\Identity\Enums\UserRole;
+use Platform\Identity\Models\User;
 use Platform\System\Http\Controllers\HealthCheckController;
 
 class PlatformServiceProvider extends ServiceProvider
@@ -20,11 +25,16 @@ class PlatformServiceProvider extends ServiceProvider
     {
         $this->registerRoutes();
 
+        // Permiso global de administración. No concede acceso a datos privados de otros módulos.
+        Gate::define('platform.admin', fn (User $user): bool => $user->isActive() && $user->role === UserRole::ADMIN);
+
         if ($this->app->runningInConsole()) {
             $this->commands([
                 DisableUserCommand::class,
                 EnableUserCommand::class,
+                GrantAdminCommand::class,
                 InviteUserCommand::class,
+                RevokeAdminCommand::class,
             ]);
         }
     }
