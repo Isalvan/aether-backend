@@ -24,4 +24,7 @@ No anticipar decisiones de fases lejanas como requisito bloqueante para las tare
 
 Un ADR registra contexto, alternativas, decisión y consecuencias. Usar [TEMPLATE.md](TEMPLATE.md), nombre `NNNN-descripcion.md` y estado `propuesta`, `aceptada`, `rechazada` o `sustituida`.
 
+- [ADR-0001: Decisiones de identidad para el MVP](0001-identity-mvp-decisions.md) (aceptada, 2026-09-16).
+- [ADR-0002: Decisiones de administración, autorización y auditoría](0002-administracion-y-auditoria.md) (aceptada, 2026-10-12).
+
 Una propuesta solo pasa a aceptada con evidencia de la decisión del propietario o dentro de una elección técnica rutinaria autorizada y coherente con PROJECT. Citar fecha y motivo; actualizar la especificación afectada. No crear ADR aceptados retroactivamente inventando conversaciones.

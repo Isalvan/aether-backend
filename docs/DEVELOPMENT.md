@@ -70,6 +70,29 @@ docker compose exec app php artisan l5-swagger:generate
 
 Larastan requiere `--memory-limit=512M` para evitar cierres abruptos por límite de memoria. Pint sin `--test` modifica archivos directamente; limitarlo a los cambios propios cuando corresponda. `composer audit` requiere acceso a avisos de dependencias y no reemplaza las pruebas. El comando `l5-swagger:generate` regenera la especificación OpenAPI (`storage/api-docs/api-docs.json`) consumida por Swagger UI a partir de los atributos PHP del código.
 
+## Comandos de cuentas y administración
+
+Artisan expone comandos de consola para la gestión de cuentas e invitaciones sin depender de la API web:
+
+```sh
+# Generar una invitación de un solo uso (días de validez opcionales, por defecto 7, máximo 30)
+docker compose exec app php artisan aether:invite correo@ejemplo.com [--days=7]
+
+# Conceder rol de administrador a una cuenta existente y activa
+docker compose exec app php artisan aether:admin:grant correo@ejemplo.com
+
+# Revocar rol de administrador a una cuenta (falla si es el último administrador activo)
+docker compose exec app php artisan aether:admin:revoke correo@ejemplo.com
+
+# Deshabilitar una cuenta e invalidar sus sesiones (falla si es el último administrador activo)
+docker compose exec app php artisan aether:user:disable correo@ejemplo.com
+
+# Habilitar una cuenta deshabilitada (no recupera sesiones anteriores)
+docker compose exec app php artisan aether:user:enable correo@ejemplo.com
+```
+
+Estos comandos operan bajo el tipo de actor `system` (`actor_user_id: null`) en la tabla `audit_entries`, no requieren identidades precargadas en el repositorio y devuelven mensajes de error que no filtran información confidencial.
+
 ## Diagnóstico y resolución de incidencias
 
 - Comprobar estado y registros de contenedores:

@@ -17,7 +17,91 @@
 
 Las rutas de autenticación aplican middleware `web` y validación estricta. `register` y `login` comparten un límite de 10 peticiones por minuto por IP (`throttle:auth`); `me` y `logout` usan un límite aparte de 120 por minuto por cuenta (`throttle:session`).
 
-No existen todavía endpoints para aplicaciones, administración, Flowt o Zenith.
+### Endpoints de administración (`/api/v1/admin`)
+
+Rutas administrativas agrupadas bajo el prefijo `/api/v1/admin`. Aplican los middleware `web`, `account.session`, `auth:sanctum`, `can:platform.admin` y `throttle:session` (120 peticiones por minuto por cuenta). Requieren autenticación válida con cuenta activa y rol `admin`; las solicitudes de usuarios sin dicho permiso responden HTTP 403 Forbidden.
+
+#### Estructura común de listados paginados (`data` + `meta`)
+
+Todos los listados administrativos (`/api/v1/admin/users`, `/api/v1/admin/invitations`, `/api/v1/admin/audit`) devuelven un objeto JSON estructurado con:
+- `data`: lista de recursos correspondientes a la página solicitada.
+- `meta`: objeto de paginación (`current_page`, `per_page`, `total`, `last_page`).
+
+Parámetros comunes de consulta en query string:
+- `per_page`: número de elementos por página (entero entre 1 y 100, valor por defecto: 25).
+- `page`: número de página solicitada (entero mayor o igual a 1, valor por defecto: 1).
+
+#### Usuarios (`routes/admin/users.php`)
+
+- `GET /api/v1/admin/users`: lista paginada de usuarios en orden descendente de creación e identificador.
+  - Parámetros de consulta: `status` (`active`, `disabled`, `deleted`; sin filtro incluye activas y deshabilitadas), `role` (`admin`, `user`), `search` (subcadena literal en nombre o correo, máximo 255 caracteres; `%` y `_` no actúan como comodines), `per_page`, `page`.
+  - Respuesta HTTP 200 OK: `{ "data": [ { "id": "uuid", "name": "...", "email": "...", "status": "active|disabled|deleted", "role": "admin|user", "last_login_at": "ISO 8601|null", "created_at": "ISO 8601", "deleted_at": "ISO 8601|null" } ], "meta": { "current_page": 1, "per_page": 25, "total": 1, "last_page": 1 } }`.
+  - Errores: HTTP 401 (sin sesión válida o cuenta inactiva), HTTP 403 (falta permiso platform.admin), HTTP 422 (filtros no válidos), HTTP 429 (límite de peticiones).
+
+- `GET /api/v1/admin/users/{user}`: consulta individual de un usuario por su UUID, incluyendo cuentas eliminadas.
+  - Parámetros de ruta: `user` (UUID).
+  - Respuesta HTTP 200 OK: `{ "user": { "id": "uuid", "name": "...", "email": "...", "status": "...", "role": "...", "last_login_at": "...", "created_at": "...", "deleted_at": "..." } }`.
+  - Errores: HTTP 401, HTTP 403, HTTP 404 (UUID no válido o usuario inexistente), HTTP 429.
+
+- `PATCH /api/v1/admin/users/{user}/status`: cambio de estado de una cuenta. Habilita o deshabilita la cuenta de forma idempotente.
+  - Parámetros de ruta: `user` (UUID).
+  - Cuerpo JSON: `{ "status": "active"|"disabled" }` (obligatorio).
+  - Comportamiento: Deshabilitar incrementa `session_version` e invalida las sesiones activas inmediatamente. No permite modificar cuentas eliminadas (HTTP 409). Si se intenta deshabilitar al último administrador activo, responde HTTP 409.
+  - Respuesta HTTP 200 OK: `{ "user": { ... } }`.
+  - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 409 (cuenta eliminada o último administrador), HTTP 419 (CSRF), HTTP 422, HTTP 429.
+
+- `PATCH /api/v1/admin/users/{user}/role`: asignación del rol de la cuenta (`admin` o `user`).
+  - Parámetros de ruta: `user` (UUID).
+  - Cuerpo JSON: `{ "role": "admin"|"user" }` (obligatorio).
+  - Comportamiento: Cambiar el rol incrementa `session_version` e invalida las sesiones activas del usuario afectado. Repetir el rol actual es inocuo. No permite modificar cuentas eliminadas (HTTP 409). Si se intenta degradar a `user` al último administrador activo, responde HTTP 409.
+  - Respuesta HTTP 200 OK: `{ "user": { ... } }`.
+  - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 409 (cuenta eliminada o último administrador), HTTP 419, HTTP 422, HTTP 429.
+
+- `DELETE /api/v1/admin/users/{user}`: borrado lógico (`soft delete`) de la cuenta.
+  - Parámetros de ruta: `user` (UUID).
+  - Comportamiento: Marca `status = "deleted"`, asigna `deleted_at`, incrementa `session_version` e invalida sesiones activas. Si la cuenta ya estaba eliminada, la operación es idempotente (HTTP 204). Si se intenta eliminar al último administrador activo, responde HTTP 409.
+  - Respuesta HTTP 204 No Content.
+  - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 409 (último administrador), HTTP 419, HTTP 429.
+
+- `POST /api/v1/admin/users/{user}/restore`: restauración de una cuenta previamente eliminada.
+  - Parámetros de ruta: `user` (UUID).
+  - Comportamiento: Restaura la cuenta en estado `disabled` (debe habilitarse explícitamente después para poder operar). Incrementa `session_version`. Si la cuenta no estaba eliminada, es idempotente y devuelve el usuario sin cambios. Si el correo electrónico ya está en uso por otra cuenta activa o deshabilitada, responde HTTP 409.
+  - Respuesta HTTP 200 OK: `{ "user": { ... } }`.
+  - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 409 (correo en uso), HTTP 419, HTTP 429.
+
+#### Invitaciones (`routes/admin/invitations.php`)
+
+- `GET /api/v1/admin/invitations`: listado paginado de invitaciones en orden descendente de creación e identificador.
+  - Parámetros de consulta: `state` (`pending`, `accepted`, `revoked`, `expired`; estado derivado con precedencia `accepted > revoked > expired > pending`), `search` (subcadena literal del correo, máximo 255 caracteres), `per_page`, `page`.
+  - Respuesta HTTP 200 OK: `{ "data": [ { "id": "uuid", "email": "...", "state": "pending|accepted|revoked|expired", "invited_by_user_id": "uuid|null", "accepted_by_user_id": "uuid|null", "expires_at": "ISO 8601", "accepted_at": "ISO 8601|null", "revoked_at": "ISO 8601|null", "created_at": "ISO 8601" } ], "meta": { ... } }`.
+  - Errores: HTTP 401, HTTP 403, HTTP 422, HTTP 429.
+
+- `POST /api/v1/admin/invitations`: creación de una nueva invitación.
+  - Cuerpo JSON: `{ "email": "correo@ejemplo.com", "expires_in_days": 7 }` (`email` obligatorio, formato email válido, máx. 255; `expires_in_days` opcional entre 1 y 30, valor por defecto: 7).
+  - Comportamiento: Genera la invitación y devuelve el token en claro de 64 caracteres **una sola vez** en la respuesta. En base de datos se almacena únicamente el hash SHA-256. Revoca de forma automática cualquier invitación pendiente previa para el mismo correo (`reason: superseded`). Si ya existe una cuenta con ese correo o se produce un conflicto concurrente, responde HTTP 409.
+  - Respuesta HTTP 201 Created: `{ "invitation": { ... }, "token": "..." }`.
+  - Errores: HTTP 401, HTTP 403, HTTP 409 (cuenta ya existente o conflicto concurrente), HTTP 419, HTTP 422, HTTP 429.
+
+- `DELETE /api/v1/admin/invitations/{invitation}`: revocación de una invitación no aceptada.
+  - Parámetros de ruta: `invitation` (UUID).
+  - Comportamiento: Marca la invitación como revocada (`revoked_at`). Es idempotente para invitaciones ya revocadas o caducadas (HTTP 204). Si la invitación ya fue aceptada (`accepted_at` no nulo), no puede revocarse y devuelve HTTP 409.
+  - Respuesta HTTP 204 No Content.
+  - Errores: HTTP 401, HTTP 403, HTTP 404 (UUID inexistente o no válido), HTTP 409 (invitación ya aceptada), HTTP 419, HTTP 429.
+
+#### Auditoría (`routes/admin/audit.php`)
+
+- `GET /api/v1/admin/audit`: consulta paginada del registro inmutable de auditoría en orden descendente de fecha e identificador.
+  - Parámetros de consulta: `action` (acción exacta o prefijo terminado en punto `.`, e.g. `identity.user.`), `actor_user_id` (UUID), `actor_type` (`user`, `system`), `target_type` (cadena), `target_id` (UUID), `result` (`success`, `failure`), `from` (fecha y hora ISO 8601 con zona horaria inclusiva), `to` (fecha y hora ISO 8601 con zona horaria inclusiva, posterior o igual a `from`), `per_page`, `page`.
+  - Comportamiento: Consulta de solo lectura. **Consultar el registro de auditoría no genera entradas de auditoría.**
+  - Respuesta HTTP 200 OK: `{ "data": [ { "id": "uuid", "action": "...", "result": "success|failure", "actor_type": "user|system", "actor_user_id": "uuid|null", "actor": { "id": "...", "name": "...", "email": "..." }|null, "target_type": "...", "target_id": "uuid", "metadata": { ... }, "ip_address": "ip|null", "created_at": "ISO 8601" } ], "meta": { ... } }`.
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (formatos de fecha o parámetros no válidos), HTTP 429.
+
+- `GET /api/v1/admin/audit/{entry}`: consulta de una entrada específica de auditoría por su UUID.
+  - Parámetros de ruta: `entry` (UUID).
+  - Respuesta HTTP 200 OK: `{ "entry": { ... } }`.
+  - Errores: HTTP 401, HTTP 403, HTTP 404 (UUID inexistente o no válido), HTTP 429.
+
+No existen todavía endpoints para aplicaciones, Flowt o Zenith.
 
 ## Contrato objetivo
 
@@ -62,7 +146,7 @@ Cualquier cliente fuera del mismo origen (por ejemplo, llamadas con `curl` o una
 1. Solicitar previamente `GET /sanctum/csrf-cookie` para inicializar la cookie `XSRF-TOKEN`.
 2. Leer y reenviar el valor de la cookie en la cabecera HTTP `X-XSRF-TOKEN` en cada solicitud mutante (POST, PUT, PATCH, DELETE).
 
-## Recorrido manual desde Swagger UI
+## Recorrido manual de autenticación desde Swagger UI
 
 Para verificar el ciclo de vida completo de autenticación y el bloqueo de cuentas desde Swagger UI (`http://localhost:8000/api/documentation`), seguir los siguientes pasos en orden:
 
@@ -96,3 +180,63 @@ Para verificar el ciclo de vida completo de autenticación y el bloqueo de cuent
    docker compose exec app php artisan aether:user:enable correo@ejemplo.com
    ```
    Tras reactivar, el usuario puede volver a autenticarse mediante `POST /api/v1/auth/login`.
+
+## Recorrido manual de administración desde Swagger UI
+
+Para verificar el ciclo completo de administración, autorización, protección del último administrador y auditoría desde Swagger UI (`http://localhost:8000/api/documentation`), ejecutar los siguientes pasos en orden:
+
+1. **Invitar al primer administrador desde la consola**:
+   Generar la invitación inicial sin credenciales preconfiguradas:
+   ```sh
+   docker compose exec app php artisan aether:invite admin@ejemplo.com
+   ```
+   Copiar el token en claro de 64 caracteres devuelto en la consola.
+
+2. **Registrarse en Swagger UI**:
+   En Swagger UI, ejecutar `POST /api/v1/auth/register` con `name`, `email` (`admin@ejemplo.com`), `password` (mínimo 12 caracteres) y el `invitation_token` obtenido en el paso 1.
+   - **Resultado esperado**: HTTP 201 Created con `status: "active"` y `role: "user"`. La sesión web queda establecida en el navegador.
+
+3. **Conceder el rol de administrador desde la consola**:
+   Asignar privilegios administrativos a la cuenta creada:
+   ```sh
+   docker compose exec app php artisan aether:admin:grant admin@ejemplo.com
+   ```
+   - **Resultado esperado**: Mensaje informativo de éxito en consola. El comando actualiza el rol a `admin` e incrementa `session_version`, invalidando la sesión web actual.
+
+4. **Volver a iniciar sesión**:
+   Cualquier llamada a `/api/v1/admin/*` con la sesión anterior responde HTTP 401 Unauthorized por desincronización de `session_version`. En Swagger UI, autenticarse de nuevo mediante `POST /api/v1/auth/login` con `admin@ejemplo.com` y la contraseña elegida.
+   - **Resultado esperado**: HTTP 200 OK con `role: "admin"`. La nueva sesión queda habilitada para acceder a los endpoints administrativos.
+
+5. **Listar usuarios**:
+   En Swagger UI, ejecutar `GET /api/v1/admin/users`.
+   - **Resultado esperado**: HTTP 200 OK con estructura paginada `{ "data": [ ... ], "meta": { "current_page": 1, "per_page": 25, "total": 1, "last_page": 1 } }`, mostrando el usuario administrador con `status: "active"` y `role: "admin"`.
+
+6. **Crear una invitación y verificar token único**:
+   En Swagger UI, ejecutar `POST /api/v1/admin/invitations` con el cuerpo:
+   ```json
+   {
+     "email": "operador@ejemplo.com",
+     "expires_in_days": 7
+   }
+   ```
+   - **Resultado esperado**: HTTP 201 Created devolviendo el objeto `invitation` y la propiedad `token` en claro de 64 caracteres. Al consultar el listado `GET /api/v1/admin/invitations`, comprobar que la invitación figura en estado `pending` y que el token en claro **no** vuelve a exponerse.
+
+7. **Deshabilitar y habilitar a otro usuario**:
+   Registrar la cuenta `operador@ejemplo.com` en `POST /api/v1/auth/register` utilizando el token de invitación obtenido en el paso 6. Obtener el UUID del nuevo usuario desde la respuesta o desde `GET /api/v1/admin/users`.
+   - Enviar `PATCH /api/v1/admin/users/{user}/status` con `{"status": "disabled"}`:
+     - **Resultado esperado**: HTTP 200 OK con `status: "disabled"`. El cambio invalida inmediatamente cualquier sesión abierta de dicha cuenta.
+   - Enviar `PATCH /api/v1/admin/users/{user}/status` con `{"status": "active"}`:
+     - **Resultado esperado**: HTTP 200 OK con `status: "active"`. La cuenta vuelve a permitir inicios de sesión.
+
+8. **Intentar deshabilitarse siendo el único administrador**:
+   Copiar el UUID del propio administrador autenticado (`admin@ejemplo.com`) y enviar en `PATCH /api/v1/admin/users/{user}/status`:
+   ```json
+   {
+     "status": "disabled"
+   }
+   ```
+   - **Resultado esperado**: HTTP 409 Conflict (`"message": "No se puede deshabilitar al único administrador activo."`). La protección del último administrador impide dejar el sistema sin administración. La misma restricción aplica al intentar cambiar el rol a `user` o al intentar eliminar la cuenta (`DELETE /api/v1/admin/users/{user}`).
+
+9. **Consultar el registro de auditoría**:
+   En Swagger UI, ejecutar `GET /api/v1/admin/audit`.
+   - **Resultado esperado**: HTTP 200 OK con la lista paginada de eventos auditados en los pasos anteriores (`identity.invitation.created`, `identity.user.role_changed`, `identity.user.disabled`, `identity.user.enabled`), con su actor (`actor_type: "user"` o `"system"`), objetivo, metadatos y marca temporal. Comprobar que realizar la consulta `GET /api/v1/admin/audit` es una operación de solo lectura y no genera entradas adicionales en el registro.

@@ -51,7 +51,7 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 - **Resultado**: Invitado crea cuenta, entra, consulta identidad y sale; cuentas disabled/deleted pierden también sesiones previas; contrato OpenAPI y recorrido probable desde Swagger.
 - **Dónde se prueba**: Swagger UI (`http://localhost:8000/api/documentation`).
 - **Depende de**: Fase 0 integrada en `main`.
-- **Estado**: Verificada localmente el 2026-10-12 en rama `feat/12/fase-1-entrar-y-salir` (issue #12); pendiente de integrar por Pull Request hacia `main`.
+- **Estado**: Verificada localmente el 2026-10-12 e integrada en `main` (issue #12, PR #13).
 
 ### Criterios de aceptación
 
@@ -65,15 +65,16 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 
 - **Resultado**: Bootstrap del primer admin por comando; API admin de usuarios, invitaciones, estados y roles; último admin protegido; auditoría básica.
 - **Dónde se prueba**: Swagger UI como admin (`http://localhost:8000/api/documentation`).
-- **Depende de**: Fase 1.
+- **Depende de**: Fase 1 integrada en `main`.
+- **Estado**: Verificada localmente el 2026-10-12 en rama `feat/14/fase-2-administracion` (issue #14); pendiente de integrar por Pull Request hacia `main`.
 - **Nota**: El CRM mínimo es un frontend separado fuera de este repositorio; aquí reside su API.
 
 ### Criterios de aceptación
 
-1. **Bootstrap y protección**: Primer admin configurado mediante proceso explícito, seguro y repetible (comando Artisan), sin identidades personales codificadas en el repositorio. Último administrador protegido frente a borrado o deshabilitación accidental.
-2. **API administrativa**: Endpoints de gestión de usuarios, invitaciones, estados y roles autorizados y auditados.
-3. **Auditoría básica**: Registro de acciones administrativas sensibles sin incluir secretos ni datos privados.
-4. **Límites de acceso**: Ser administrador no concede acceso general ni implícito a finanzas, correos o datos privados de otros usuarios.
+1. **Bootstrap y protección**: Primer admin configurado mediante proceso explícito, seguro y repetible (comandos Artisan `aether:invite` y `aether:admin:grant`), sin identidades personales codificadas en el repositorio. Último administrador protegido frente a borrado, degradación de rol o deshabilitación accidental (HTTP 409).
+2. **API administrativa**: Endpoints de gestión de usuarios (`/api/v1/admin/users`), invitaciones (`/api/v1/admin/invitations`), estados y roles autorizados bajo el permiso `platform.admin` y auditados. Restauración de cuentas en estado `disabled` sin activación automática.
+3. **Auditoría básica**: Registro inmutable de acciones administrativas sensibles en `audit_entries` (escrito dentro de la misma transacción, sin secretos ni datos personales, actor de sistema para comandos de consola).
+4. **Límites de acceso**: Ser administrador no concede acceso general ni implícito a finanzas, correos o datos privados de otros usuarios; el permiso `platform.admin` cubre exclusivamente `/api/v1/admin`.
 
 ---
 
@@ -186,6 +187,6 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 
 ## Reanudar
 
-**Siguiente: Fase 2 — Administración.**
+**Siguiente: Fase 3 — Aplicaciones.**
 
-La Fase 0 está integrada en `main`. La Fase 1 queda verificada localmente (2026-10-12) en la rama `feat/12/fase-1-entrar-y-salir` (issue #12) y pendiente de fusión por Pull Request. No se inicia la Fase 2 sin el visto bueno del propietario.
+La Fase 0 y la Fase 1 están integradas en `main` (PR #11 y PR #13). La Fase 2 queda verificada localmente (2026-10-12) en la rama `feat/14/fase-2-administracion` (issue #14) y pendiente de fusión por Pull Request hacia `main`. No se inicia la Fase 3 sin el visto bueno del propietario.
