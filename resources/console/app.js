@@ -703,6 +703,10 @@ async function loadAccountDetails() {
     if (submitBtn) submitBtn.textContent = 'Establecer contraseña';
   }
 
+  // Cargar perfil y preferencias de la cuenta
+  await loadAccountProfile();
+  await loadAccountPreferences();
+
   // Cargar identidades de Google
   await loadAccountIdentities();
 }
@@ -788,6 +792,237 @@ async function loadAccountIdentities() {
     });
     container.appendChild(btnUnlink);
   }
+}
+
+async function loadAccountProfile() {
+  const res = await apiFetch('/api/v1/account/profile');
+  if (!res.ok || !res.data?.data) return;
+
+  const profile = res.data.data;
+  const emailEl = document.getElementById('profile-email');
+  if (emailEl) emailEl.textContent = profile.email || '—';
+
+  const createdAtEl = document.getElementById('profile-created-at');
+  if (createdAtEl) createdAtEl.textContent = formatDate(profile.created_at);
+
+  const nameInput = document.getElementById('profile-name');
+  if (nameInput) nameInput.value = profile.name || '';
+}
+
+function setupAccountProfileForm() {
+  const form = document.getElementById('form-account-profile');
+  if (!form) return;
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearFormErrors(form);
+
+    const name = form.name.value.trim();
+
+    const res = await apiFetch('/api/v1/account/profile', {
+      method: 'PATCH',
+      body: { name },
+    });
+
+    if (res.ok && res.data?.data) {
+      showAlert('success', 'Perfil actualizado correctamente.');
+      const updated = res.data.data;
+      if (form.name) form.name.value = updated.name ?? '';
+
+      const emailEl = document.getElementById('profile-email');
+      if (emailEl) emailEl.textContent = updated.email || '—';
+
+      const createdAtEl = document.getElementById('profile-created-at');
+      if (createdAtEl) createdAtEl.textContent = formatDate(updated.created_at);
+
+      if (state.currentUser) {
+        state.currentUser.name = updated.name;
+        setSessionUser(state.currentUser);
+      } else {
+        const userText = document.getElementById('header-user-text');
+        if (userText) userText.textContent = updated.name;
+      }
+
+      await loadAccountDetails();
+    } else if (res.status === 422) {
+      setFormErrors(form, res.data?.errors);
+    }
+  });
+}
+
+function getSupportedTimezones() {
+  try {
+    if (typeof Intl !== 'undefined' && typeof Intl.supportedValuesOf === 'function') {
+      const list = Intl.supportedValuesOf('timeZone');
+      if (Array.isArray(list) && list.length > 0) {
+        return list;
+      }
+    }
+  } catch {
+    // Manejo seguro si Intl.supportedValuesOf no está disponible
+  }
+  return null;
+}
+
+function updateTimezonePreview() {
+  const tzEl = document.getElementById('pref-timezone');
+  const previewEl = document.getElementById('pref-timezone-time');
+  if (!previewEl) return;
+
+  const tz = tzEl ? tzEl.value.trim() : '';
+  if (!tz) {
+    previewEl.textContent = 'Hora actual en tu zona: —';
+    return;
+  }
+
+  try {
+    const formatter = new Intl.DateTimeFormat('es-ES', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    previewEl.textContent = `Hora actual en tu zona: ${formatter.format(new Date())}`;
+  } catch {
+    previewEl.textContent = 'Hora actual en tu zona: (zona horaria no válida)';
+  }
+}
+
+function renderTimezoneControl(currentTimezone) {
+  const container = document.getElementById('pref-timezone-control-container');
+  if (!container) return;
+
+  const supported = getSupportedTimezones();
+  const tzValue = currentTimezone || 'Europe/Madrid';
+
+  if (supported) {
+    let select = container.querySelector('select#pref-timezone');
+    if (!select) {
+      clearNode(container);
+      select = el('select', {
+        className: 'form-control',
+        attrs: { id: 'pref-timezone', name: 'timezone' },
+      });
+      container.appendChild(select);
+      select.addEventListener('change', updateTimezonePreview);
+    }
+
+    const currentOptions = Array.from(select.options).map((opt) => opt.value);
+    const needFullRepopulate = select.options.length <= 1;
+
+    if (needFullRepopulate) {
+      clearNode(select);
+      const zones = supported.slice();
+      if (tzValue && !zones.includes(tzValue)) {
+        zones.unshift(tzValue);
+      }
+      const fragment = document.createDocumentFragment();
+      for (const tz of zones) {
+        fragment.appendChild(el('option', { attrs: { value: tz }, text: tz }));
+      }
+      select.appendChild(fragment);
+    } else if (tzValue && !currentOptions.includes(tzValue)) {
+      select.prepend(el('option', { attrs: { value: tzValue }, text: tzValue }));
+    }
+
+    select.value = tzValue;
+  } else {
+    let input = container.querySelector('input#pref-timezone');
+    if (!input) {
+      clearNode(container);
+      input = el('input', {
+        className: 'form-control',
+        attrs: {
+          type: 'text',
+          id: 'pref-timezone',
+          name: 'timezone',
+          placeholder: 'Europe/Madrid',
+          autocomplete: 'off',
+        },
+      });
+      container.appendChild(input);
+      input.addEventListener('input', updateTimezonePreview);
+      input.addEventListener('change', updateTimezonePreview);
+    }
+    input.value = tzValue;
+  }
+
+  updateTimezonePreview();
+}
+
+function populatePreferencesForm(prefs) {
+  const form = document.getElementById('form-account-preferences');
+  if (!form || !prefs) return;
+
+  if (prefs.locale && form.locale) {
+    form.locale.value = prefs.locale;
+  }
+
+  if (prefs.theme && form.theme) {
+    form.theme.value = prefs.theme;
+  }
+
+  const tz = prefs.timezone || 'Europe/Madrid';
+  renderTimezoneControl(tz);
+}
+
+async function loadAccountPreferences() {
+  const res = await apiFetch('/api/v1/account/preferences');
+  if (!res.ok || !res.data?.data) return;
+
+  populatePreferencesForm(res.data.data);
+}
+
+function setupAccountPreferencesForm() {
+  const form = document.getElementById('form-account-preferences');
+  if (!form) return;
+
+  renderTimezoneControl('Europe/Madrid');
+
+  const tzContainer = document.getElementById('pref-timezone-control-container');
+  if (tzContainer) {
+    tzContainer.addEventListener('change', (e) => {
+      if (e.target && e.target.id === 'pref-timezone') {
+        updateTimezonePreview();
+      }
+    });
+    tzContainer.addEventListener('input', (e) => {
+      if (e.target && e.target.id === 'pref-timezone') {
+        updateTimezonePreview();
+      }
+    });
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearFormErrors(form);
+
+    const locale = form.locale.value;
+    const tzEl = document.getElementById('pref-timezone');
+    const timezone = tzEl ? tzEl.value.trim() : '';
+    const theme = form.theme.value;
+
+    const payload = {
+      locale,
+      timezone,
+      theme,
+    };
+
+    const res = await apiFetch('/api/v1/account/preferences', {
+      method: 'PUT',
+      body: payload,
+    });
+
+    if (res.ok && res.data?.data) {
+      showAlert('success', 'Preferencias actualizadas correctamente.');
+      populatePreferencesForm(res.data.data);
+    } else if (res.status === 422) {
+      setFormErrors(form, res.data?.errors);
+    }
+  });
 }
 
 function setupAccountPasswordForm() {
@@ -2850,6 +3085,8 @@ function setupGlobalEvents() {
   setupInvitationForms();
   setupAdminAppForms();
   setupAppUsersAccessEvents();
+  setupAccountProfileForm();
+  setupAccountPreferencesForm();
   setupAccountPasswordForm();
   setupAccountSessionsEvents();
   setupPasswordResetTokenModalEvents();

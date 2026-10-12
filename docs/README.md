@@ -23,3 +23,4 @@ Para retomar: leer [estado](../STATUS.md) y [plan](../PLAN.md). La Fase 0 (poner
 Enlazar en lugar de duplicar especificaciones. Usar enlaces relativos, sin rutas personales. Una decisión aceptada actualiza también la especificación afectada. Estado = hechos verificados; plan = trabajo por fases; proyecto = requisitos de producto. Documentar una tarea no la completa.
 
 El diseño de datos conserva detalles aún no implementados. Verificar el comportamiento de los proyectos fuente antes de fijar importadores. No convertir toda la visión en migraciones de una sola vez.
+- [Flowt: inventario de la aplicación actual y diferencias con el diseño](flowt/inventario-legacy.md)

@@ -131,7 +131,7 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 - **Resultado**: Caddy + HTTPS, servicios privados, backups restaurados, Sentry filtrado, CI.
 - **Dónde se prueba**: Ensayo local en `https://localhost:8443` (ver `docs/DEVELOPMENT.md`); después, dominio real en producción.
 - **Depende de**: Requisitos de [OPERATIONS.md](docs/OPERATIONS.md). Esta puerta aplica antes de exponer el backend o tratar datos reales.
-- **Estado**: Preparada y ensayada en local el 2026-10-12 en rama `feat/22/fase-6-despliegue-en-casa` (issue #22): imágenes, Compose de producción, HTTPS con la autoridad interna de Caddy, copias y restauración, publicación de versión y vuelta atrás, y CI en GitHub. **No está desplegada**: falta que el propietario decida servidor, dominio y destino externo de las copias (D-07).
+- **Estado**: Preparada y ensayada en local el 2026-10-12 e integrada en `main` (issue #22, PR #23): imágenes, Compose de producción, HTTPS con la autoridad interna de Caddy, copias y restauración, publicación de versión y vuelta atrás, y CI en GitHub. **No está desplegada públicamente**: el propietario decidió ejecutar de momento en su equipo y contratar un VPS más adelante; dominio y destino externo de las copias se deciden entonces.
 
 ### Criterios de aceptación
 
@@ -146,8 +146,10 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 ## Fase 7 — Flowt
 
 - **Resultado**: Carteras, movimientos, suscripciones, importación desde Firebase.
-- **Dónde se prueba**: Swagger UI y frontend de Flowt.
+- **Dónde se prueba**: Consola de pruebas (`http://localhost:8000/console`) y Swagger UI. El frontend de Flowt se adapta en una tarea aparte, en su repositorio.
 - **Depende de**: Platform estabilizado, auditoría, pruebas aisladas y copias de seguridad restaurables. Verificar legacy antes de fijar el diseño final.
+- **Convivencia con Firebase**: la aplicación Flowt actual sigue en uso sobre Firebase y no se apaga; Firebase es de solo lectura para este proyecto y la importación debe poder repetirse. El criterio 6 (corte) queda aplazado hasta que el propietario lo decida.
+- **Entregas**: 7.0 preferencias de usuario e inventario (verificada el 2026-10-12 en rama `feat/24/fase-7-0-preferencias-e-inventario`, issue #24); 7.1 carteras, categorías y movimientos manuales; 7.2 importador repetible de solo lectura; 7.3 compensaciones, deudas y reglas de subsanar; 7.4 suscripciones y ajustes; 7.5 correos bancarios. Detalle y diferencias con el diseño en [docs/flowt/inventario-legacy.md](docs/flowt/inventario-legacy.md).
 
 ### Criterios de aceptación
 
@@ -192,6 +194,6 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 
 ## Reanudar
 
-**Siguiente: Fase 7 — Flowt.** El propietario decidió el 2026-10-12 ejecutar el backend de momento en su equipo y contratar un VPS cuando funcione bien; el despliegue público de la Fase 6 se completa entonces.
+**Siguiente: Fase 7.1 — Flowt: carteras, categorías y movimientos manuales.**
 
-Las fases 0 a 5 están integradas en `main` (PR #11, #13, #15, #17, #19 y #21). La Fase 6 queda preparada y ensayada en local (2026-10-12) en la rama `feat/22/fase-6-despliegue-en-casa` (issue #22), pendiente de fusión por Pull Request. El despliegue real exige que el propietario decida servidor, dominio y destino externo de las copias; hasta entonces no deben entrar datos reales (la migración desde Firebase de la Fase 7 queda bloqueada por esta puerta, no así el desarrollo de Flowt). No se inicia la siguiente fase sin el visto bueno del propietario.
+Las fases 0 a 6 están integradas en `main` (PR #11, #13, #15, #17, #19, #21 y #23). La entrega 7.0 (preferencias de usuario, perfil e inventario del Flowt actual) queda verificada localmente (2026-10-12) en la rama `feat/24/fase-7-0-preferencias-e-inventario` (issue #24), pendiente de fusión por Pull Request. Antes de fijar el alcance de la 7.1 el propietario debe resolver las decisiones pendientes de `docs/flowt/inventario-legacy.md`. No se inicia la 7.1 sin su visto bueno.
