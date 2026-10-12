@@ -17,6 +17,10 @@ Requisitos locales: Git y Docker Desktop con motor activo. Ejecutar desde la ra�
 
 El Dockerfile no instala las dependencias PHP del proyecto en la imagen; el volumen monta la carpeta de trabajo local. No omitir Composer en un clon nuevo. Vite no es requisito para la API JSON; sus assets necesitan su propio entorno Node si se modifican.
 
+## Rendimiento en Windows
+
+`vendor` se monta en el volumen Docker `aether_vendor`, no desde la carpeta del proyecto. Con Docker Desktop en Windows, leer miles de ficheros PHP a través del disco de Windows llevaba cada petición a 2–5 s; con el volumen bajan a menos de 100 ms. Consecuencias: tras `composer require` o `composer update` las dependencias cambian solo dentro del contenedor, y la carpeta `vendor` del equipo deja de estar sincronizada (el autocompletado del editor puede quedar desfasado). Tras clonar o recrear el volumen, ejecutar `docker compose exec app composer install`.
+
 ## Servicios locales
 
 | Servicio | Puerto host |
