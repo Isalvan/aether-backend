@@ -2,12 +2,15 @@
 
 namespace Platform\Identity\Http\Controllers;
 
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use OpenApi\Attributes as OA;
 use Platform\Identity\Actions\ChangePassword;
 use Platform\Identity\Actions\RevokeOtherSessions;
 use Platform\Identity\Models\User;
+use Platform\Identity\Rules\NoNullByte;
 
 class AccountPasswordController
 {
@@ -29,15 +32,23 @@ class AccountPasswordController
     )]
     public function update(Request $request, ChangePassword $changePassword): JsonResponse
     {
+        $sessionVersion = $this->sessionVersion($request);
         $data = $request->validate([
             'current_password' => ['nullable', 'string'],
-            'password' => ['required', 'string', 'min:12', 'max:255', 'confirmed'],
+            'password' => ['required', 'string', 'min:12', 'max:255', new NoNullByte, 'confirmed'],
             'password_confirmation' => ['required', 'string'],
         ]);
 
         /** @var User $user */
         $user = $request->user();
-        $account = $changePassword->execute($user, $data['password'], $data['current_password'] ?? null, $request->ip());
+        try {
+            $account = $changePassword->execute($user, $sessionVersion, $data['password'], $data['current_password'] ?? null, $request->ip());
+        } catch (AuthenticationException $exception) {
+            $this->invalidateSession($request);
+
+            throw $exception;
+        }
+
         // Sanctum guarda de nuevo password_hash_web al salir; actualizar también su usuario en memoria.
         $user->setRawAttributes($account->getAttributes(), true);
         $request->session()->put('session_version', $account->session_version);
@@ -62,12 +73,41 @@ class AccountPasswordController
     )]
     public function revokeOthers(Request $request, RevokeOtherSessions $revokeOtherSessions): JsonResponse
     {
+        $sessionVersion = $this->sessionVersion($request);
+
         /** @var User $user */
         $user = $request->user();
-        $account = $revokeOtherSessions->execute($user, $request->ip());
+        try {
+            $account = $revokeOtherSessions->execute($user, $sessionVersion, $request->ip());
+        } catch (AuthenticationException $exception) {
+            $this->invalidateSession($request);
+
+            throw $exception;
+        }
+
         $request->session()->put('session_version', $account->session_version);
         $request->session()->regenerate();
 
         return response()->json(null, 204);
+    }
+
+    private function sessionVersion(Request $request): int
+    {
+        $sessionVersion = $request->session()->get('session_version');
+
+        if (! is_int($sessionVersion)) {
+            $this->invalidateSession($request);
+
+            throw new AuthenticationException;
+        }
+
+        return $sessionVersion;
+    }
+
+    private function invalidateSession(Request $request): void
+    {
+        Auth::guard('web')->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
     }
 }

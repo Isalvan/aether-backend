@@ -6,6 +6,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use OpenApi\Attributes as OA;
 use Platform\Identity\Actions\CompletePasswordReset;
+use Platform\Identity\Rules\NoNullByte;
 
 class PasswordResetController
 {
@@ -29,7 +30,7 @@ class PasswordResetController
         $data = $request->validate([
             'email' => ['required', 'email', 'max:255'],
             'token' => ['required', 'string', 'max:255'],
-            'password' => ['required', 'string', 'min:12', 'max:255', 'confirmed'],
+            'password' => ['required', 'string', 'min:12', 'max:255', new NoNullByte, 'confirmed'],
             'password_confirmation' => ['required', 'string'],
         ]);
 

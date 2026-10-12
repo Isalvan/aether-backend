@@ -13,6 +13,7 @@ use Platform\Identity\Actions\ValidateInvitation;
 use Platform\Identity\Enums\UserStatus;
 use Platform\Identity\Models\User;
 use Platform\Identity\Models\UserIdentity;
+use Platform\Identity\Rules\NoNullByte;
 
 class AuthController
 {
@@ -69,7 +70,7 @@ class AuthController
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255'],
-            'password' => ['required', 'string', 'min:12', 'max:255'],
+            'password' => ['required', 'string', 'min:12', 'max:255', new NoNullByte],
             'invitation_token' => ['required', 'string', 'min:32', 'max:255'],
         ]);
 

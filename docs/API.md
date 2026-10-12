@@ -10,7 +10,7 @@
 - `GET /sanctum/csrf-cookie`: cookie CSRF para clientes de primera parte; no autentica por sí sola.
 
 ### Flujo de autenticación de primera parte (`routes/api.php`)
-- `POST /api/v1/auth/register`: recibe `name`, `email`, `password` e `invitation_token`. Exige invitación válida no expirada, crea la cuenta con estado `active` y rol `user` (ignorando roles enviados por cliente), consume la invitación de forma atómica y establece sesión de primera parte (HTTP 201).
+- `POST /api/v1/auth/register`: recibe `name`, `email`, `password` (no puede contener el byte nulo `\0`) e `invitation_token`. Exige invitación válida no expirada, crea la cuenta con estado `active` y rol `user` (ignorando roles enviados por cliente), consume la invitación de forma atómica y establece sesión de primera parte (HTTP 201).
 - `POST /api/v1/auth/login`: recibe `email` y `password`. Autentica cuentas en estado `active`, rota la sesión, actualiza `last_login_at` y devuelve la identidad mínima (HTTP 200). Rechaza credenciales inválidas y cuentas inactivas con error genérico (HTTP 422).
 - `GET /api/v1/auth/me`: requiere sesión activa de Sanctum (`auth:sanctum`). Devuelve el usuario autenticado (`id`, `name`, `email`, `status`, `role`, `has_password`, `google_linked`). Solicitudes anónimas o con cuenta inactiva devuelven HTTP 401.
 - `POST /api/v1/auth/logout`: requiere sesión autenticada. Cierra la sesión web, la invalida y regenera el token CSRF (HTTP 204).
@@ -25,16 +25,27 @@ Endpoints para el flujo de autenticación federada con Google OAuth y gestión d
 
 Aplican middleware `web` y `throttle:auth` (10 peticiones por minuto por IP).
 
+- `POST /api/v1/auth/google/invitation`: prepara el registro federado guardando el token de invitación en la sesión del servidor para el posterior redireccionamiento a Google.
+  - Middleware: `web` y `throttle:auth` (10 peticiones por minuto por IP).
+  - Cuerpo JSON:
+    - `invitation_token`: cadena obligatoria (token de invitación en claro de 64 caracteres).
+  - Comportamiento:
+    - Guarda el token en la sesión del servidor para el siguiente registro con Google (`intent=register`).
+    - No revela si la invitación es válida ni comprueba su vigencia en este paso (prevención de enumeración de invitaciones). La validación formal y el consumo atómico se realizan en el callback de Google.
+  - Respuesta: HTTP 204 No Content.
+  - Errores: HTTP 419 (CSRF), HTTP 422 (error de validación en el cuerpo), HTTP 429 (límite de peticiones).
+
 - `GET /api/v1/auth/google/redirect`: inicia el flujo OAuth guardando la intención en la sesión y redirigiendo a la pantalla de consentimiento de Google.
   - Parámetros de consulta (query string):
     - `intent`: cadena opcional (`login` [por defecto], `register`, `link`).
-    - `invitation_token`: cadena obligatoria si `intent=register` (token de invitación en claro de 64 caracteres).
+    - Ya no acepta `invitation_token` en la consulta; si se envía dicho parámetro en la query string, responde HTTP 422 Unprocessable Entity.
   - Comportamiento:
     - Si Google no está configurado (`client_id` vacío o no definido), redirige inmediatamente a `config('platform.auth.google_return_url')` con `?google=error&code=not_configured` sin llamar al proveedor.
     - Si `intent=link`: exige una sesión activa de un usuario autenticado. Sin sesión, redirige a la URL de retorno con `?google=error&code=unauthenticated`.
-    - Guarda en la sesión la intención (`intent`) y el `invitation_token` (si aplica) y redirige (HTTP 302) a Google con el parámetro `state` (protección CSRF) y los scopes OpenID Connect: `openid email profile`.
+    - Si `intent=register`: requiere que el token de invitación haya sido guardado previamente en la sesión mediante `POST /api/v1/auth/google/invitation`. Sin token guardado en sesión, vuelve redirigiendo a la URL de retorno con `?google=error&code=not_allowed` sin enviar al usuario a Google.
+    - Guarda en la sesión la intención (`intent`) y redirige (HTTP 302) a Google con el parámetro `state` (protección CSRF) y los scopes OpenID Connect: `openid email profile`.
   - Respuesta: HTTP 302 Found (redirección a Google o a la URL de retorno ante error previo).
-  - Errores: HTTP 429 (límite de peticiones).
+  - Errores: HTTP 422 (si se incluye `invitation_token` en la consulta), HTTP 429 (límite de peticiones).
 
 - `GET /api/v1/auth/google/callback`: receptor del retorno de Google tras la autorización del usuario.
   - Parámetros de consulta recibidos de Google: `code`, `state` (o parámetros de error del proveedor).
@@ -110,23 +121,25 @@ Endpoints para modificación de contraseñas, revocación de sesiones concurrent
   - Middleware: `web`, `account.session`, `auth:sanctum`, `throttle:session` y `throttle:sensitive` (6 peticiones por minuto por cuenta).
   - Cuerpo JSON:
     - `current_password`: cadena opcional/condicional. Obligatoria si la cuenta ya tiene contraseña configurada; si la cuenta fue creada con Google (`has_password: false`), no se exige.
-    - `password`: cadena obligatoria (mínimo 12 caracteres, máximo 255 caracteres). La nueva contraseña no puede ser idéntica a la actual.
+    - `password`: cadena obligatoria (mínimo 12 caracteres, máximo 255 caracteres). La nueva contraseña no puede ser idéntica a la actual ni contener el byte nulo (`\0`) (HTTP 422).
     - `password_confirmation`: cadena obligatoria (debe coincidir con `password`).
   - Comportamiento:
+    - Responde HTTP 401 Unauthorized si la sesión que realiza la petición ya había sido revocada previamente (la versión de sesión se comprueba bajo bloqueo).
     - Si la cuenta ya tiene contraseña y `current_password` no se envía o es incorrecta, responde HTTP 422 con error en el campo `current_password`.
     - Si la cuenta fue creada con Google (`has_password = false`), establece la contraseña sin pedir la actual.
-    - La nueva contraseña no puede ser igual a la actual (HTTP 422).
+    - La nueva contraseña no puede ser igual a la actual ni contener el byte nulo (HTTP 422).
+    - Cambiar la contraseña anula cualquier token de restablecimiento pendiente de esa cuenta (eliminándolo de `password_reset_tokens`).
     - Incrementa `session_version` en base de datos y actualiza la versión de sesión en la sesión actual, manteniéndola viva mientras se revocan inmediatamente todas las demás sesiones abiertas del usuario.
     - Audita `identity.user.password_changed` (si ya tenía contraseña) o `identity.user.password_set` (si se fija por primera vez).
   - Respuesta: HTTP 204 No Content.
-  - Errores: HTTP 401, HTTP 419, HTTP 422 (error de validación o contraseña actual errónea), HTTP 429.
+  - Errores: HTTP 401 (sin sesión válida, cuenta inactiva o sesión ya revocada), HTTP 419, HTTP 422 (error de validación, byte nulo o contraseña actual errónea), HTTP 429.
 
 - `POST /api/v1/account/sessions/revoke-others`: revoca todas las demás sesiones activas del usuario en otros dispositivos.
   - Middleware: `web`, `account.session`, `auth:sanctum`, `throttle:session` y `throttle:sensitive` (6 peticiones por minuto por cuenta).
   - Cuerpo JSON: Vacío.
-  - Comportamiento: Incrementa `session_version` en base de datos y actualiza la versión en la sesión actual, cerrando de forma inmediata todas las demás sesiones activas. Audita `identity.user.sessions_revoked`.
+  - Comportamiento: Responde HTTP 401 Unauthorized si la sesión que realiza la petición ya había sido revocada previamente (la versión de sesión se comprueba bajo bloqueo). Incrementa `session_version` en base de datos y actualiza la versión en la sesión actual, cerrando de forma inmediata todas las demás sesiones activas. Audita `identity.user.sessions_revoked`.
   - Respuesta: HTTP 204 No Content.
-  - Errores: HTTP 401, HTTP 419, HTTP 429.
+  - Errores: HTTP 401 (sin sesión válida, cuenta inactiva o sesión ya revocada), HTTP 419, HTTP 429.
 
 - `POST /api/v1/admin/users/{user}/password-reset`: emisión administrativa de un token de restablecimiento de contraseña de un solo uso.
   - Middleware: `web`, `account.session`, `auth:sanctum`, `can:platform.admin` y `throttle:session` (120 peticiones por minuto por cuenta).
@@ -153,13 +166,14 @@ Endpoints para modificación de contraseñas, revocación de sesiones concurrent
   - Cuerpo JSON:
     - `email`: cadena obligatoria (correo electrónico registrado de la cuenta).
     - `token`: cadena obligatoria (token de 64 caracteres emitido por el administrador).
-    - `password`: cadena obligatoria (mínimo 12 caracteres, máximo 255 caracteres).
+    - `password`: cadena obligatoria (mínimo 12 caracteres, máximo 255 caracteres; no puede contener el byte nulo `\0`).
     - `password_confirmation`: cadena obligatoria (debe coincidir con `password`).
   - Comportamiento:
     - Si el token es inválido, caducado o ya usado, o si el correo no existe o la cuenta no está en estado `active`, responde HTTP 422 Unprocessable Entity con el **mismo mensaje genérico de error en el campo `token`**, impidiendo cualquier enumeración de usuarios.
+    - La nueva contraseña no puede contener el byte nulo (`\0`) (HTTP 422).
     - En caso de éxito: actualiza la contraseña de la cuenta, incrementa `session_version` en base de datos (revocando todas las sesiones existentes en todos los dispositivos), consume el token eliminándolo de `password_reset_tokens` y audita `identity.user.password_reset_completed` (actor = sistema, objetivo = el usuario). **No inicia sesión automáticamente.**
   - Respuesta: HTTP 204 No Content.
-  - Errores: HTTP 419 (CSRF), HTTP 422 (error de validación estándar de Laravel), HTTP 429.
+  - Errores: HTTP 419 (CSRF), HTTP 422 (error de validación estándar de Laravel o byte nulo), HTTP 429.
 
 ### Aplicaciones para el usuario autenticado (`/api/v1/applications`)
 
@@ -683,7 +697,7 @@ Para verificar de forma interactiva en la consola de pruebas (`http://localhost:
 5. **Invitar un correo de Google y registrarse con Google usando la invitación**:
    - Como administrador (en **Admin · Invitaciones** o mediante el comando `php artisan aether:invite nuevo_google@ejemplo.com`), generar una invitación para una dirección de correo de Google que no exista todavía en el sistema. Copiar el token de invitación de 64 caracteres.
    - En una ventana sin sesión activa, acceder a la vista **Acceso** en la consola, sección "Registrarse con invitación".
-   - Introducir el token de invitación y pulsar "Registrarse con Google" (`GET /api/v1/auth/google/redirect?intent=register&invitation_token=...`).
+   - Introducir el token de invitación y pulsar el botón "Registrarme con Google usando esta invitación". La consola valida que el token no esté vacío, envía `POST /api/v1/auth/google/invitation` con el cuerpo `{"invitation_token": "..."}` para guardarlo en la sesión del servidor (sin exponer el token en la URL ni guardarlo en almacenamiento del navegador), y tras recibir HTTP 204 No Content navega a `GET /api/v1/auth/google/redirect?intent=register` (sin el token en la consulta).
    - Completar el flujo en Google iniciando sesión con la cuenta de correo invitada.
    - **Resultado esperado**: Redirección a la consola con `?google=ok&action=registered`. La cuenta queda creada en estado `active` con rol `user`, sin contraseña local (`has_password: false`), con la identidad de Google vinculada y la invitación consumida. La sesión se inicia automáticamente en la consola. En **Mi cuenta**, el usuario puede establecer una contraseña local cuando lo desee sin necesidad de introducir una contraseña actual.
 

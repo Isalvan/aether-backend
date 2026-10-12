@@ -469,7 +469,7 @@ function setupAuthForms() {
 
   const btnGoogleRegister = document.getElementById('btn-google-register');
   if (btnGoogleRegister) {
-    btnGoogleRegister.addEventListener('click', () => {
+    btnGoogleRegister.addEventListener('click', async () => {
       if (formRegister) clearFormErrors(formRegister);
       const token = document.getElementById('reg-token')?.value.trim();
       if (!token) {
@@ -481,7 +481,24 @@ function setupAuthForms() {
         showAlert('warning', 'Introduce el token de invitación antes de continuar con Google.');
         return;
       }
-      window.location.href = `/api/v1/auth/google/redirect?intent=register&invitation_token=${encodeURIComponent(token)}`;
+
+      const res = await apiFetch('/api/v1/auth/google/invitation', {
+        method: 'POST',
+        body: { invitation_token: token },
+      });
+
+      if (res.ok) {
+        window.location.href = '/api/v1/auth/google/redirect?intent=register';
+      } else {
+        if (res.status === 422 && formRegister) {
+          setFormErrors(formRegister, res.data?.errors);
+        }
+        if (res.status === 422) {
+          showAlert('danger', res.data?.message || 'El token de invitación no es válido.');
+        } else if (res.status === 404) {
+          showAlert('danger', 'Endpoint de invitación de Google no encontrado (HTTP 404).');
+        }
+      }
     });
   }
 

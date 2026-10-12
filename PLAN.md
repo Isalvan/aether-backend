@@ -99,7 +99,7 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 - **Resultado**: Login con Google vinculado a cuenta local; establecer/cambiar contraseña.
 - **Dónde se prueba**: Navegador (redirección y retorno de Google OAuth) y Swagger UI.
 - **Depende de**: Fase 3.
-- **Estado**: En curso en la rama `feat/18/fase-4-google-y-contrasena` (issue #18).
+- **Estado**: Verificada localmente el 2026-10-12 en rama `feat/18/fase-4-google-y-contrasena` (issue #18); pendiente de integrar por Pull Request y de probar con credenciales reales de Google.
 
 ### Criterios de aceptación
 
@@ -190,6 +190,6 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 
 ## Reanudar
 
-**Siguiente: Fase 4 — Google y contraseña.**
+**Siguiente: Fase 5 — Eventos y notificaciones.**
 
-Las fases 0, 1 y 2 están integradas en `main` (PR #11, #13 y #15). La Fase 3 queda verificada localmente (2026-10-12) en la rama `feat/16/fase-3-aplicaciones` (issue #16) y pendiente de fusión por Pull Request. No se inicia la Fase 4 sin el visto bueno del propietario.
+Las fases 0 a 3 están integradas en `main` (PR #11, #13, #15 y #17). La Fase 4 queda verificada localmente (2026-10-12) en la rama `feat/18/fase-4-google-y-contrasena` (issue #18) y pendiente de fusión por Pull Request. Queda pendiente la prueba con credenciales reales de Google, que debe aportar el propietario. No se inicia la Fase 5 sin el visto bueno del propietario.

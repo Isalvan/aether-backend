@@ -4,7 +4,10 @@ namespace Platform\Identity\Http\Controllers;
 
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\GoogleProvider;
 use Laravel\Socialite\Two\User as GoogleUser;
@@ -16,35 +19,78 @@ use Throwable;
 
 class GoogleAuthController
 {
+    #[OA\Post(
+        path: '/api/v1/auth/google/invitation',
+        operationId: 'authGoogleInvitation',
+        tags: ['Auth'],
+        summary: 'Guardar la invitación para registrarse con Google',
+        description: 'Guarda el token del cuerpo en sesión para el siguiente registro y sobrescribe cualquier token anterior. No comprueba si la invitación existe: se valida en el callback contra el correo verificado de Google. Disponible también sin Google configurado. Requiere cookies de sesión y protección CSRF.',
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(
+            required: ['invitation_token'],
+            properties: [new OA\Property(property: 'invitation_token', type: 'string', minLength: 32, maxLength: 255)],
+        )),
+        responses: [
+            new OA\Response(response: 204, description: 'Token guardado en sesión, sin comprobar la invitación'),
+            new OA\Response(response: 419, description: 'Token CSRF ausente o inválido'),
+            new OA\Response(response: 422, description: 'Token ausente o con formato inválido en el cuerpo', content: new OA\JsonContent(ref: '#/components/schemas/ValidationErrorResponse')),
+            new OA\Response(response: 429, description: 'Límite de peticiones excedido', content: new OA\JsonContent(ref: '#/components/schemas/MessageResponse')),
+        ],
+    )]
+    public function invitation(Request $request): Response
+    {
+        $data = Validator::make($request->isJson() ? $request->json()->all() : $request->request->all(), [
+            'invitation_token' => ['required', 'string', 'min:32', 'max:255'],
+        ], [
+            'invitation_token.required' => 'El token de invitación es obligatorio en el cuerpo de la petición.',
+            'invitation_token.string' => 'El token de invitación debe ser una cadena de texto.',
+            'invitation_token.min' => 'El token de invitación debe tener al menos 32 caracteres.',
+            'invitation_token.max' => 'El token de invitación no debe superar los 255 caracteres.',
+        ])->validate();
+
+        $request->session()->put('google.invitation_token', $data['invitation_token']);
+
+        return response()->noContent();
+    }
+
     #[OA\Get(
         path: '/api/v1/auth/google/redirect',
         operationId: 'authGoogleRedirect',
         tags: ['Auth'],
         summary: 'Iniciar acceso o vinculación con Google',
-        description: 'Guarda la intención en sesión y redirige a Google con state y los scopes openid, email y profile. register exige invitación; link exige sesión válida. Sin configuración retorna google=error&code=not_configured; sin sesión para link, code=unauthenticated.',
+        description: 'Guarda la intención en sesión y redirige a Google con state y los scopes openid, email y profile. register exige un token guardado previamente mediante POST /api/v1/auth/google/invitation; sin él retorna google=error&code=not_allowed. invitation_token en la consulta se rechaza con 422. login y link descartan cualquier invitación guardada; link exige sesión válida. Sin configuración retorna google=error&code=not_configured; sin sesión para link, code=unauthenticated.',
         parameters: [
             new OA\Parameter(name: 'intent', in: 'query', description: 'Intención del flujo', schema: new OA\Schema(type: 'string', enum: ['login', 'register', 'link'], default: 'login')),
-            new OA\Parameter(name: 'invitation_token', in: 'query', description: 'Obligatorio para register; se elimina de la sesión al terminar el callback', schema: new OA\Schema(type: 'string', minLength: 32, maxLength: 255)),
         ],
         responses: [
             new OA\Response(response: 302, description: 'Redirección a Google o a la URL de retorno configurada', headers: [new OA\Header(header: 'Location', description: 'Destino de la redirección', schema: new OA\Schema(type: 'string'))]),
-            new OA\Response(response: 422, description: 'Intención o invitación ausente o con formato inválido', content: new OA\JsonContent(ref: '#/components/schemas/ValidationErrorResponse')),
+            new OA\Response(response: 422, description: 'Intención inválida o token de invitación enviado en la consulta', content: new OA\JsonContent(ref: '#/components/schemas/ValidationErrorResponse')),
             new OA\Response(response: 429, description: 'Límite de peticiones excedido', content: new OA\JsonContent(ref: '#/components/schemas/MessageResponse')),
         ],
     )]
     public function redirect(Request $request): RedirectResponse
     {
+        $invitationToken = $request->session()->get('google.invitation_token');
         $request->session()->forget(['google', 'state']);
 
         if (blank(config('services.google.client_id'))) {
             return $this->returnToFrontend('error', code: 'not_configured');
         }
 
+        if ($request->query->has('invitation_token')) {
+            throw ValidationException::withMessages([
+                'invitation_token' => 'El token de invitación debe enviarse en el cuerpo de POST /api/v1/auth/google/invitation.',
+            ]);
+        }
+
         $data = $request->validate([
             'intent' => ['sometimes', 'required', 'string', 'in:login,register,link'],
-            'invitation_token' => ['required_if:intent,register', 'nullable', 'string', 'min:32', 'max:255'],
         ]);
         $intent = $data['intent'] ?? 'login';
+
+        if ($intent === 'register' && $invitationToken === null) {
+            return $this->returnToFrontend('error', code: 'not_allowed');
+        }
+
         $user = $intent === 'link' ? $this->currentUser($request) : null;
 
         if ($intent === 'link' && $user === null) {
@@ -53,7 +99,7 @@ class GoogleAuthController
 
         $request->session()->put('google.intent', $intent);
         if ($intent === 'register') {
-            $request->session()->put('google.invitation_token', $data['invitation_token']);
+            $request->session()->put('google.invitation_token', $invitationToken);
         }
         if ($user !== null) {
             $request->session()->put('google.link_user_id', $user->id);

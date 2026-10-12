@@ -91,6 +91,22 @@ it('validates registration input before consuming an invitation', function (stri
     'missing invitation token' => ['invitation_token', null],
 ]);
 
+it('rejects a null byte in a registration password before consuming the invitation', function () {
+    $invitation = app(CreateInvitation::class)->execute('null.byte@aether.local');
+
+    $this->postJson('/api/v1/auth/register', [
+        'name' => 'Validation User',
+        'email' => 'null.byte@aether.local',
+        'password' => "a-very-secure\0-password",
+        'invitation_token' => $invitation['token'],
+    ])->assertUnprocessable()->assertJsonValidationErrors('password')
+        ->assertJsonPath('errors.password.0', 'La contraseña no puede contener bytes nulos.');
+
+    expect($invitation['invitation']->fresh()->isPending())->toBeTrue();
+    $this->assertDatabaseMissing('users', ['email' => 'null.byte@aether.local']);
+    $this->assertGuest('web');
+});
+
 it('limits login requests to ten per minute per ip', function () {
     $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.42']);
 

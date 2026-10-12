@@ -3,9 +3,14 @@
 use Database\Factories\UserFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Audit\Models\AuditEntry;
+use Platform\Identity\Actions\ChangePassword;
+use Platform\Identity\Actions\RevokeOtherSessions;
+use Platform\Identity\Http\Middleware\EnsureAccountSessionIsValid;
 
 uses(RefreshDatabase::class);
 
@@ -27,6 +32,70 @@ it('requires authentication for account password operations', function (string $
     $this->json($method, '/api/v1/account'.$path, $data)->assertUnauthorized();
     expect(AuditEntry::count())->toBe(0);
 })->with('account password operations');
+
+it('rejects a session revoked between its creation and the request', function (string $method, string $path, array $data, string $action) {
+    Auth::forgetGuards();
+    $this->actingAs($this->user, 'web')->withSession(['session_version' => $this->user->session_version]);
+    $oldHash = $this->user->getAuthPassword();
+    DB::table('users')->where('id', $this->user->id)->increment('session_version');
+
+    $this->json($method, '/api/v1/account'.$path, $data)->assertUnauthorized()
+        ->assertExactJson(['message' => 'Unauthenticated.'])
+        ->assertSessionMissing('session_version');
+    $this->assertGuest('web');
+    expect($this->user->fresh()->session_version)->toBe(1)
+        ->and($this->user->fresh()->getAuthPassword())->toBe($oldHash)
+        ->and(AuditEntry::count())->toBe(0);
+})->with('account password operations');
+
+it('invalidates the requesting session when revocation occurs after the middleware check', function (string $method, string $path, array $data, string $action) {
+    Auth::forgetGuards();
+    $this->actingAs($this->user, 'web')->withSession(['session_version' => $this->user->session_version]);
+    $oldHash = $this->user->getAuthPassword();
+    $oldSessionId = session()->getId();
+    $actionClass = $method === 'PUT' ? ChangePassword::class : RevokeOtherSessions::class;
+    $resolved = false;
+
+    // Laravel resuelve la acción al invocar el controlador, después de los middleware.
+    // Adelantar la versión aquí reproduce la revocación antes de tomar el bloqueo de fila.
+    $this->app->bind($actionClass, function ($app) use ($actionClass, &$resolved) {
+        $resolved = true;
+        DB::table('users')->where('id', $this->user->id)->increment('session_version');
+
+        return new $actionClass($app->make(RecordAuditEntry::class));
+    });
+
+    $this->json($method, '/api/v1/account'.$path, $data)->assertUnauthorized()
+        ->assertExactJson(['message' => 'Unauthenticated.'])
+        ->assertSessionMissing('session_version');
+    $this->assertGuest('web');
+    expect($resolved)->toBeTrue()
+        ->and(session()->getId())->not->toBe($oldSessionId)
+        ->and($this->user->fresh()->session_version)->toBe(1)
+        ->and($this->user->fresh()->getAuthPassword())->toBe($oldHash)
+        ->and(AuditEntry::count())->toBe(0);
+})->with('account password operations');
+
+it('rejects a missing or non-integer session version in the controller', function (string $method, string $path, array $data, string $action, mixed $version) {
+    $this->withoutMiddleware(EnsureAccountSessionIsValid::class);
+    Auth::forgetGuards();
+    $this->actingAs($this->user, 'web')->withSession(['session_version' => $version]);
+    $oldHash = $this->user->getAuthPassword();
+
+    $this->json($method, '/api/v1/account'.$path, $data)->assertUnauthorized()
+        ->assertExactJson(['message' => 'Unauthenticated.'])
+        ->assertSessionMissing('session_version');
+    $this->assertGuest('web');
+    expect($this->user->fresh()->session_version)->toBe(0)
+        ->and($this->user->fresh()->getAuthPassword())->toBe($oldHash)
+        ->and(AuditEntry::count())->toBe(0);
+})->with('account password operations')->with([
+    'ausente' => [null],
+    'cadena numérica' => ['0'],
+    'decimal' => [0.0],
+    'booleano' => [false],
+    'array' => [[]],
+]);
 
 it('keeps the current real session and rejects another session opened before the operation', function (string $method, string $path, array $data, string $action) {
     // Dos inicios de sesión independientes, persistidos por el driver array de las pruebas.
@@ -122,6 +191,24 @@ it('rejects invalid password changes without mutation or audit', function (?stri
         ->and($this->user->fresh()->session_version)->toBe(0)
         ->and(AuditEntry::count())->toBe(0);
 })->with('invalid account passwords');
+
+it('rejects a null byte in a new account password before hashing', function () {
+    Auth::forgetGuards();
+    $this->actingAs($this->user, 'web')->withSession(['session_version' => $this->user->session_version]);
+    $oldHash = $this->user->getAuthPassword();
+    $password = "new-secure\0-password";
+
+    $this->putJson('/api/v1/account/password', [
+        'current_password' => 'old-secure-password',
+        'password' => $password,
+        'password_confirmation' => $password,
+    ])->assertUnprocessable()->assertJsonValidationErrors('password')
+        ->assertJsonPath('errors.password.0', 'La contraseña no puede contener bytes nulos.');
+
+    expect($this->user->fresh()->getAuthPassword())->toBe($oldHash)
+        ->and($this->user->fresh()->session_version)->toBe(0)
+        ->and(AuditEntry::count())->toBe(0);
+});
 
 it('sets a password without asking for the current one and only affects the authenticated owner', function () {
     $this->user->forceFill(['password' => null])->save();

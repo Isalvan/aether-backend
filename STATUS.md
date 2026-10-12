@@ -4,9 +4,9 @@ Revisión: 2026-10-12. Alcance: copia local, inspección estática y resultados 
 
 ## Resumen
 
-Cierre de la Fase 3 (Aplicaciones). Las fases 0, 1 y 2 están integradas en `main` (PR #11, #13 y #15). La Fase 3 está implementada y verificada en la rama `feat/16/fase-3-aplicaciones` (issue #16), pendiente de integrar mediante Pull Request.
+Cierre de la Fase 4 (Google y contraseña). Las fases 0 a 3 están integradas en `main` (PR #11, #13, #15 y #17). La Fase 4 está implementada y verificada en la rama `feat/18/fase-4-google-y-contrasena` (issue #18), pendiente de integrar mediante Pull Request.
 
-Se incorpora el módulo `Platform/Applications`: catálogo de aplicaciones, acceso por usuario (disponibilidad, concesión, activación y aplicaciones obligatorias), el middleware `app.access:{key}` que consumirán Flowt y Zenith, y su auditoría. Se añade una consola de pruebas local en `/console` y los mensajes del framework pasan a español. Flowt y Zenith continúan con `.gitkeep`.
+Se incorporan el inicio de sesión con Google vinculado a la cuenta local (identidad por `sub`, sin vinculación automática por correo), el registro con invitación mediante Google, vincular y desvincular identidades, cambiar o establecer la contraseña, cerrar las demás sesiones y el restablecimiento de contraseña emitido por un administrador. **El flujo de Google no se ha probado todavía contra Google real**: faltan credenciales OAuth, que debe aportar el propietario. Flowt y Zenith continúan con `.gitkeep`.
 
 ## Inventario
 
@@ -22,8 +22,10 @@ Se incorpora el módulo `Platform/Applications`: catálogo de aplicaciones, acce
 | Auditoría | Tabla `audit_entries` y acciones de auditoría en `Platform\Audit` | Inmutable, transaccional, metadatos sanitizados, actor nulo para consola |
 | Aplicaciones | Módulo `Platform/Applications`, 11 endpoints, regla de acceso única (`ApplicationAccess`) y middleware `app.access` | Verificado en pruebas y en navegador |
 | Consola de pruebas | `/console` (`resources/console/`), solo con `AETHER_DEV_CONSOLE=true` y entorno local | Verificada en navegador; no es el CRM definitivo |
-| Calidad | Pest, Larastan nivel 5 y Pint | 453 pruebas y 2253 aserciones pasan; Larastan sin errores; Pint correcto en 163 archivos |
-| Datos | 10 migraciones aplicadas en la base de desarrollo | Núcleo técnico, usuarios, invitaciones, sesiones, auditoría, `applications` y `user_applications` |
+| Google e identidades | Socialite, `user_identities`, redirect y callback, vincular y desvincular | Verificado con proveedor simulado y hasta la frontera con Google; pendiente de prueba con credenciales reales |
+| Credenciales | Cambio de contraseña, cierre de otras sesiones, restablecimiento por administrador | Verificado en pruebas y en navegador |
+| Calidad | Pest, Larastan nivel 5 y Pint | 615 pruebas y 3508 aserciones pasan; Larastan sin errores; Pint correcto en 200 archivos |
+| Datos | 12 migraciones aplicadas en la base de desarrollo | Añade `user_identities` y la vinculación de `password_reset_tokens` a su usuario |
 | Pruebas | Pruebas en `tests/` contra base aislada `aether_backend_testing` | 263 pruebas, 1393 aserciones; aislamiento verificado por guardia |
 | Sanctum | Sanctum v4, `statefulApi`, cookies de sesión y CSRF, CORS restrictivo | Verificado en pruebas y configuración |
 | API | Health, /up, Swagger UI, acceso (`/register`, `/login`, `/me`, `/logout`) y administración (`/api/v1/admin/*`) | Implementados y descritos en OpenAPI desde atributos PHP |
@@ -43,7 +45,17 @@ Se incorpora el módulo `Platform/Applications`: catálogo de aplicaciones, acce
 
 ## Verificaciones
 
-### Fase 3 (verificación local 2026-10-12)
+### Fase 4 (verificación local 2026-10-12)
+
+Verificación en Docker (PHP 8.5.11, Laravel 13.35.0) desde la rama `feat/18/fase-4-google-y-contrasena` (issue #18):
+- **Pest**: 615 pruebas, 3508 aserciones, todas pasan. **Larastan nivel 5**: sin errores. **Pint `--test`**: correcto en 200 archivos.
+- **Contraseña y sesiones, accionando la consola**: contraseña actual incorrecta rechazada con error en el campo; cambio correcto; la sesión actual sigue viva y otra sesión abierta antes responde 401; la contraseña antigua deja de valer; cerrar las demás sesiones conserva la actual.
+- **Restablecimiento**: el administrador emite un token de 64 caracteres visible una vez; token inventado y token reutilizado reciben el mismo error genérico; el restablecimiento no inicia sesión y cierra las sesiones abiertas.
+- **Google**: sin credenciales, todas las rutas vuelven con `code=not_configured` y la consola lo explica. Con un identificador de cliente ficticio, la redirección a Google incluye `state` y los scopes `openid profile email`; un `state` falso y una cancelación vuelven con `code=provider_error`. El intercambio real con Google solo está cubierto con el proveedor simulado en pruebas.
+- **Revisión de seguridad independiente**: cuatro hallazgos, todos corregidos y con prueba: una sesión revocada podía conservarse mediante una petición simultánea (la versión de sesión se comprueba ahora bajo bloqueo); cambiar la contraseña no anulaba un restablecimiento pendiente; el token de invitación viajaba en la URL al registrarse con Google (ahora se envía por POST y se guarda en la sesión); una contraseña con byte nulo provocaba un 500.
+- **Estado de entrega**: verificada localmente; pendiente de integración en `main` mediante Pull Request.
+
+### Fase 3 (verificación local 2026-10-12; integrada en `main` mediante el PR #17)
 
 Verificación en Docker (PHP 8.5.11, Laravel 13.35.0) desde la rama `feat/16/fase-3-aplicaciones` (issue #16):
 - **Pest**: 453 pruebas, 2253 aserciones, todas pasan. **Larastan nivel 5**: sin errores. **Pint `--test`**: correcto en 163 archivos.

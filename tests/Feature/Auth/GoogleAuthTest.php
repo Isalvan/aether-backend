@@ -26,11 +26,15 @@ function googleAuthProfile(string $subject = 'google-subject-test', string $emai
     return $profile;
 }
 
-function mockGoogleAuthProfile(GoogleUser $profile): void
+function mockGoogleAuthProfile(GoogleUser $profile, bool $withRedirect = false): void
 {
     $provider = Mockery::mock(GoogleProvider::class);
+    if ($withRedirect) {
+        $provider->shouldReceive('scopes')->once()->with(['openid', 'email', 'profile'])->andReturnSelf();
+        $provider->shouldReceive('redirect')->once()->andReturn(redirect()->away('https://accounts.google.com/o/oauth2/auth?state=testing-oauth-state'));
+    }
     $provider->shouldReceive('user')->once()->andReturn($profile);
-    Socialite::shouldReceive('driver')->with('google')->once()->andReturn($provider);
+    Socialite::shouldReceive('driver')->with('google')->times($withRedirect ? 2 : 1)->andReturn($provider);
 }
 
 function googleAuthIdentity(User $user, string $subject = 'google-subject-test'): UserIdentity
@@ -70,14 +74,14 @@ it('redirects to Google with scopes, session state and the intended flow', funct
     }
 
     $query = $intent === 'login' ? '' : '?intent='.$intent;
-    if ($intent === 'register') {
-        $query .= '&invitation_token='.$token;
-    }
+    $this->postJson('/api/v1/auth/google/invitation', ['invitation_token' => $token])->assertNoContent();
 
     $response = $this->get('/api/v1/auth/google/redirect'.$query)
         ->assertRedirect('https://accounts.google.com/o/oauth2/auth?state=testing-oauth-state')
         ->assertSessionHas('google.intent', $intent)
         ->assertSessionHas('state', 'testing-oauth-state');
+
+    expect($response->headers->get('Location'))->not->toContain($token, 'invitation_token');
 
     if ($intent === 'register') {
         $response->assertSessionHas('google.invitation_token', $token);
@@ -89,14 +93,75 @@ it('redirects to Google with scopes, session state and the intended flow', funct
     }
 })->with(['login', 'register', 'link']);
 
-it('rejects an invalid intent or missing registration token before calling Google', function (string $query, string $field) {
+it('discards a stored invitation when switching from registration to login or linking', function (string $intent) {
+    if ($intent === 'link') {
+        $user = UserFactory::new()->create();
+        Auth::forgetGuards();
+        $this->actingAs($user, 'web')->withSession(['session_version' => $user->session_version]);
+    }
+    Socialite::shouldReceive('driver')->with('google')->twice()->andReturnUsing(function () {
+        return new GoogleProvider(request(), 'testing-client', 'testing-secret', 'http://localhost/callback');
+    });
+    $token = str_repeat('i', 64);
+    $this->postJson('/api/v1/auth/google/invitation', ['invitation_token' => $token])->assertNoContent();
+    $registration = $this->get('/api/v1/auth/google/redirect?intent=register')
+        ->assertRedirect()->assertSessionHas('google.invitation_token', $token);
+    $nextFlow = $this->get('/api/v1/auth/google/redirect?intent='.$intent)
+        ->assertRedirect()->assertSessionHas('google.intent', $intent)->assertSessionMissing('google.invitation_token');
+
+    expect($registration->headers->get('Location'))->toStartWith('https://accounts.google.com/')
+        ->not->toContain($token, 'invitation_token')
+        ->and($nextFlow->headers->get('Location'))->not->toContain($token, 'invitation_token');
+    $this->get('/api/v1/auth/google/redirect?intent=register')
+        ->assertRedirect('/console?google=error&code=not_allowed')->assertSessionMissing('google');
+})->with(['login', 'link']);
+
+it('rejects an invalid intent before calling Google', function () {
     Socialite::shouldReceive('driver')->never();
-    $this->getJson('/api/v1/auth/google/redirect'.$query)->assertUnprocessable()->assertJsonValidationErrors($field);
+    $this->getJson('/api/v1/auth/google/redirect?intent=unknown')->assertUnprocessable()->assertJsonValidationErrors('intent');
+});
+
+it('rejects invitation tokens in the redirect query even when empty', function (string $intent, string $token) {
+    Socialite::shouldReceive('driver')->never();
+    $this->getJson('/api/v1/auth/google/redirect?intent='.$intent.'&invitation_token='.$token)
+        ->assertUnprocessable()->assertJsonValidationErrors('invitation_token')
+        ->assertJsonPath('errors.invitation_token.0', 'El token de invitación debe enviarse en el cuerpo de POST /api/v1/auth/google/invitation.');
+})->with(['login', 'register', 'link'])->with(['', 'short', str_repeat('i', 64)]);
+
+it('returns not_allowed when starting registration without a stored invitation', function () {
+    Socialite::shouldReceive('driver')->never();
+    $this->get('/api/v1/auth/google/redirect?intent=register')
+        ->assertRedirect('/console?google=error&code=not_allowed')->assertSessionMissing('google');
+});
+
+it('stores and replaces invitations without checking their existence or Google configuration', function (bool $configured, int $length) {
+    config(['services.google.client_id' => $configured ? 'testing-client' : '']);
+    Socialite::shouldReceive('driver')->never();
+    $token = str_repeat('x', $length);
+    $this->withSession(['google' => ['invitation_token' => str_repeat('i', 64)]])
+        ->postJson('/api/v1/auth/google/invitation', ['invitation_token' => $token])
+        ->assertNoContent()->assertSessionHas('google.invitation_token', $token);
+    expect(User::count())->toBe(0)->and(UserIdentity::count())->toBe(0)->and(AuditEntry::count())->toBe(0);
+})->with([true, false])->with([32, 255]);
+
+it('validates invitation tokens in the POST body', function (array $body) {
+    Socialite::shouldReceive('driver')->never();
+    $this->postJson('/api/v1/auth/google/invitation', $body)
+        ->assertUnprocessable()->assertJsonValidationErrors('invitation_token')->assertSessionMissing('google.invitation_token');
 })->with([
-    ['?intent=unknown', 'intent'],
-    ['?intent=register', 'invitation_token'],
-    ['?intent=register&invitation_token=short', 'invitation_token'],
+    [[]],
+    [['invitation_token' => null]],
+    [['invitation_token' => 123]],
+    [['invitation_token' => ['invalid']]],
+    [['invitation_token' => str_repeat('i', 31)]],
+    [['invitation_token' => str_repeat('i', 256)]],
 ]);
+
+it('does not accept an invitation from the POST query instead of its body', function () {
+    Socialite::shouldReceive('driver')->never();
+    $this->postJson('/api/v1/auth/google/invitation?invitation_token='.str_repeat('i', 64), [])
+        ->assertUnprocessable()->assertJsonValidationErrors('invitation_token')->assertSessionMissing('google.invitation_token');
+});
 
 it('returns unauthenticated for linking without a valid account session', function (string $kind) {
     Socialite::shouldReceive('driver')->never();
@@ -181,12 +246,15 @@ it('never automatically links an unknown subject to an existing account with the
 it('registers an invited verified Google account atomically without a password', function () {
     $token = str_repeat('i', 64);
     $invitation = InvitationFactory::new()->create(['email' => 'google@example.test', 'token_hash' => hash('sha256', $token)]);
-    mockGoogleAuthProfile(googleAuthProfile(email: 'GOOGLE@EXAMPLE.TEST'));
+    mockGoogleAuthProfile(googleAuthProfile(email: 'GOOGLE@EXAMPLE.TEST'), withRedirect: true);
 
-    $this->withSession(['google' => ['intent' => 'register', 'invitation_token' => $token]])
-        ->get('/api/v1/auth/google/callback')
+    $this->postJson('/api/v1/auth/google/invitation', ['invitation_token' => $token])->assertNoContent();
+    $redirect = $this->get('/api/v1/auth/google/redirect?intent=register')->assertRedirect();
+    expect($redirect->headers->get('Location'))->not->toContain($token, 'invitation_token');
+    $callback = $this->get('/api/v1/auth/google/callback')
         ->assertRedirect('/console?google=ok&action=registered')
         ->assertSessionHas('session_version', 0)->assertSessionMissing('google.invitation_token');
+    expect($callback->headers->get('Location'))->not->toContain($token, 'invitation_token');
 
     $user = User::where('email', 'google@example.test')->firstOrFail();
     $this->assertAuthenticatedAs($user, 'web');
@@ -220,11 +288,14 @@ it('rejects invalid invitations without creating accounts or identities', functi
     if ($kind === 'unknown-token') {
         $token = str_repeat('x', 64);
     }
-    mockGoogleAuthProfile(googleAuthProfile());
+    mockGoogleAuthProfile(googleAuthProfile(), withRedirect: true);
 
-    $this->withSession(['google' => ['intent' => 'register', 'invitation_token' => $token]])
-        ->get('/api/v1/auth/google/callback')
+    $this->postJson('/api/v1/auth/google/invitation', ['invitation_token' => $token])->assertNoContent();
+    $redirect = $this->get('/api/v1/auth/google/redirect?intent=register')->assertRedirect();
+    expect($redirect->headers->get('Location'))->not->toContain($token, 'invitation_token');
+    $callback = $this->get('/api/v1/auth/google/callback')
         ->assertRedirect('/console?google=error&code=not_allowed')->assertSessionMissing('google.invitation_token');
+    expect($callback->headers->get('Location'))->not->toContain($token, 'invitation_token');
 
     $this->assertGuest('web');
     expect(User::count())->toBe(0)->and(UserIdentity::count())->toBe(0)->and(AuditEntry::count())->toBe(0);
@@ -244,10 +315,11 @@ it('rejects registration when a non-deleted account already uses the email', fun
     $user = UserFactory::new()->create(['email' => 'google@example.test', 'status' => UserStatus::from($status)]);
     $token = str_repeat('i', 64);
     $invitation = InvitationFactory::new()->create(['email' => $user->email, 'token_hash' => hash('sha256', $token)]);
-    mockGoogleAuthProfile(googleAuthProfile());
+    mockGoogleAuthProfile(googleAuthProfile(), withRedirect: true);
 
-    $this->withSession(['google' => ['intent' => 'register', 'invitation_token' => $token]])
-        ->get('/api/v1/auth/google/callback')->assertRedirect('/console?google=error&code=not_allowed');
+    $this->postJson('/api/v1/auth/google/invitation', ['invitation_token' => $token])->assertNoContent();
+    $this->get('/api/v1/auth/google/redirect?intent=register')->assertRedirect();
+    $this->get('/api/v1/auth/google/callback')->assertRedirect('/console?google=error&code=not_allowed');
 
     expect(User::count())->toBe(1)->and(UserIdentity::count())->toBe(0)->and($invitation->fresh()->isPending())->toBeTrue();
     $this->assertGuest('web');
@@ -258,10 +330,11 @@ it('allows invited registration to reuse a soft-deleted email', function () {
     $old->delete();
     $token = str_repeat('i', 64);
     InvitationFactory::new()->create(['email' => $old->email, 'token_hash' => hash('sha256', $token)]);
-    mockGoogleAuthProfile(googleAuthProfile());
+    mockGoogleAuthProfile(googleAuthProfile(), withRedirect: true);
 
-    $this->withSession(['google' => ['intent' => 'register', 'invitation_token' => $token]])
-        ->get('/api/v1/auth/google/callback')->assertRedirect('/console?google=ok&action=registered');
+    $this->postJson('/api/v1/auth/google/invitation', ['invitation_token' => $token])->assertNoContent();
+    $this->get('/api/v1/auth/google/redirect?intent=register')->assertRedirect();
+    $this->get('/api/v1/auth/google/callback')->assertRedirect('/console?google=ok&action=registered');
 
     expect(User::where('email', $old->email)->firstOrFail()->id)->not->toBe($old->id)
         ->and($old->identities()->count())->toBe(0);
@@ -278,10 +351,15 @@ it('requires a verified raw Google email for every intent', function (string $in
         Auth::forgetGuards();
         $this->actingAs($user, 'web')->withSession(['session_version' => $user->session_version]);
     }
-    mockGoogleAuthProfile(googleAuthProfile(verified: $verified));
+    mockGoogleAuthProfile(googleAuthProfile(verified: $verified), withRedirect: $intent === 'register');
 
-    $this->withSession(['google' => ['intent' => $intent, 'invitation_token' => $token, 'link_user_id' => $user->id]])
-        ->get('/api/v1/auth/google/callback')
+    if ($intent === 'register') {
+        $this->postJson('/api/v1/auth/google/invitation', ['invitation_token' => $token])->assertNoContent();
+        $this->get('/api/v1/auth/google/redirect?intent=register')->assertRedirect();
+    } else {
+        $this->withSession(['google' => ['intent' => $intent, 'link_user_id' => $user->id]]);
+    }
+    $this->get('/api/v1/auth/google/callback')
         ->assertRedirect('/console?google=error&code=email_not_verified')->assertSessionMissing('google.invitation_token');
 
     expect(User::count())->toBe(1)->and($invitation->fresh()->isPending())->toBeTrue()->and(AuditEntry::count())->toBe(0);
@@ -290,10 +368,11 @@ it('requires a verified raw Google email for every intent', function (string $in
 it('logs in an already linked subject even with registration intent', function () {
     $user = UserFactory::new()->create();
     googleAuthIdentity($user);
-    mockGoogleAuthProfile(googleAuthProfile());
+    mockGoogleAuthProfile(googleAuthProfile(), withRedirect: true);
 
-    $this->withSession(['google' => ['intent' => 'register', 'invitation_token' => str_repeat('i', 64)]])
-        ->get('/api/v1/auth/google/callback')->assertRedirect('/console?google=ok&action=login')
+    $this->postJson('/api/v1/auth/google/invitation', ['invitation_token' => str_repeat('i', 64)])->assertNoContent();
+    $this->get('/api/v1/auth/google/redirect?intent=register')->assertRedirect();
+    $this->get('/api/v1/auth/google/callback')->assertRedirect('/console?google=ok&action=login')
         ->assertSessionMissing('google.invitation_token');
     $this->assertAuthenticatedAs($user, 'web');
     expect(User::count())->toBe(1);
@@ -392,7 +471,8 @@ it('handles a provider failure during redirect without retaining OAuth context',
     $provider->shouldReceive('redirect')->once()->andThrow(new RuntimeException('Error del proveedor'));
     Socialite::shouldReceive('driver')->with('google')->once()->andReturn($provider);
 
-    $this->get('/api/v1/auth/google/redirect?intent=register&invitation_token='.str_repeat('i', 64))
+    $this->postJson('/api/v1/auth/google/invitation', ['invitation_token' => str_repeat('i', 64)])->assertNoContent();
+    $this->get('/api/v1/auth/google/redirect?intent=register')
         ->assertRedirect('/console?google=error&code=provider_error')->assertSessionMissing('google');
 });
 

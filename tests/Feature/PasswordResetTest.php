@@ -26,6 +26,51 @@ beforeEach(function () {
     ];
 });
 
+it('rejects a pending reset token after the owner changes the password', function () {
+    $invalid = $this->payload;
+    $invalid['token'] = 'invalid-reset-token';
+    $generic = $this->postJson('/api/v1/auth/password/reset', $invalid)->assertUnprocessable()->json();
+    Auth::forgetGuards();
+    $this->actingAs($this->user, 'web')->withSession(['session_version' => $this->user->session_version]);
+
+    $this->putJson('/api/v1/account/password', [
+        'current_password' => 'old-secure-password',
+        'password' => 'new-secure-password',
+        'password_confirmation' => 'new-secure-password',
+    ])->assertNoContent()->assertSessionHas('session_version', 1);
+    $changedHash = $this->user->fresh()->getAuthPassword();
+    $auditCount = AuditEntry::count();
+    expect(DB::table('password_reset_tokens')->where('email', $this->user->email)->exists())->toBeFalse();
+
+    $this->postJson('/api/v1/auth/password/reset', $this->payload)->assertUnprocessable()
+        ->assertExactJson($generic)->assertJsonValidationErrors('token');
+
+    expect($this->user->fresh()->getAuthPassword())->toBe($changedHash)
+        ->and(Hash::check('new-secure-password', $changedHash))->toBeTrue()
+        ->and(Hash::check('reset-secure-password', $changedHash))->toBeFalse()
+        ->and($this->user->fresh()->session_version)->toBe(1)
+        ->and(AuditEntry::count())->toBe($auditCount)
+        ->and(AuditEntry::where('action', 'identity.user.password_reset_completed')->count())->toBe(0);
+});
+
+it('rejects a null byte in a reset password without consuming the token', function () {
+    $oldHash = $this->user->getAuthPassword();
+    $oldToken = DB::table('password_reset_tokens')->where('email', $this->user->email)->value('token');
+    $auditCount = AuditEntry::count();
+    $password = "reset-secure\0-password";
+    $this->payload['password'] = $password;
+    $this->payload['password_confirmation'] = $password;
+
+    $this->postJson('/api/v1/auth/password/reset', $this->payload)->assertUnprocessable()
+        ->assertJsonValidationErrors('password')
+        ->assertJsonPath('errors.password.0', 'La contraseña no puede contener bytes nulos.');
+
+    expect($this->user->fresh()->getAuthPassword())->toBe($oldHash)
+        ->and($this->user->fresh()->session_version)->toBe(0)
+        ->and(DB::table('password_reset_tokens')->where('email', $this->user->email)->value('token'))->toBe($oldToken)
+        ->and(AuditEntry::count())->toBe($auditCount);
+});
+
 it('resets a password without logging in and invalidates all previously opened real sessions', function () {
     $login = function (): string {
         session()->flush();
