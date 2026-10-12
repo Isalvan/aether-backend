@@ -17,6 +17,13 @@ Requisitos derivados de [PROJECT.md](../PROJECT.md). Son criterios de implementa
 
 Obtener propietario desde sesión. Filtrar consultas, autorizar la operación y comprobar referencias hijas. Cubrir con tests A/B, incluyendo listados, recursos individuales, actualizaciones y trabajos en segundo plano. Una aplicación desactivada no debe poder usarse llamando directamente a la API.
 
+Aislamiento y acceso a aplicaciones (Fase 3, ADR-0003):
+- **Criterio de disponibilidad**: Una aplicación solo está disponible si `status = active` y (`availability = everyone` o el usuario tiene concesión explícita), o si `status = development` y existe concesión explícita. El estado `disabled` bloquea totalmente el acceso a cualquier usuario.
+- **Prevención de enumeración (HTTP 404)**: Consultar, activar o desactivar una aplicación no disponible para el usuario responde HTTP 404 Not Found indistinguible, impidiendo descubrir la existencia de aplicaciones internas, en desarrollo o restringidas.
+- **Middleware `app.access:{key}`**: Contrato de autorización que protegerá los endpoints de los módulos Flowt y Zenith. Verifica que el usuario autenticado tiene la aplicación disponible y activada; en caso contrario deniega la petición con HTTP 403 Forbidden.
+- **Separación de privilegios de administración**: El rol `admin` otorga exclusivamente la gestión del catálogo (`/api/v1/admin/applications`) y asignación de concesiones; no concede acceso implícito de uso a aplicaciones ni exime de la activación personal. Un administrador consume las aplicaciones bajo las mismas reglas que cualquier usuario. No se conceden accesos a cuentas eliminadas (HTTP 409).
+- **Persistencia de datos de usuario**: Desactivar una aplicación o retirar una concesión anula la marca temporal correspondiente (`activated_at = null` o `granted_at = null`) pero nunca borra filas en `user_applications` ni elimina datos de dominio en los módulos de negocio. Las aplicaciones obligatorias (`is_mandatory = true`) no pueden ser desactivadas (HTTP 409).
+
 Autorización de administración:
 - El Gate `platform.admin` exige sesión activa, cuenta activa y rol `admin`. Protege exclusivamente las rutas bajo `/api/v1/admin`.
 - Ser administrador gestiona cuentas, invitaciones y operación; no implica lectura ni acceso general a finanzas, correos bancarios o entrenamientos ajenos. Cualquier soporte excepcional requiere diseño explícito, propósito, duración y auditoría (ADR-0002).
@@ -24,6 +31,12 @@ Autorización de administración:
 ## Navegador y red
 
 Cookies de sesión HttpOnly y Secure en producción; CSRF; orígenes CORS explícitos y dominios de confianza controlados. Configurar SameSite según dominios reales. No guardar credenciales duraderas en localStorage. Datos/broker privados; únicamente proxy HTTPS expuesto en producción.
+
+Condiciones de servicio de la consola de pruebas local:
+- Confinada estrictamente a entornos locales o de pruebas (`local`, `testing`) mediante verificación condicional en `routes/web.php` (`app()->environment('local', 'testing')`).
+- Requiere habilitación explícita mediante la variable de entorno `AETHER_DEV_CONSOLE=true` (`config('platform.console.enabled')`). En producción o con la variable en `false`, las rutas devuelven HTTP 404 Not Found.
+- No introduce puertas traseras, tokens fijos ni elude la autenticación: consume los mismos endpoints REST bajo sesión de Sanctum, cookies `HttpOnly`, protección CSRF y rate limiting idénticos a los de un cliente de producción.
+- Incorpora un banner visual inmutable indicando su condición exclusiva de consola de pruebas para entorno local.
 
 ## Secretos y observabilidad
 

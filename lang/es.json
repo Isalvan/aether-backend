@@ -1,0 +1,6 @@
+{
+    "(and :count more error)": "(y :count error más)",
+    "(and :count more errors)": "(y :count errores más)",
+    "Too Many Attempts.": "Demasiados intentos. Espera un momento antes de volver a probar.",
+    "This action is unauthorized.": "No tienes permiso para realizar esta acción."
+}

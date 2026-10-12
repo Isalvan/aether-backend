@@ -4,9 +4,9 @@ Revisión: 2026-10-12. Alcance: copia local, inspección estática y resultados 
 
 ## Resumen
 
-Cierre de la Fase 2 (Administración). La Fase 1 está integrada en `main` (PR #13). La Fase 2 está implementada y verificada en la rama `feat/14/fase-2-administracion` (issue #14), pendiente de integrar mediante Pull Request.
+Cierre de la Fase 3 (Aplicaciones). Las fases 0, 1 y 2 están integradas en `main` (PR #11, #13 y #15). La Fase 3 está implementada y verificada en la rama `feat/16/fase-3-aplicaciones` (issue #16), pendiente de integrar mediante Pull Request.
 
-Se incorporan los endpoints de administración bajo `/api/v1/admin` (usuarios, invitaciones y auditoría), el permiso `platform.admin`, la protección pesimista del último administrador activo, el registro transaccional inmutable en `audit_entries` y los comandos de consola `aether:admin:grant`, `aether:admin:revoke`, `aether:user:disable` y `aether:user:enable`. La restauración de cuentas eliminadas las deja en estado `disabled` (resolviendo el riesgo previo). Flowt y Zenith continúan con `.gitkeep`.
+Se incorpora el módulo `Platform/Applications`: catálogo de aplicaciones, acceso por usuario (disponibilidad, concesión, activación y aplicaciones obligatorias), el middleware `app.access:{key}` que consumirán Flowt y Zenith, y su auditoría. Se añade una consola de pruebas local en `/console` y los mensajes del framework pasan a español. Flowt y Zenith continúan con `.gitkeep`.
 
 ## Inventario
 
@@ -20,8 +20,10 @@ Se incorporan los endpoints de administración bajo `/api/v1/admin` (usuarios, i
 | Invitaciones | 5 acciones, modelo, migración, comando `aether:invite` y API admin | Integrado con registro HTTP y administración |
 | Administración | Endpoints `/api/v1/admin/*`, gate `platform.admin`, protección del último admin y comandos Artisan | Verificado en Docker y descrito en OpenAPI |
 | Auditoría | Tabla `audit_entries` y acciones de auditoría en `Platform\Audit` | Inmutable, transaccional, metadatos sanitizados, actor nulo para consola |
-| Calidad | Pest, Larastan nivel 5 y Pint | 263 pruebas y 1393 aserciones pasan; Larastan sin errores; Pint correcto en 112 archivos |
-| Datos | 8 migraciones aplicadas en la base de desarrollo | Núcleo técnico, usuarios, invitaciones, unicidad parcial, tokens de Sanctum, `session_version` y `audit_entries` |
+| Aplicaciones | Módulo `Platform/Applications`, 11 endpoints, regla de acceso única (`ApplicationAccess`) y middleware `app.access` | Verificado en pruebas y en navegador |
+| Consola de pruebas | `/console` (`resources/console/`), solo con `AETHER_DEV_CONSOLE=true` y entorno local | Verificada en navegador; no es el CRM definitivo |
+| Calidad | Pest, Larastan nivel 5 y Pint | 453 pruebas y 2253 aserciones pasan; Larastan sin errores; Pint correcto en 163 archivos |
+| Datos | 10 migraciones aplicadas en la base de desarrollo | Núcleo técnico, usuarios, invitaciones, sesiones, auditoría, `applications` y `user_applications` |
 | Pruebas | Pruebas en `tests/` contra base aislada `aether_backend_testing` | 263 pruebas, 1393 aserciones; aislamiento verificado por guardia |
 | Sanctum | Sanctum v4, `statefulApi`, cookies de sesión y CSRF, CORS restrictivo | Verificado en pruebas y configuración |
 | API | Health, /up, Swagger UI, acceso (`/register`, `/login`, `/me`, `/logout`) y administración (`/api/v1/admin/*`) | Implementados y descritos en OpenAPI desde atributos PHP |
@@ -41,7 +43,17 @@ Se incorporan los endpoints de administración bajo `/api/v1/admin` (usuarios, i
 
 ## Verificaciones
 
-### Fase 2 (verificación local 2026-10-12)
+### Fase 3 (verificación local 2026-10-12)
+
+Verificación en Docker (PHP 8.5.11, Laravel 13.35.0) desde la rama `feat/16/fase-3-aplicaciones` (issue #16):
+- **Pest**: 453 pruebas, 2253 aserciones, todas pasan. **Larastan nivel 5**: sin errores. **Pint `--test`**: correcto en 163 archivos.
+- **OpenAPI**: 27 operaciones y 37 esquemas generados desde atributos.
+- **Recorrido en navegador con dos cuentas**: alta de la aplicación `flowt` 201; clave repetida, clave inválida, secreto en `public_config` y `key` en PATCH 422; usuario sin concesión no la ve y recibe 404 al activarla, igual que con una inexistente; usuario sin rol 403 en administración; concesión 200; el usuario la ve, la activa, la desactiva y la reactiva; aplicación deshabilitada deja de estar disponible conservando la activación; auditoría con alta, cambios y concesión.
+- **Consola de pruebas**: pantallas de cuenta, usuarios, invitaciones, aplicaciones, mis aplicaciones, auditoría y estado cargan datos reales sin errores de JavaScript. Revisión independiente de seguridad sin hallazgos altos; se aplicaron dos medios (cabeceras CSP y `nosniff`, confirmación al deshabilitar una aplicación).
+- **Idioma**: los mensajes de validación del framework salen en español (`lang/es`), con el locale fijado en pruebas.
+- **Estado de entrega**: verificada localmente; pendiente de integración en `main` mediante Pull Request.
+
+### Fase 2 (verificación local 2026-10-12; integrada en `main` mediante el PR #15)
 
 Verificación en Docker (PHP 8.5.11, Laravel 13.35.0) desde la rama `feat/14/fase-2-administracion` (issue #14):
 - **Pest**: 263 pruebas, 1393 aserciones, todas pasan contra la base aislada `aether_backend_testing`.

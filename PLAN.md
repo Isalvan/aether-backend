@@ -7,6 +7,7 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 - Se avanza una fase cada vez; no se inicia la siguiente sin el visto bueno del propietario.
 - Cada fase tiene su issue asociada, su rama `<tipo>/<issue>/<descripcion>` y termina en un Pull Request hacia `main`.
 - El PR de una fase se fusiona al empezar la siguiente; la nueva rama de trabajo parte de `main` actualizado (`git pull`).
+- Cada fase incorpora su pantalla a la consola de pruebas local (`http://localhost:8000/console`) y la entrega da esa URL como forma principal de probar.
 - Cada entrega se comunica con un formato fijo:
   1. Qué se ha añadido.
   2. URL para probarlo.
@@ -19,8 +20,8 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 | --- | --- | --- | --- |
 | 0. Poner orden | Trabajo pendiente integrado en `main`, docs al día, Docker y calidad verificados, stack alineado | `http://localhost:8000/api/documentation`, `/api/v1/health` | F0 completa + F1.I1–I3 ya implementados |
 | 1. Entrar y salir | Invitado crea cuenta, entra, consulta identidad y sale; cuentas disabled/deleted pierden también sesiones previas; contrato OpenAPI y recorrido probable desde Swagger | Swagger UI | F1.I4, I6 y la parte OpenAPI de I1 |
-| 2. Administración | Bootstrap del primer admin por comando; API admin de usuarios, invitaciones, estados y roles; último admin protegido; auditoría básica | Swagger UI como admin | F1.I5 + F2.P4 |
-| 3. Aplicaciones | Catálogo de aplicaciones y acceso por usuario | Swagger UI | F2.P3 |
+| 2. Administración | Bootstrap del primer admin por comando; API admin de usuarios, invitaciones, estados y roles; último admin protegido; auditoría básica | Consola de pruebas (`/console`) y Swagger UI como admin | F1.I5 + F2.P4 |
+| 3. Aplicaciones | Catálogo de aplicaciones y acceso por usuario | Consola de pruebas (`/console`) y Swagger UI | F2.P3 |
 | 4. Google y contraseña | Login con Google vinculado a cuenta local; establecer/cambiar contraseña | Navegador (redirect de Google) y Swagger | F2.P1 + F2.P2 |
 | 5. Eventos y notificaciones | Envelope, outbox, reintentos, idempotencia, fallos visibles, notificaciones internas | Swagger y `http://localhost:15672` | F3 |
 | 6. Despliegue en casa | Caddy + HTTPS, servicios privados, backups restaurados, Sentry filtrado, CI | Dominio real | Puerta de `docs/OPERATIONS.md` |
@@ -64,9 +65,9 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 ## Fase 2 — Administración
 
 - **Resultado**: Bootstrap del primer admin por comando; API admin de usuarios, invitaciones, estados y roles; último admin protegido; auditoría básica.
-- **Dónde se prueba**: Swagger UI como admin (`http://localhost:8000/api/documentation`).
+- **Dónde se prueba**: Consola de pruebas (`http://localhost:8000/console`) y Swagger UI como admin (`http://localhost:8000/api/documentation`).
 - **Depende de**: Fase 1 integrada en `main`.
-- **Estado**: Verificada localmente el 2026-10-12 en rama `feat/14/fase-2-administracion` (issue #14); pendiente de integrar por Pull Request hacia `main`.
+- **Estado**: Verificada localmente el 2026-10-12 e integrada en `main` (issue #14, PR #15).
 - **Nota**: El CRM mínimo es un frontend separado fuera de este repositorio; aquí reside su API.
 
 ### Criterios de aceptación
@@ -81,8 +82,9 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 ## Fase 3 — Aplicaciones
 
 - **Resultado**: Catálogo de aplicaciones y acceso por usuario.
-- **Dónde se prueba**: Swagger UI (`http://localhost:8000/api/documentation`).
-- **Depende de**: Fase 2.
+- **Dónde se prueba**: Consola de pruebas (`http://localhost:8000/console`) y Swagger UI (`http://localhost:8000/api/documentation`).
+- **Depende de**: Fase 2 integrada en `main`.
+- **Estado**: Verificada localmente el 2026-10-12 en rama `feat/16/fase-3-aplicaciones` (issue #16); pendiente de integrar por Pull Request hacia `main`.
 
 ### Criterios de aceptación
 
@@ -187,6 +189,6 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 
 ## Reanudar
 
-**Siguiente: Fase 3 — Aplicaciones.**
+**Siguiente: Fase 4 — Google y contraseña.**
 
-La Fase 0 y la Fase 1 están integradas en `main` (PR #11 y PR #13). La Fase 2 queda verificada localmente (2026-10-12) en la rama `feat/14/fase-2-administracion` (issue #14) y pendiente de fusión por Pull Request hacia `main`. No se inicia la Fase 3 sin el visto bueno del propietario.
+Las fases 0, 1 y 2 están integradas en `main` (PR #11, #13 y #15). La Fase 3 queda verificada localmente (2026-10-12) en la rama `feat/16/fase-3-aplicaciones` (issue #16) y pendiente de fusión por Pull Request. No se inicia la Fase 4 sin el visto bueno del propietario.

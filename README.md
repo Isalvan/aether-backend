@@ -30,8 +30,27 @@ En una instalación nueva sin `APP_KEY`, generar la clave con Artisan dentro de 
 - [Health](http://localhost:8000/api/v1/health)
 - [Laravel up](http://localhost:8000/up)
 - [Swagger UI](http://localhost:8000/api/documentation)
+- [Consola de pruebas](http://localhost:8000/console) (con `AETHER_DEV_CONSOLE=true`)
 
-Accesibles con el entorno Docker iniciado. Endpoints de autenticación implementados en código: `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `GET /api/v1/auth/me` y `POST /api/v1/auth/logout`. Su especificación interactiva en Swagger UI se completa en la Fase 1.
+Accesibles con el entorno Docker iniciado. Endpoints de autenticación implementados en código: `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `GET /api/v1/auth/me` y `POST /api/v1/auth/logout`.
+
+## Consola de pruebas
+
+Para facilitar la verificación local sin depender de aplicaciones cliente externas, el backend incluye una consola de pruebas web en:
+
+- URL: `http://localhost:8000/console`
+- Variable de activación: `AETHER_DEV_CONSOLE=true` en `.env` (deshabilitada por defecto).
+- Solo existe en entorno local (`local`, `testing`); en producción o si la variable es falsa devuelve 404.
+- Pantallas integradas:
+  - **Acceso**: inicio de sesión y registro de cuentas mediante token de invitación.
+  - **Mi cuenta**: consulta de la identidad autenticada (`/api/v1/auth/me`) y cierre de sesión.
+  - **Mis aplicaciones**: catálogo de aplicaciones disponibles para el usuario con activación y desactivación individual.
+  - **Admin · Usuarios**: listado paginado, filtros por estado/rol/búsqueda, habilitación/deshabilitación, cambio de rol, borrado lógico y restauración de cuentas.
+  - **Admin · Invitaciones**: generación de invitaciones con token único de un solo uso, historial paginado, filtros y revocación.
+  - **Admin · Aplicaciones**: catálogo administrativo, creación y edición de aplicaciones, filtros, y asignación o retirada de accesos a usuarios mediante modal.
+  - **Admin · Auditoría**: consulta del registro inmutable con filtros por acción, actor, resultado y fechas, e inspección de metadatos higienizados.
+  - **Estado & Docs**: comprobación en vivo de salud (`/api/v1/health`) y enlace a Swagger UI.
+- Es una herramienta de diagnóstico y desarrollo local; no sustituye al CRM ni al portal de clientes definitivo.
 
 ## Pruebas y calidad
 

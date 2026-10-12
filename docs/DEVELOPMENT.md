@@ -93,6 +93,25 @@ docker compose exec app php artisan aether:user:enable correo@ejemplo.com
 
 Estos comandos operan bajo el tipo de actor `system` (`actor_user_id: null`) en la tabla `audit_entries`, no requieren identidades precargadas en el repositorio y devuelven mensajes de error que no filtran información confidencial.
 
+## Consola de pruebas
+
+Para facilitar la verificación manual interactiva en local sin necesidad de compilar ni desplegar frontends externos de cliente o administración, el backend incluye una consola de desarrollo servida directamente por Laravel (`resources/console/`):
+
+- **URL de acceso**: `http://localhost:8000/console`.
+- **Variable de activación**: Definir `AETHER_DEV_CONSOLE=true` en `.env` (`config/platform.php`). Por defecto está desactivada (`false`).
+- **Restricción de entorno**: El archivo `routes/web.php` restringe su servicio a los entornos `local` y `testing`. En cualquier otro entorno o si la variable está deshabilitada, la ruta devuelve HTTP 404 Not Found.
+- **Pantallas disponibles** (SPA modular en ES Modules vanilla y CSS sin dependencias de Node ni Vite):
+  - **Acceso** (`auth`): inicio de sesión con correo y contraseña, y registro de nuevas cuentas consumiendo tokens de invitación válidos.
+  - **Mi cuenta** (`account`): visualización de los datos del usuario autenticado (`/api/v1/auth/me`), botón de refresco y cierre de sesión.
+  - **Mis aplicaciones** (`my-apps`): catálogo interactivo de aplicaciones disponibles para el usuario con activación y desactivación personal en tiempo real.
+  - **Admin · Usuarios** (`admin-users`): listado paginado con filtros por estado (`active`, `disabled`, `deleted`), rol (`admin`, `user`) y búsqueda de texto; acciones inmediatas para deshabilitar, reactivar, cambiar rol, eliminar lógicamente y restaurar cuentas.
+  - **Admin · Invitaciones** (`admin-invitations`): formulario de generación de invitaciones con visualización y copiado del token de 64 caracteres de un solo uso; listado paginado con filtros por estado (`pending`, `accepted`, `revoked`, `expired`) y revocación.
+  - **Admin · Aplicaciones** (`admin-apps`): formulario de alta y edición de aplicaciones en catálogo (clave, nombre, URLs, estado, disponibilidad, obligatoriedad y JSON de configuración); listado paginado con filtros; y modal de gestión de accesos (`modal-app-users`) para buscar usuarios y conceder o revocar acceso explícito individual.
+  - **Admin · Auditoría** (`admin-audit`): tabla paginada de eventos de seguridad inmutables con filtros por acción, tipo de actor, resultado y rango temporal UTC/local; modal de inspección detallada de metadatos higienizados (`modal-audit-detail`).
+  - **Estado & Docs** (`status`): botón de diagnóstico de salud de servicios en tiempo real (`/api/v1/health`) y enlace directo a la documentación interactiva Swagger UI.
+  - **Panel de depuración**: panel inferior desplegable que muestra el método, ruta, código de estado HTTP, duración y cuerpo de la última petición API ejecutada.
+- **Alcance y propósito**: Es una herramienta exclusiva de desarrollo y soporte a la entrega; no sustituye al futuro CRM de administración ni a las interfaces de usuario definitivas de Flowt o Zenith.
+
 ## Diagnóstico y resolución de incidencias
 
 - Comprobar estado y registros de contenedores:

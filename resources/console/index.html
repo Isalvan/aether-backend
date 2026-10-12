@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Consola de pruebas · aether-backend</title>
+  <link rel="stylesheet" href="/console/app.css">
+</head>
+<body>
+  <!-- Banner fijo obligatorio -->
+  <div class="env-banner">Consola de pruebas — solo entorno local</div>
+
+  <div class="app-layout">
+    <!-- Barra lateral -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <h1 class="brand-title">aether<span class="brand-sub">backend</span></h1>
+        <div class="brand-badge">Dev Console</div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-group-title">Usuario</div>
+        <button type="button" class="nav-item active" data-view="auth">Acceso</button>
+        <button type="button" class="nav-item" data-view="account">Mi cuenta</button>
+        <button type="button" class="nav-item" data-view="my-apps">Mis aplicaciones</button>
+
+        <div id="admin-nav-group" class="admin-only hidden">
+          <div class="nav-group-title">Administración</div>
+          <button type="button" class="nav-item" data-view="admin-users">Admin · Usuarios</button>
+          <button type="button" class="nav-item" data-view="admin-invitations">Admin · Invitaciones</button>
+          <button type="button" class="nav-item" data-view="admin-apps">Admin · Aplicaciones</button>
+          <button type="button" class="nav-item" data-view="admin-audit">Admin · Auditoría</button>
+        </div>
+
+        <div class="nav-group-title">Sistema</div>
+        <button type="button" class="nav-item" data-view="status">Estado & Docs</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <span class="version-label">Laravel 13 · PHP 8.5</span>
+      </div>
+    </aside>
+
+    <!-- Área principal -->
+    <div class="main-container">
+      <!-- Cabecera -->
+      <header class="app-header">
+        <div class="header-left">
+          <span id="current-view-title" class="view-title">Acceso</span>
+        </div>
+        <div class="header-right">
+          <div id="user-badge" class="user-badge">
+            <span class="user-dot"></span>
+            <span id="header-user-text" class="user-name">Comprobando sesión...</span>
+          </div>
+          <button type="button" id="header-logout-btn" class="btn btn-sm btn-outline hidden">Cerrar sesión</button>
+        </div>
+      </header>
+
+      <!-- Contenedor de avisos globales -->
+      <div id="global-alert-container" class="alert-container"></div>
+
+      <!-- Contenido de vistas -->
+      <main class="content-body">
+        <!-- 1. VISTA: ACCESO -->
+        <section id="view-auth" class="view-section active">
+          <div class="grid grid-2">
+            <!-- Formulario de Login -->
+            <div class="card">
+              <div class="card-header">
+                <h2>Iniciar sesión</h2>
+                <p class="card-desc">Acceso con credenciales existentes (cuenta activa).</p>
+              </div>
+              <form id="form-login" class="form-vertical" novalidate>
+                <div class="form-group">
+                  <label for="login-email">Correo electrónico</label>
+                  <input type="email" id="login-email" name="email" class="form-control" autocomplete="email" required>
+                  <div class="field-error" data-error-for="email"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="login-password">Contraseña</label>
+                  <input type="password" id="login-password" name="password" class="form-control" autocomplete="current-password" required>
+                  <div class="field-error" data-error-for="password"></div>
+                </div>
+
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary">Iniciar sesión</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Formulario de Registro con invitación -->
+            <div class="card">
+              <div class="card-header">
+                <h2>Registrarse con invitación</h2>
+                <p class="card-desc">Crea una cuenta activa mediante un token de invitación válido.</p>
+              </div>
+              <form id="form-register" class="form-vertical" novalidate>
+                <div class="form-group">
+                  <label for="reg-name">Nombre completo</label>
+                  <input type="text" id="reg-name" name="name" class="form-control" autocomplete="name" required>
+                  <div class="field-error" data-error-for="name"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="reg-email">Correo electrónico</label>
+                  <input type="email" id="reg-email" name="email" class="form-control" autocomplete="email" required>
+                  <div class="field-error" data-error-for="email"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="reg-password">Contraseña (mínimo 12 caracteres)</label>
+                  <input type="password" id="reg-password" name="password" class="form-control" autocomplete="new-password" minlength="12" required>
+                  <div class="field-error" data-error-for="password"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="reg-token">Token de invitación</label>
+                  <input type="text" id="reg-token" name="invitation_token" class="form-control font-mono" placeholder="Token de 64 caracteres recibido del administrador" required>
+                  <div class="field-error" data-error-for="invitation_token"></div>
+                </div>
+
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary">Completar registro</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. VISTA: MI CUENTA -->
+        <section id="view-account" class="view-section">
+          <div class="card max-w-xl">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Datos de mi cuenta</h2>
+                <p class="card-desc">Identidad de la sesión actual (GET /api/v1/auth/me).</p>
+              </div>
+              <button type="button" id="btn-refresh-me" class="btn btn-sm btn-outline">Refrescar</button>
+            </div>
+            <div id="account-details" class="details-list">
+              <!-- Rellenado por app.js -->
+            </div>
+            <div class="card-footer">
+              <button type="button" id="btn-account-logout" class="btn btn-danger">Cerrar sesión</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. VISTA: MIS APLICACIONES -->
+        <section id="view-my-apps" class="view-section">
+          <div class="card">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Mis aplicaciones disponibles</h2>
+                <p class="card-desc">Catálogo de aplicaciones accesibles para tu cuenta (GET /api/v1/applications · Fase 3).</p>
+              </div>
+              <button type="button" id="btn-refresh-my-apps" class="btn btn-sm btn-outline">Recargar</button>
+            </div>
+            <div id="my-apps-empty" class="empty-state hidden">No hay aplicaciones disponibles en este momento.</div>
+            <div id="my-apps-grid" class="apps-grid"></div>
+          </div>
+        </section>
+
+        <!-- 4. VISTA: ADMIN · USUARIOS -->
+        <section id="view-admin-users" class="view-section">
+          <div class="card">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Gestión de usuarios</h2>
+                <p class="card-desc">Lista y operaciones sobre cuentas de la plataforma.</p>
+              </div>
+              <button type="button" id="btn-refresh-users" class="btn btn-sm btn-outline">Recargar</button>
+            </div>
+
+            <!-- Filtros de usuarios -->
+            <form id="form-filter-users" class="filter-bar">
+              <div class="filter-group">
+                <label for="filter-user-status">Estado</label>
+                <select id="filter-user-status" class="form-control form-control-sm">
+                  <option value="">Activas y deshabilitadas</option>
+                  <option value="active">Solo activas</option>
+                  <option value="disabled">Solo deshabilitadas</option>
+                  <option value="deleted">Eliminadas (soft delete)</option>
+                </select>
+              </div>
+
+              <div class="filter-group">
+                <label for="filter-user-role">Rol</label>
+                <select id="filter-user-role" class="form-control form-control-sm">
+                  <option value="">Todos los roles</option>
+                  <option value="admin">Administrador (admin)</option>
+                  <option value="user">Usuario (user)</option>
+                </select>
+              </div>
+
+              <div class="filter-group flex-grow">
+                <label for="filter-user-search">Búsqueda</label>
+                <input type="text" id="filter-user-search" class="form-control form-control-sm" placeholder="Nombre o correo electrónico...">
+              </div>
+
+              <div class="filter-actions">
+                <button type="submit" class="btn btn-sm btn-primary">Filtrar</button>
+                <button type="button" id="btn-reset-users-filter" class="btn btn-sm btn-outline">Limpiar</button>
+              </div>
+            </form>
+
+            <!-- Tabla de usuarios -->
+            <div class="table-responsive">
+              <table class="table" id="table-users">
+                <thead>
+                  <tr>
+                    <th>Nombre y correo</th>
+                    <th>Rol</th>
+                    <th>Estado</th>
+                    <th>Último acceso</th>
+                    <th>Creado</th>
+                    <th class="text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-users"></tbody>
+              </table>
+            </div>
+
+            <!-- Paginación de usuarios -->
+            <div class="pagination-bar" id="pagination-users">
+              <span class="pagination-info" id="users-page-info">Página 1</span>
+              <div class="pagination-controls">
+                <button type="button" id="users-prev-btn" class="btn btn-sm btn-outline" disabled>Anterior</button>
+                <button type="button" id="users-next-btn" class="btn btn-sm btn-outline" disabled>Siguiente</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. VISTA: ADMIN · INVITACIONES -->
+        <section id="view-admin-invitations" class="view-section">
+          <!-- Crear invitación -->
+          <div class="card mb-4">
+            <div class="card-header">
+              <h2>Crear nueva invitación</h2>
+              <p class="card-desc">Genera un enlace de registro con token de acceso seguro.</p>
+            </div>
+            <form id="form-create-invitation" class="form-horizontal">
+              <div class="form-group flex-grow">
+                <label for="inv-email">Correo del destinatario</label>
+                <input type="email" id="inv-email" class="form-control" placeholder="usuario@ejemplo.com" required>
+                <div class="field-error" data-error-for="email"></div>
+              </div>
+              <div class="form-group" style="width: 160px;">
+                <label for="inv-days">Días de validez</label>
+                <input type="number" id="inv-days" class="form-control" value="7" min="1" max="30">
+                <div class="field-error" data-error-for="expires_in_days"></div>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Generar invitación</button>
+              </div>
+            </form>
+
+            <!-- Alerta con Token Único -->
+            <div id="invitation-token-alert" class="token-alert hidden">
+              <div class="token-alert-header">
+                <strong>Token generado con éxito</strong>
+                <span class="badge badge-warning">Atención: Solo visible una vez</span>
+              </div>
+              <p class="text-sm">Por motivos de seguridad, este token no se almacena en texto plano en la base de datos y no volverá a mostrarse. Cópialo ahora para compartirlo con el invitado:</p>
+              <div class="token-copy-box">
+                <input type="text" id="display-inv-token" class="form-control font-mono" readonly>
+                <button type="button" id="btn-copy-token" class="btn btn-secondary">Copiar token</button>
+                <button type="button" id="btn-dismiss-token" class="btn btn-outline">Cerrar aviso</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Listado de invitaciones -->
+          <div class="card">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Historial de invitaciones</h2>
+                <p class="card-desc">Invitaciones pendientes, aceptadas, caducadas o revocadas.</p>
+              </div>
+              <button type="button" id="btn-refresh-invitations" class="btn btn-sm btn-outline">Recargar</button>
+            </div>
+
+            <!-- Filtros de invitaciones -->
+            <form id="form-filter-invitations" class="filter-bar">
+              <div class="filter-group">
+                <label for="filter-inv-state">Estado</label>
+                <select id="filter-inv-state" class="form-control form-control-sm">
+                  <option value="">Todos los estados</option>
+                  <option value="pending">Pendientes (pending)</option>
+                  <option value="accepted">Aceptadas (accepted)</option>
+                  <option value="revoked">Revocadas (revoked)</option>
+                  <option value="expired">Caducadas (expired)</option>
+                </select>
+              </div>
+
+              <div class="filter-group flex-grow">
+                <label for="filter-inv-search">Búsqueda de correo</label>
+                <input type="text" id="filter-inv-search" class="form-control form-control-sm" placeholder="Buscar por correo...">
+              </div>
+
+              <div class="filter-actions">
+                <button type="submit" class="btn btn-sm btn-primary">Filtrar</button>
+                <button type="button" id="btn-reset-invitations-filter" class="btn btn-sm btn-outline">Limpiar</button>
+              </div>
+            </form>
+
+            <div class="table-responsive">
+              <table class="table" id="table-invitations">
+                <thead>
+                  <tr>
+                    <th>Correo electrónico</th>
+                    <th>Estado</th>
+                    <th>Expira</th>
+                    <th>Aceptada</th>
+                    <th>Revocada</th>
+                    <th>Creada</th>
+                    <th class="text-right">Acción</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-invitations"></tbody>
+              </table>
+            </div>
+
+            <div class="pagination-bar" id="pagination-invitations">
+              <span class="pagination-info" id="invitations-page-info">Página 1</span>
+              <div class="pagination-controls">
+                <button type="button" id="invitations-prev-btn" class="btn btn-sm btn-outline" disabled>Anterior</button>
+                <button type="button" id="invitations-next-btn" class="btn btn-sm btn-outline" disabled>Siguiente</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. VISTA: ADMIN · APLICACIONES -->
+        <section id="view-admin-apps" class="view-section">
+          <!-- Formulario de alta / edición -->
+          <div class="card mb-4" id="card-admin-app-form">
+            <div class="card-header flex-between">
+              <div>
+                <h2 id="title-admin-app-form">Nueva aplicación en catálogo</h2>
+                <p class="card-desc">Contrato Fase 3: Registro o modificación de aplicaciones del ecosistema.</p>
+              </div>
+              <button type="button" id="btn-cancel-edit-app" class="btn btn-sm btn-outline hidden">Cancelar edición</button>
+            </div>
+            <form id="form-admin-app" class="form-vertical" novalidate>
+              <input type="hidden" id="app-form-id" value="">
+
+              <div class="grid grid-3">
+                <div class="form-group">
+                  <label for="app-form-key">Clave estable (key) <span id="app-key-hint" class="text-xs text-muted">(^[a-z][a-z0-9-]{1,31}$)</span></label>
+                  <input type="text" id="app-form-key" class="form-control font-mono" placeholder="flowt" required>
+                  <div class="field-error" data-error-for="key"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="app-form-name">Nombre público</label>
+                  <input type="text" id="app-form-name" class="form-control" placeholder="Flowt CRM" required>
+                  <div class="field-error" data-error-for="name"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="app-form-version">Versión</label>
+                  <input type="text" id="app-form-version" class="form-control" placeholder="1.0.0">
+                  <div class="field-error" data-error-for="version"></div>
+                </div>
+              </div>
+
+              <div class="grid grid-3">
+                <div class="form-group">
+                  <label for="app-form-status">Estado inicial</label>
+                  <select id="app-form-status" class="form-control">
+                    <option value="development">development (En desarrollo)</option>
+                    <option value="active">active (Activa)</option>
+                    <option value="disabled">disabled (Deshabilitada)</option>
+                  </select>
+                  <div class="field-error" data-error-for="status"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="app-form-availability">Disponibilidad</label>
+                  <select id="app-form-availability" class="form-control">
+                    <option value="restricted">restricted (Concesión explícita)</option>
+                    <option value="everyone">everyone (Todos los usuarios)</option>
+                  </select>
+                  <div class="field-error" data-error-for="availability"></div>
+                </div>
+
+                <div class="form-group flex-align-center">
+                  <label class="checkbox-label" for="app-form-mandatory">
+                    <input type="checkbox" id="app-form-mandatory">
+                    <span>Obligatoria (is_mandatory)</span>
+                  </label>
+                  <div class="field-error" data-error-for="is_mandatory"></div>
+                </div>
+              </div>
+
+              <div class="grid grid-2">
+                <div class="form-group">
+                  <label for="app-form-icon-url">URL de icono (icon_url)</label>
+                  <input type="url" id="app-form-icon-url" class="form-control" placeholder="https://cdn.aether.local/icons/flowt.svg">
+                  <div class="field-error" data-error-for="icon_url"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="app-form-frontend-url">URL de interfaz (frontend_url)</label>
+                  <input type="url" id="app-form-frontend-url" class="form-control" placeholder="https://flowt.aether.local">
+                  <div class="field-error" data-error-for="frontend_url"></div>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="app-form-desc">Descripción</label>
+                <textarea id="app-form-desc" class="form-control" rows="2" placeholder="Descripción funcional de la aplicación..."></textarea>
+                <div class="field-error" data-error-for="description"></div>
+              </div>
+
+              <div class="form-group">
+                <label for="app-form-config">Configuración pública (public_config · JSON válido)</label>
+                <textarea id="app-form-config" class="form-control font-mono" rows="3">{}</textarea>
+                <div class="field-error" data-error-for="public_config"></div>
+              </div>
+
+              <div class="form-actions">
+                <button type="submit" id="btn-submit-app-form" class="btn btn-primary">Guardar aplicación</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Listado de aplicaciones en admin -->
+          <div class="card">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Catálogo de aplicaciones</h2>
+                <p class="card-desc">Gestión y control de acceso (GET /api/v1/admin/applications · Fase 3).</p>
+              </div>
+              <button type="button" id="btn-refresh-admin-apps" class="btn btn-sm btn-outline">Recargar</button>
+            </div>
+
+            <form id="form-filter-admin-apps" class="filter-bar">
+              <div class="filter-group">
+                <label for="filter-app-status">Estado</label>
+                <select id="filter-app-status" class="form-control form-control-sm">
+                  <option value="">Todos los estados</option>
+                  <option value="active">active</option>
+                  <option value="development">development</option>
+                  <option value="disabled">disabled</option>
+                </select>
+              </div>
+
+              <div class="filter-group">
+                <label for="filter-app-avail">Disponibilidad</label>
+                <select id="filter-app-avail" class="form-control form-control-sm">
+                  <option value="">Todas</option>
+                  <option value="everyone">everyone</option>
+                  <option value="restricted">restricted</option>
+                </select>
+              </div>
+
+              <div class="filter-group flex-grow">
+                <label for="filter-app-search">Búsqueda</label>
+                <input type="text" id="filter-app-search" class="form-control form-control-sm" placeholder="Buscar por clave o nombre...">
+              </div>
+
+              <div class="filter-actions">
+                <button type="submit" class="btn btn-sm btn-primary">Filtrar</button>
+                <button type="button" id="btn-reset-admin-apps-filter" class="btn btn-sm btn-outline">Limpiar</button>
+              </div>
+            </form>
+
+            <div class="table-responsive">
+              <table class="table" id="table-admin-apps">
+                <thead>
+                  <tr>
+                    <th>Clave / Nombre</th>
+                    <th>Versión</th>
+                    <th>Disponibilidad</th>
+                    <th>Obligatoria</th>
+                    <th>Usuarios (concesiones / activaciones)</th>
+                    <th>Estado rápido</th>
+                    <th class="text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-admin-apps"></tbody>
+              </table>
+            </div>
+
+            <div class="pagination-bar" id="pagination-admin-apps">
+              <span class="pagination-info" id="admin-apps-page-info">Página 1</span>
+              <div class="pagination-controls">
+                <button type="button" id="admin-apps-prev-btn" class="btn btn-sm btn-outline" disabled>Anterior</button>
+                <button type="button" id="admin-apps-next-btn" class="btn btn-sm btn-outline" disabled>Siguiente</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 7. VISTA: ADMIN · AUDITORÍA -->
+        <section id="view-admin-audit" class="view-section">
+          <div class="card">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Registro inmutable de auditoría</h2>
+                <p class="card-desc">Historial de eventos de seguridad (GET /api/v1/admin/audit). Consulta de solo lectura.</p>
+              </div>
+              <button type="button" id="btn-refresh-audit" class="btn btn-sm btn-outline">Recargar</button>
+            </div>
+
+            <!-- Filtros de auditoría -->
+            <form id="form-filter-audit" class="filter-bar filter-grid">
+              <div class="filter-group">
+                <label for="filter-audit-action">Acción (ej: identity.user.)</label>
+                <input type="text" id="filter-audit-action" class="form-control form-control-sm" placeholder="Acción o prefijo...">
+              </div>
+
+              <div class="filter-group">
+                <label for="filter-audit-actor-type">Tipo de actor</label>
+                <select id="filter-audit-actor-type" class="form-control form-control-sm">
+                  <option value="">Todos</option>
+                  <option value="user">Usuario (user)</option>
+                  <option value="system">Sistema (system)</option>
+                </select>
+              </div>
+
+              <div class="filter-group">
+                <label for="filter-audit-result">Resultado</label>
+                <select id="filter-audit-result" class="form-control form-control-sm">
+                  <option value="">Todos</option>
+                  <option value="success">Éxito (success)</option>
+                  <option value="failure">Fallo (failure)</option>
+                </select>
+              </div>
+
+              <div class="filter-group">
+                <label for="filter-audit-from">Desde (ISO / local)</label>
+                <input type="datetime-local" id="filter-audit-from" class="form-control form-control-sm">
+              </div>
+
+              <div class="filter-group">
+                <label for="filter-audit-to">Hasta (ISO / local)</label>
+                <input type="datetime-local" id="filter-audit-to" class="form-control form-control-sm">
+              </div>
+
+              <div class="filter-actions">
+                <button type="submit" class="btn btn-sm btn-primary">Filtrar</button>
+                <button type="button" id="btn-reset-audit-filter" class="btn btn-sm btn-outline">Limpiar</button>
+              </div>
+            </form>
+
+            <div class="table-responsive">
+              <table class="table" id="table-audit">
+                <thead>
+                  <tr>
+                    <th>Fecha / Hora (UTC)</th>
+                    <th>Acción</th>
+                    <th>Resultado</th>
+                    <th>Actor</th>
+                    <th>Objetivo</th>
+                    <th>IP</th>
+                    <th class="text-right">Detalle</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-audit"></tbody>
+              </table>
+            </div>
+
+            <div class="pagination-bar" id="pagination-audit">
+              <span class="pagination-info" id="audit-page-info">Página 1</span>
+              <div class="pagination-controls">
+                <button type="button" id="audit-prev-btn" class="btn btn-sm btn-outline" disabled>Anterior</button>
+                <button type="button" id="audit-next-btn" class="btn btn-sm btn-outline" disabled>Siguiente</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 8. VISTA: ESTADO & DOCS -->
+        <section id="view-status" class="view-section">
+          <div class="grid grid-2">
+            <!-- Comprobación de salud -->
+            <div class="card">
+              <div class="card-header flex-between">
+                <div>
+                  <h2>Salud de la plataforma</h2>
+                  <p class="card-desc">Estado de conectividad y dependencias (GET /api/v1/health).</p>
+                </div>
+                <button type="button" id="btn-check-health" class="btn btn-sm btn-primary">Comprobar salud</button>
+              </div>
+              <div id="health-container" class="health-box">
+                <p class="text-muted">Pulsa "Comprobar salud" o espera la verificación inicial...</p>
+              </div>
+            </div>
+
+            <!-- Swagger y especificación -->
+            <div class="card">
+              <div class="card-header">
+                <h2>Documentación interactiva</h2>
+                <p class="card-desc">Especificación OpenAPI 3 generada automáticamente.</p>
+              </div>
+              <p>Puedes consultar la interfaz Swagger UI generada por L5 Swagger para revisar esquemas, parámetros y ejemplos completos.</p>
+              <div class="mt-4">
+                <a href="/api/documentation" target="_blank" rel="noopener noreferrer" class="btn btn-primary">Abrir Swagger UI (/api/documentation)</a>
+              </div>
+              <div class="mt-4 text-sm text-muted">
+                <strong>Nota:</strong> En desarrollo local, <code>L5_SWAGGER_GENERATE_ALWAYS=true</code> regenera la documentación en cada petición.
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Panel inferior: Última petición (plegable) -->
+      <footer class="app-footer">
+        <details id="debug-panel" class="debug-panel">
+          <summary class="debug-summary">
+            <span class="debug-summary-title">Última petición:</span>
+            <span id="debug-badge-method" class="badge badge-secondary">-</span>
+            <span id="debug-summary-url" class="font-mono text-xs text-muted">Ninguna petición realizada</span>
+            <span id="debug-badge-status" class="badge badge-outline">-</span>
+            <span id="debug-summary-time" class="text-xs text-muted"></span>
+          </summary>
+          <div class="debug-content">
+            <div class="debug-meta-bar">
+              <div><strong>Método:</strong> <span id="debug-detail-method" class="font-mono">-</span></div>
+              <div><strong>Ruta:</strong> <span id="debug-detail-url" class="font-mono">-</span></div>
+              <div><strong>Código:</strong> <span id="debug-detail-status" class="font-mono">-</span></div>
+              <div><strong>Duración:</strong> <span id="debug-detail-duration" class="font-mono">-</span></div>
+            </div>
+            <div class="debug-body-wrapper">
+              <div class="text-xs text-muted mb-1">Cuerpo de respuesta:</div>
+              <pre id="debug-detail-body" class="debug-code">Sin datos</pre>
+            </div>
+          </div>
+        </details>
+      </footer>
+    </div>
+  </div>
+
+  <!-- MODAL: Aplicaciones de un usuario -->
+  <div id="modal-user-apps" class="modal-backdrop hidden">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="modal-user-apps-title">Aplicaciones del usuario</h3>
+        <button type="button" class="btn-close" data-close-modal="modal-user-apps">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="modal-user-apps-content">Cargando...</div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="modal-user-apps">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Usuarios con acceso a una aplicación -->
+  <div id="modal-app-users" class="modal-backdrop hidden">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3 id="modal-app-users-title">Usuarios con acceso a la aplicación</h3>
+        <button type="button" class="btn-close" data-close-modal="modal-app-users">&times;</button>
+      </div>
+      <div class="modal-body">
+        <!-- Conceder acceso -->
+        <div class="card p-3 mb-3 bg-light">
+          <h4>Conceder acceso a un usuario</h4>
+          <form id="form-grant-user-access" class="form-horizontal mt-2">
+            <input type="hidden" id="grant-app-id" value="">
+            <div class="form-group flex-grow">
+              <label for="grant-user-search">Buscar usuario por correo o nombre</label>
+              <div class="search-with-btn">
+                <input type="text" id="grant-user-search" class="form-control form-control-sm" placeholder="Escribe para buscar...">
+                <button type="button" id="btn-search-users-for-grant" class="btn btn-sm btn-outline">Buscar</button>
+              </div>
+            </div>
+            <div class="form-group flex-grow">
+              <label for="grant-user-select">Seleccionar usuario</label>
+              <select id="grant-user-select" class="form-control form-control-sm">
+                <option value="">-- Busca un usuario primero --</option>
+              </select>
+            </div>
+            <div class="form-actions">
+              <button type="submit" class="btn btn-sm btn-primary">Conceder acceso</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Lista de usuarios con acceso -->
+        <div class="table-responsive">
+          <table class="table" id="table-app-users">
+            <thead>
+              <tr>
+                <th>Usuario</th>
+                <th>Estado cuenta</th>
+                <th>Concedido el</th>
+                <th>Activado el</th>
+                <th class="text-right">Acción</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-app-users"></tbody>
+          </table>
+        </div>
+        <div class="pagination-bar" id="pagination-app-users">
+          <span class="pagination-info" id="app-users-page-info">Página 1</span>
+          <div class="pagination-controls">
+            <button type="button" id="app-users-prev-btn" class="btn btn-sm btn-outline" disabled>Anterior</button>
+            <button type="button" id="app-users-next-btn" class="btn btn-sm btn-outline" disabled>Siguiente</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="modal-app-users">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Detalle de entrada de auditoría -->
+  <div id="modal-audit-detail" class="modal-backdrop hidden">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3>Detalle de entrada de auditoría</h3>
+        <button type="button" class="btn-close" data-close-modal="modal-audit-detail">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="modal-audit-content" class="details-list">Cargando...</div>
+        <div class="mt-3">
+          <label><strong>Metadatos (metadata):</strong></label>
+          <pre id="modal-audit-metadata" class="debug-code mt-1"></pre>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="modal-audit-detail">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/console/app.js"></script>
+</body>
+</html>
