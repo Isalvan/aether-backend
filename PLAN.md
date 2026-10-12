@@ -99,7 +99,7 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 - **Resultado**: Login con Google vinculado a cuenta local; establecer/cambiar contraseña.
 - **Dónde se prueba**: Navegador (redirección y retorno de Google OAuth) y Swagger UI.
 - **Depende de**: Fase 3.
-- **Estado**: Verificada localmente el 2026-10-12 en rama `feat/18/fase-4-google-y-contrasena` (issue #18); pendiente de integrar por Pull Request y de probar con credenciales reales de Google.
+- **Estado**: Verificada localmente el 2026-10-12, también contra Google real (registro con invitación, vinculación e inicio de sesión), e integrada en `main` (issue #18, PR #19).
 
 ### Criterios de aceptación
 
@@ -111,8 +111,9 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 ## Fase 5 — Eventos y notificaciones
 
 - **Resultado**: Envelope, outbox, reintentos, idempotencia, fallos visibles, notificaciones internas.
-- **Dónde se prueba**: Swagger UI y panel de gestión de RabbitMQ (`http://localhost:15672`).
+- **Dónde se prueba**: Consola de pruebas (`http://localhost:8000/console`, vistas "Notificaciones" y "Admin · Eventos"), Swagger UI y panel de gestión de RabbitMQ (`http://localhost:15672`).
 - **Depende de**: Platform estabilizado (Fases 1–4). El contenedor RabbitMQ existente no completa la fase por sí solo.
+- **Estado**: Verificada localmente el 2026-10-12 en rama `feat/20/fase-5-eventos-y-notificaciones` (issue #20); pendiente de integrar por Pull Request.
 
 ### Criterios de aceptación
 
@@ -190,6 +191,6 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 
 ## Reanudar
 
-**Siguiente: Fase 5 — Eventos y notificaciones.**
+**Siguiente: Fase 6 — Despliegue en casa.**
 
-Las fases 0 a 3 están integradas en `main` (PR #11, #13, #15 y #17). La Fase 4 queda verificada localmente (2026-10-12) en la rama `feat/18/fase-4-google-y-contrasena` (issue #18) y pendiente de fusión por Pull Request. Queda pendiente la prueba con credenciales reales de Google, que debe aportar el propietario. No se inicia la Fase 5 sin el visto bueno del propietario.
+Las fases 0 a 4 están integradas en `main` (PR #11, #13, #15, #17 y #19). La Fase 5 queda verificada localmente (2026-10-12) en la rama `feat/20/fase-5-eventos-y-notificaciones` (issue #20) y pendiente de fusión por Pull Request. No se inicia la Fase 6 sin el visto bueno del propietario.

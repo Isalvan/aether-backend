@@ -34,6 +34,8 @@
         <env name="REDIS_PORT" value="6379"/>
         <env name="RABBITMQ_HOST" value="rabbitmq"/>
         <env name="RABBITMQ_PORT" value="5672"/>
+        <env name="AETHER_EVENTS_PREFIX" value="aether_testing" force="true"/>
+        <env name="AETHER_EVENTS_RETRY_DELAYS" value="0,0" force="true"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>

@@ -3,6 +3,79 @@
  * Módulo ES sin dependencias externas.
  */
 
+// -----------------------------------------------------------------------------
+// Control del tema visual (claro / oscuro / sistema)
+// -----------------------------------------------------------------------------
+
+const THEME_STORAGE_KEY = 'aether-console-theme';
+
+function getStoredTheme() {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setStoredTheme(theme) {
+  try {
+    if (theme === 'light' || theme === 'dark') {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } else {
+      localStorage.removeItem(THEME_STORAGE_KEY);
+    }
+  } catch {
+    // Manejo seguro si localStorage está bloqueado o no disponible
+  }
+}
+
+function applyTheme(theme) {
+  if (theme === 'light' || theme === 'dark') {
+    document.documentElement.setAttribute('data-theme', theme);
+  } else {
+    document.documentElement.removeAttribute('data-theme');
+  }
+}
+
+// Aplicar tema inmediatamente al cargar el módulo (sin esperar al DOM)
+let currentTheme = getStoredTheme();
+if (currentTheme !== 'light' && currentTheme !== 'dark') {
+  currentTheme = 'system';
+}
+applyTheme(currentTheme);
+
+function getThemeLabel(theme) {
+  if (theme === 'light') return 'Tema: claro';
+  if (theme === 'dark') return 'Tema: oscuro';
+  return 'Tema: sistema';
+}
+
+function getThemeAriaLabel(theme) {
+  if (theme === 'light') return 'Tema actual: claro. Pulsa para cambiar a oscuro';
+  if (theme === 'dark') return 'Tema actual: oscuro. Pulsa para cambiar a sistema';
+  return 'Tema actual: sistema. Pulsa para cambiar a claro';
+}
+
+function updateThemeToggleBtn() {
+  const btn = document.getElementById('theme-toggle');
+  if (!btn) return;
+  btn.textContent = getThemeLabel(currentTheme);
+  btn.setAttribute('aria-label', getThemeAriaLabel(currentTheme));
+}
+
+function cycleTheme() {
+  if (currentTheme === 'system') {
+    currentTheme = 'light';
+  } else if (currentTheme === 'light') {
+    currentTheme = 'dark';
+  } else {
+    currentTheme = 'system';
+  }
+  setStoredTheme(currentTheme);
+  applyTheme(currentTheme);
+  updateThemeToggleBtn();
+}
+
 // Estado global de la aplicación en memoria
 const state = {
   currentUser: null,
@@ -13,6 +86,8 @@ const state = {
     adminApps: { page: 1, lastPage: 1 },
     appUsers: { page: 1, lastPage: 1, appId: null },
     audit: { page: 1, lastPage: 1 },
+    notifications: { page: 1, lastPage: 1 },
+    outbox: { page: 1, lastPage: 1 },
   },
 };
 
@@ -247,6 +322,8 @@ async function apiFetch(url, options = {}) {
       // Validación: los formularios pintan sus propios campos
     } else if (response.status === 404) {
       // 404 se gestiona de forma específica en cada pantalla
+    } else if (response.status === 503) {
+      showAlert('warning', errorMsg || 'El broker de mensajes no está disponible.');
     } else {
       showAlert('danger', errorMsg);
     }
@@ -269,6 +346,7 @@ function setSessionUser(user) {
   const userText = document.getElementById('header-user-text');
   const logoutBtn = document.getElementById('header-logout-btn');
   const adminNav = document.getElementById('admin-nav-group');
+  const navItemNotifications = document.getElementById('nav-item-notifications');
 
   if (user) {
     if (userBadge) userBadge.classList.add('authenticated');
@@ -280,12 +358,22 @@ function setSessionUser(user) {
     } else {
       if (adminNav) adminNav.classList.add('hidden');
     }
+
+    if (navItemNotifications) {
+      navItemNotifications.classList.remove('hidden');
+    }
+    updateUnreadNotificationsCount();
   } else {
     if (userBadge) userBadge.classList.remove('authenticated');
     if (userText) userText.textContent = 'Sin sesión';
     if (logoutBtn) logoutBtn.classList.remove('hidden');
     if (logoutBtn) logoutBtn.classList.add('hidden');
     if (adminNav) adminNav.classList.add('hidden');
+
+    if (navItemNotifications) {
+      navItemNotifications.classList.add('hidden');
+      navItemNotifications.textContent = 'Notificaciones';
+    }
   }
 }
 
@@ -303,11 +391,21 @@ async function checkSession() {
 function navigateTo(viewId) {
   // Al cambiar de sección no debe quedar ninguna ventana emergente abierta encima.
   document.querySelectorAll('.modal-backdrop').forEach((modal) => modal.classList.add('hidden'));
+  document.querySelectorAll('.token-alert').forEach((box) => box.classList.add('hidden'));
+  const alertTruncated = document.getElementById('alert-failed-truncated');
+  if (alertTruncated) alertTruncated.classList.add('hidden');
+
   // Comprobar si la vista requiere permiso admin
-  const adminViews = ['admin-users', 'admin-invitations', 'admin-apps', 'admin-audit'];
+  const adminViews = ['admin-users', 'admin-invitations', 'admin-apps', 'admin-audit', 'admin-events'];
   if (adminViews.includes(viewId) && state.currentUser?.role !== 'admin') {
     showAlert('danger', 'Se requiere rol de administrador para acceder a esta sección.');
     viewId = state.currentUser ? 'account' : 'auth';
+  }
+
+  // Comprobar si la vista requiere sesión iniciada
+  if (viewId === 'notifications' && !state.currentUser) {
+    showAlert('warning', 'Inicia sesión para ver tus notificaciones.');
+    viewId = 'auth';
   }
 
   state.activeView = viewId;
@@ -336,16 +434,21 @@ function navigateTo(viewId) {
   const viewTitle = document.getElementById('current-view-title');
   const activeBtn = document.querySelector(`.sidebar-nav .nav-item[data-view="${viewId}"]`);
   if (viewTitle && activeBtn) {
-    viewTitle.textContent = activeBtn.textContent;
+    viewTitle.textContent = viewId === 'notifications' ? 'Notificaciones' : activeBtn.textContent;
   }
 
   // Cargar datos correspondientes a la vista
   if (viewId === 'account') loadAccountDetails();
   if (viewId === 'my-apps') loadMyApplications();
+  if (viewId === 'notifications') {
+    loadNotifications(1);
+    updateUnreadNotificationsCount();
+  }
   if (viewId === 'admin-users') loadUsers();
   if (viewId === 'admin-invitations') loadInvitations();
   if (viewId === 'admin-apps') loadAdminApplications();
   if (viewId === 'admin-audit') loadAuditEntries();
+  if (viewId === 'admin-events') loadAdminEvents();
   if (viewId === 'status') loadHealthStatus();
 }
 
@@ -2021,6 +2124,537 @@ async function openAuditDetailModal(entryId) {
 }
 
 // -----------------------------------------------------------------------------
+// Pantalla: Notificaciones (Fase 5)
+// -----------------------------------------------------------------------------
+
+async function updateUnreadNotificationsCount() {
+  if (!state.currentUser) {
+    const navBtn = document.getElementById('nav-item-notifications');
+    if (navBtn) navBtn.textContent = 'Notificaciones';
+    return;
+  }
+
+  const res = await apiFetch('/api/v1/notifications/unread-count');
+  if (res.ok && res.data?.data) {
+    const count = Number(res.data.data.unread_count) || 0;
+    const navBtn = document.getElementById('nav-item-notifications');
+    if (navBtn) {
+      navBtn.textContent = count > 0 ? `Notificaciones (${count})` : 'Notificaciones';
+    }
+  }
+}
+
+async function loadNotifications(page = 1) {
+  state.pagination.notifications.page = page;
+  const tbody = document.getElementById('tbody-notifications');
+  if (!tbody) return;
+
+  clearNode(tbody);
+  tbody.appendChild(
+    el('tr', {
+      children: [el('td', { attrs: { colspan: '8' }, text: 'Cargando notificaciones...' })],
+    })
+  );
+
+  const unreadOnly = document.getElementById('filter-notifications-unread')?.checked || false;
+  const params = new URLSearchParams({ page: String(page), per_page: '25' });
+  if (unreadOnly) {
+    params.append('unread', 'true');
+  }
+
+  const res = await apiFetch(`/api/v1/notifications?${params.toString()}`);
+  clearNode(tbody);
+
+  if (!res.ok || !Array.isArray(res.data?.data)) {
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '8' }, text: 'Error al cargar las notificaciones.' })],
+      })
+    );
+    return;
+  }
+
+  const notifications = res.data.data;
+  const meta = res.data.meta || { current_page: 1, last_page: 1, total: notifications.length };
+  state.pagination.notifications.lastPage = meta.last_page;
+
+  const pageInfo = document.getElementById('notifications-page-info');
+  const prevBtn = document.getElementById('notifications-prev-btn');
+  const nextBtn = document.getElementById('notifications-next-btn');
+
+  if (pageInfo) pageInfo.textContent = `Página ${meta.current_page} de ${meta.last_page} (Total: ${meta.total} notificaciones)`;
+  if (prevBtn) prevBtn.disabled = meta.current_page <= 1;
+  if (nextBtn) nextBtn.disabled = meta.current_page >= meta.last_page;
+
+  if (notifications.length === 0) {
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '8' }, text: 'No tienes notificaciones.' })],
+      })
+    );
+    return;
+  }
+
+  notifications.forEach((item) => {
+    const tr = el('tr');
+
+    const tdTitle = el('td', {
+      children: [
+        el('strong', { text: item.title || '—' }),
+        el('div', { className: 'text-xs text-muted font-mono', text: `ID: ${item.id}` }),
+      ],
+    });
+
+    const tdBody = el('td', { text: item.body || '—' });
+
+    const appName = item.application ? (item.application.name || 'Aether') : 'Aether';
+    const tdApp = el('td', { text: appName });
+
+    const tdType = el('td', { text: item.type || '—' });
+
+    const tdDate = el('td', { text: formatDate(item.created_at) });
+
+    const isRead = Boolean(item.read_at);
+    const tdStatus = el('td', {
+      children: [createBadge(isRead ? 'accepted' : 'warning', isRead ? 'leída' : 'no leída')],
+    });
+
+    const tdActionUrl = el('td', {
+      children: [
+        item.action_url
+          ? el('span', { className: 'font-mono text-xs', text: item.action_url })
+          : el('span', { className: 'text-muted', text: '—' }),
+      ],
+    });
+
+    const tdActions = el('td', { className: 'text-right' });
+    const actionsWrapper = el('div', { className: 'table-actions' });
+
+    if (!isRead) {
+      const btnMarkRead = el('button', {
+        className: 'btn btn-xs btn-outline',
+        text: 'Marcar como leída',
+        attrs: { type: 'button' },
+      });
+      btnMarkRead.addEventListener('click', async () => {
+        const r = await apiFetch(`/api/v1/notifications/${item.id}/read`, { method: 'POST' });
+        if (r.ok) {
+          showAlert('success', 'Notificación marcada como leída.');
+          await loadNotifications(state.pagination.notifications.page);
+          await updateUnreadNotificationsCount();
+        }
+      });
+      actionsWrapper.appendChild(btnMarkRead);
+    }
+
+    const btnDelete = el('button', {
+      className: 'btn btn-xs btn-danger-outline',
+      text: 'Eliminar',
+      attrs: { type: 'button' },
+    });
+    btnDelete.addEventListener('click', async () => {
+      if (!confirm('¿Eliminar esta notificación?')) return;
+      const r = await apiFetch(`/api/v1/notifications/${item.id}`, { method: 'DELETE' });
+      if (r.ok) {
+        showAlert('info', 'Notificación eliminada.');
+        await loadNotifications(state.pagination.notifications.page);
+        await updateUnreadNotificationsCount();
+      }
+    });
+    actionsWrapper.appendChild(btnDelete);
+
+    tdActions.appendChild(actionsWrapper);
+
+    tr.appendChild(tdTitle);
+    tr.appendChild(tdBody);
+    tr.appendChild(tdApp);
+    tr.appendChild(tdType);
+    tr.appendChild(tdDate);
+    tr.appendChild(tdStatus);
+    tr.appendChild(tdActionUrl);
+    tr.appendChild(tdActions);
+    tbody.appendChild(tr);
+  });
+}
+
+// -----------------------------------------------------------------------------
+// Pantalla: Admin · Eventos (Fase 5)
+// -----------------------------------------------------------------------------
+
+async function loadAdminEvents() {
+  await loadEventsSummary();
+  await Promise.all([loadOutbox(1), loadFailedEvents()]);
+}
+
+async function loadEventsSummary() {
+  const brokerBadge = document.getElementById('events-broker-status');
+  const statPending = document.getElementById('outbox-stat-pending');
+  const statRetrying = document.getElementById('outbox-stat-retrying');
+  const statPublished = document.getElementById('outbox-stat-published');
+  const tbodyConsumers = document.getElementById('tbody-events-consumers');
+  const consumerSelect = document.getElementById('filter-failed-consumer');
+
+  if (!brokerBadge || !tbodyConsumers) return;
+
+  clearNode(tbodyConsumers);
+  tbodyConsumers.appendChild(
+    el('tr', {
+      children: [el('td', { attrs: { colspan: '4' }, text: 'Cargando resumen...' })],
+    })
+  );
+
+  const res = await apiFetch('/api/v1/admin/events/summary');
+  clearNode(tbodyConsumers);
+
+  if (!res.ok || !res.data?.data) {
+    brokerBadge.textContent = 'Sin conexión';
+    brokerBadge.className = 'badge badge-deleted';
+    tbodyConsumers.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '4' }, text: 'No se pudo cargar el resumen de eventos.' })],
+      })
+    );
+    return;
+  }
+
+  const summary = res.data.data;
+  const isReachable = Boolean(summary.broker?.reachable);
+
+  brokerBadge.textContent = isReachable ? 'Conectado' : 'Sin conexión';
+  brokerBadge.className = `badge ${isReachable ? 'badge-active' : 'badge-deleted'}`;
+
+  const outbox = summary.outbox || {};
+  if (statPending) statPending.textContent = String(outbox.pending ?? 0);
+  if (statRetrying) statRetrying.textContent = String(outbox.retrying ?? 0);
+  if (statPublished) statPublished.textContent = String(outbox.published ?? 0);
+
+  const consumers = Array.isArray(summary.consumers) ? summary.consumers : [];
+
+  // Actualizar selector de consumidores para Mensajes fallidos
+  if (consumerSelect) {
+    const currentVal = consumerSelect.value;
+    clearNode(consumerSelect);
+    consumerSelect.appendChild(el('option', { text: 'Todos', attrs: { value: '' } }));
+    consumers.forEach((c) => {
+      const opt = el('option', { text: c.name, attrs: { value: c.name } });
+      if (c.name === currentVal) opt.selected = true;
+      consumerSelect.appendChild(opt);
+    });
+  }
+
+  if (consumers.length === 0) {
+    tbodyConsumers.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '4' }, text: 'No hay consumidores registrados.' })],
+      })
+    );
+    return;
+  }
+
+  consumers.forEach((c) => {
+    const tr = el('tr', {
+      children: [
+        el('td', { children: [el('strong', { text: c.name })] }),
+        el('td', { text: Array.isArray(c.events) ? c.events.join(', ') : (c.events || '—') }),
+        el('td', { text: c.queued !== null && c.queued !== undefined ? String(c.queued) : '—' }),
+        el('td', { text: c.failed !== null && c.failed !== undefined ? String(c.failed) : '—' }),
+      ],
+    });
+    tbodyConsumers.appendChild(tr);
+  });
+}
+
+function setupTestEventForm() {
+  const form = document.getElementById('form-test-event');
+  const btnCopy = document.getElementById('btn-copy-test-event-id');
+
+  if (form) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const failSecInput = document.getElementById('test-event-fail-seconds');
+      const failSec = failSecInput ? parseInt(failSecInput.value, 10) : 0;
+
+      const res = await apiFetch('/api/v1/admin/events/test', {
+        method: 'POST',
+        body: { fail_for_seconds: isNaN(failSec) ? 0 : failSec },
+      });
+
+      if (res.ok && res.data?.data?.event_id) {
+        const eventId = res.data.data.event_id;
+        const resultAlert = document.getElementById('test-event-result');
+        const idInput = document.getElementById('display-test-event-id');
+
+        if (idInput) idInput.value = eventId;
+        if (resultAlert) resultAlert.classList.remove('hidden');
+
+        showAlert('success', `Evento de prueba enviado correctamente (ID: ${eventId}).`);
+
+        await loadEventsSummary();
+        await loadOutbox(1);
+      }
+    });
+  }
+
+  if (btnCopy) {
+    btnCopy.addEventListener('click', async () => {
+      const idInput = document.getElementById('display-test-event-id');
+      if (idInput && idInput.value) {
+        try {
+          await navigator.clipboard.writeText(idInput.value);
+          btnCopy.textContent = '¡Copiado!';
+          setTimeout(() => {
+            btnCopy.textContent = 'Copiar ID';
+          }, 3000);
+        } catch {
+          idInput.select();
+          showAlert('info', 'Selecciona el ID y presiona Ctrl+C para copiar.');
+        }
+      }
+    });
+  }
+}
+
+async function loadOutbox(page = 1) {
+  state.pagination.outbox.page = page;
+  const tbody = document.getElementById('tbody-events-outbox');
+  if (!tbody) return;
+
+  clearNode(tbody);
+  tbody.appendChild(
+    el('tr', {
+      children: [el('td', { attrs: { colspan: '8' }, text: 'Cargando bandeja de salida...' })],
+    })
+  );
+
+  const status = document.getElementById('filter-outbox-status')?.value || '';
+  const eventName = document.getElementById('filter-outbox-event-name')?.value.trim() || '';
+
+  const params = new URLSearchParams({ page: String(page), per_page: '25' });
+  if (status) params.append('status', status);
+  if (eventName) params.append('event_name', eventName);
+
+  const res = await apiFetch(`/api/v1/admin/events/outbox?${params.toString()}`);
+  clearNode(tbody);
+
+  if (!res.ok || !Array.isArray(res.data?.data)) {
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '8' }, text: 'Error al consultar la bandeja de salida.' })],
+      })
+    );
+    return;
+  }
+
+  const items = res.data.data;
+  const meta = res.data.meta || { current_page: 1, last_page: 1, total: items.length };
+  state.pagination.outbox.lastPage = meta.last_page;
+
+  const pageInfo = document.getElementById('outbox-page-info');
+  const prevBtn = document.getElementById('outbox-prev-btn');
+  const nextBtn = document.getElementById('outbox-next-btn');
+
+  if (pageInfo) pageInfo.textContent = `Página ${meta.current_page} de ${meta.last_page} (Total: ${meta.total} eventos)`;
+  if (prevBtn) prevBtn.disabled = meta.current_page <= 1;
+  if (nextBtn) nextBtn.disabled = meta.current_page >= meta.last_page;
+
+  if (items.length === 0) {
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '8' }, text: 'No hay eventos en la bandeja de salida con estos filtros.' })],
+      })
+    );
+    return;
+  }
+
+  items.forEach((item) => {
+    const tr = el('tr');
+
+    const tdEvent = el('td', {
+      children: [
+        el('strong', { text: item.event_name || '—' }),
+        el('div', { className: 'text-xs text-muted font-mono', text: `v${item.event_version ?? 1}` }),
+      ],
+    });
+
+    const tdProducer = el('td', { text: item.producer || '—' });
+
+    let badgeType = 'outline';
+    if (item.status === 'published') badgeType = 'published';
+    else if (item.status === 'retrying') badgeType = 'retrying';
+    else if (item.status === 'pending') badgeType = 'pending';
+    const tdStatus = el('td', { children: [createBadge(badgeType, item.status)] });
+
+    const tdAttempts = el('td', { text: String(item.attempts ?? 0) });
+
+    const tdError = el('td', {
+      children: [
+        item.last_error
+          ? el('span', { className: 'text-xs text-danger', text: item.last_error })
+          : el('span', { className: 'text-muted', text: '—' }),
+      ],
+    });
+
+    const tdOccurred = el('td', { text: formatDate(item.occurred_at) });
+    const tdPublished = el('td', { text: formatDate(item.published_at) });
+
+    const tdId = el('td', {
+      children: [el('span', { className: 'font-mono text-xs', text: item.id || '—' })],
+    });
+
+    tr.appendChild(tdEvent);
+    tr.appendChild(tdProducer);
+    tr.appendChild(tdStatus);
+    tr.appendChild(tdAttempts);
+    tr.appendChild(tdError);
+    tr.appendChild(tdOccurred);
+    tr.appendChild(tdPublished);
+    tr.appendChild(tdId);
+    tbody.appendChild(tr);
+  });
+}
+
+async function loadFailedEvents() {
+  const tbody = document.getElementById('tbody-events-failed');
+  const alertTruncated = document.getElementById('alert-failed-truncated');
+  if (!tbody) return;
+
+  clearNode(tbody);
+  if (alertTruncated) alertTruncated.classList.add('hidden');
+
+  tbody.appendChild(
+    el('tr', {
+      children: [el('td', { attrs: { colspan: '8' }, text: 'Cargando mensajes fallidos...' })],
+    })
+  );
+
+  const consumerVal = document.getElementById('filter-failed-consumer')?.value || '';
+  const params = new URLSearchParams();
+  if (consumerVal) params.append('consumer', consumerVal);
+
+  const url = params.toString() ? `/api/v1/admin/events/failed?${params.toString()}` : '/api/v1/admin/events/failed';
+  const res = await apiFetch(url);
+  clearNode(tbody);
+
+  if (res.status === 503) {
+    const errorMsg = res.data?.message || 'El broker de mensajes no está disponible.';
+    tbody.appendChild(
+      el('tr', {
+        children: [
+          el('td', {
+            attrs: { colspan: '8' },
+            className: 'text-warning',
+            text: errorMsg,
+          }),
+        ],
+      })
+    );
+    return;
+  }
+
+  if (!res.ok || !Array.isArray(res.data?.data)) {
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '8' }, text: 'Error al consultar mensajes fallidos.' })],
+      })
+    );
+    return;
+  }
+
+  if (res.data.meta?.truncated && alertTruncated) {
+    alertTruncated.classList.remove('hidden');
+  }
+
+  const items = res.data.data;
+  if (items.length === 0) {
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '8' }, text: 'No hay mensajes fallidos.' })],
+      })
+    );
+    return;
+  }
+
+  items.forEach((msg) => {
+    const tr = el('tr');
+
+    const tdConsumer = el('td', { children: [el('strong', { text: msg.consumer || '—' })] });
+
+    const tdEvent = el('td', {
+      children: [
+        el('strong', { text: msg.event_name || '—' }),
+        el('div', { className: 'text-xs text-muted font-mono', text: `v${msg.event_version ?? 1}` }),
+      ],
+    });
+
+    const tdAttempts = el('td', { text: String(msg.attempts ?? 0) });
+
+    const tdError = el('td', {
+      children: [
+        msg.error
+          ? el('span', { className: 'text-xs text-danger', text: msg.error })
+          : el('span', { className: 'text-muted', text: '—' }),
+      ],
+    });
+
+    const tdFailedAt = el('td', { text: formatDate(msg.failed_at) });
+    const tdReprocessed = el('td', { text: String(msg.reprocessed ?? 0) });
+
+    const tdId = el('td', {
+      children: [el('span', { className: 'font-mono text-xs', text: msg.message_id || '—' })],
+    });
+
+    const tdActions = el('td', { className: 'text-right' });
+    const actionsWrapper = el('div', { className: 'table-actions' });
+
+    const btnReprocess = el('button', {
+      className: 'btn btn-xs btn-outline',
+      text: 'Reprocesar',
+      attrs: { type: 'button' },
+    });
+    btnReprocess.addEventListener('click', async () => {
+      const endpoint = `/api/v1/admin/events/failed/${encodeURIComponent(msg.consumer)}/${encodeURIComponent(msg.message_id)}/reprocess`;
+      const r = await apiFetch(endpoint, { method: 'POST' });
+      if (r.ok) {
+        showAlert('success', `Mensaje ${msg.message_id} devuelto a la cola de ${msg.consumer}.`);
+        await loadFailedEvents();
+        await loadEventsSummary();
+        await loadOutbox(1);
+      }
+    });
+    actionsWrapper.appendChild(btnReprocess);
+
+    const btnDiscard = el('button', {
+      className: 'btn btn-xs btn-danger-outline',
+      text: 'Descartar',
+      attrs: { type: 'button' },
+    });
+    btnDiscard.addEventListener('click', async () => {
+      if (!confirm('¿Descartar este mensaje fallido? Esta acción no se puede deshacer.')) return;
+      const endpoint = `/api/v1/admin/events/failed/${encodeURIComponent(msg.consumer)}/${encodeURIComponent(msg.message_id)}`;
+      const r = await apiFetch(endpoint, { method: 'DELETE' });
+      if (r.ok) {
+        showAlert('info', `Mensaje ${msg.message_id} descartado.`);
+        await loadFailedEvents();
+        await loadEventsSummary();
+      }
+    });
+    actionsWrapper.appendChild(btnDiscard);
+
+    tdActions.appendChild(actionsWrapper);
+
+    tr.appendChild(tdConsumer);
+    tr.appendChild(tdEvent);
+    tr.appendChild(tdAttempts);
+    tr.appendChild(tdError);
+    tr.appendChild(tdFailedAt);
+    tr.appendChild(tdReprocessed);
+    tr.appendChild(tdId);
+    tr.appendChild(tdActions);
+    tbody.appendChild(tr);
+  });
+}
+
+// -----------------------------------------------------------------------------
 // Pantalla 8: Estado & Swagger
 // -----------------------------------------------------------------------------
 
@@ -2086,6 +2720,13 @@ async function loadHealthStatus() {
 // -----------------------------------------------------------------------------
 
 function setupGlobalEvents() {
+  // Conmutador de tema de color (sistema -> claro -> oscuro)
+  const themeToggleBtn = document.getElementById('theme-toggle');
+  if (themeToggleBtn) {
+    updateThemeToggleBtn();
+    themeToggleBtn.addEventListener('click', cycleTheme);
+  }
+
   // Navegación lateral
   const navButtons = document.querySelectorAll('.sidebar-nav .nav-item');
   navButtons.forEach((btn) => {
@@ -2212,6 +2853,82 @@ function setupGlobalEvents() {
   setupAccountPasswordForm();
   setupAccountSessionsEvents();
   setupPasswordResetTokenModalEvents();
+  setupTestEventForm();
+
+  // Filtros y paginación en Notificaciones
+  document.getElementById('form-filter-notifications')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    loadNotifications(1);
+  });
+  document.getElementById('filter-notifications-unread')?.addEventListener('change', () => {
+    loadNotifications(1);
+  });
+  document.getElementById('btn-reset-notifications-filter')?.addEventListener('click', () => {
+    const unreadCheckbox = document.getElementById('filter-notifications-unread');
+    if (unreadCheckbox) unreadCheckbox.checked = false;
+    loadNotifications(1);
+  });
+  document.getElementById('btn-refresh-notifications')?.addEventListener('click', async () => {
+    await loadNotifications(state.pagination.notifications.page);
+    await updateUnreadNotificationsCount();
+  });
+  document.getElementById('btn-read-all-notifications')?.addEventListener('click', async () => {
+    const r = await apiFetch('/api/v1/notifications/read-all', { method: 'POST' });
+    if (r.ok) {
+      showAlert('success', 'Todas las notificaciones han sido marcadas como leídas.');
+      await loadNotifications(1);
+      await updateUnreadNotificationsCount();
+    }
+  });
+  document.getElementById('notifications-prev-btn')?.addEventListener('click', () => {
+    if (state.pagination.notifications.page > 1) {
+      loadNotifications(state.pagination.notifications.page - 1);
+    }
+  });
+  document.getElementById('notifications-next-btn')?.addEventListener('click', () => {
+    if (state.pagination.notifications.page < state.pagination.notifications.lastPage) {
+      loadNotifications(state.pagination.notifications.page + 1);
+    }
+  });
+
+  // Admin Eventos: resumen y actualización
+  document.getElementById('btn-refresh-events-summary')?.addEventListener('click', loadEventsSummary);
+
+  // Admin Eventos: bandeja de salida (outbox)
+  document.getElementById('btn-refresh-outbox')?.addEventListener('click', () => {
+    loadOutbox(state.pagination.outbox.page);
+  });
+  document.getElementById('form-filter-outbox')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    loadOutbox(1);
+  });
+  document.getElementById('btn-reset-outbox-filter')?.addEventListener('click', () => {
+    document.getElementById('form-filter-outbox')?.reset();
+    loadOutbox(1);
+  });
+  document.getElementById('outbox-prev-btn')?.addEventListener('click', () => {
+    if (state.pagination.outbox.page > 1) {
+      loadOutbox(state.pagination.outbox.page - 1);
+    }
+  });
+  document.getElementById('outbox-next-btn')?.addEventListener('click', () => {
+    if (state.pagination.outbox.page < state.pagination.outbox.lastPage) {
+      loadOutbox(state.pagination.outbox.page + 1);
+    }
+  });
+
+  // Admin Eventos: mensajes fallidos
+  document.getElementById('filter-failed-consumer')?.addEventListener('change', loadFailedEvents);
+  document.getElementById('form-filter-failed-events')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    loadFailedEvents();
+  });
+  document.getElementById('btn-reset-failed-filter')?.addEventListener('click', () => {
+    const select = document.getElementById('filter-failed-consumer');
+    if (select) select.value = '';
+    loadFailedEvents();
+  });
+  document.getElementById('btn-refresh-failed-events')?.addEventListener('click', loadFailedEvents);
 
   // Refrescar identidades en Mi cuenta
   document.getElementById('btn-refresh-identities')?.addEventListener('click', loadAccountIdentities);

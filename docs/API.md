@@ -259,7 +259,109 @@ Middleware que protege el acceso a los servicios y endpoints de las aplicaciones
       }
     }
     ```
-  - Errores: HTTP 401, HTTP 404 (aplicación no disponible o inexistente), HTTP 409 (la aplicación es obligatoria), HTTP 419, HTTP 429.
+### Notificaciones (`/api/v1/notifications`)
+
+Endpoints que gestionan la bandeja de notificaciones internas del usuario autenticado (`routes/notifications.php`). Aplican los middleware `web`, `account.session`, `auth:sanctum` y `throttle:session` (120 peticiones por minuto por cuenta).
+
+#### Reglas de acceso y aislamiento
+
+- **Privacidad y aislamiento estricto**: Las notificaciones son estrictamente privadas: cada usuario accede exclusivamente a sus propias notificaciones. Ni siquiera un administrador tiene acceso para consultar, marcar o eliminar notificaciones ajenas.
+- **Indiferenciabilidad (HTTP 404)**: Cualquier intento de consultar, marcar o eliminar una notificación perteneciente a otro usuario, expirada o inexistente responde siempre HTTP 404 Not Found de forma indistinguible, impidiendo inferir la existencia o pertenencia de notificaciones ajenas.
+- **Enlace de acción interno (`action_url`)**: El campo `action_url` admite exclusivamente rutas relativas internas de la plataforma (por ejemplo, `/apps/flowt`), mitigando cualquier riesgo de redirecciones abiertas (*open redirect*).
+- **Exclusión automática de caducadas**: Las consultas de bandeja excluyen automáticamente cualquier notificación cuya fecha `expires_at` sea menor o igual al instante actual UTC.
+
+#### Endpoints de notificaciones
+
+- `GET /api/v1/notifications`: listado paginado de notificaciones del usuario autenticado, ordenadas cronológicamente con las más recientes primero (`created_at` descendente), omitiendo las caducadas.
+  - Parámetros de consulta:
+    - `unread`: booleano opcional (`true` filtra solo las no leídas; `false` solo las leídas; si se omite, devuelve todas las no caducadas).
+    - `per_page`: entero opcional entre 1 y 100 (por defecto 25).
+    - `page`: entero opcional mayor o igual a 1 (por defecto 1).
+  - Objeto `meta`: contiene la información de paginación estándar (`current_page`, `per_page`, `total`, `last_page`) y añade el campo `unread_count` con el número total de notificaciones no leídas activas del usuario.
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": [
+        {
+          "id": "019273c5-9f5a-7b3b-8f2e-4b69d0c6491a",
+          "type": "application.access_granted",
+          "title": "Acceso concedido a Flowt",
+          "body": "Se te ha concedido acceso a la aplicación Flowt. Ya puedes activarla en tu catálogo.",
+          "action_url": "/apps/flowt",
+          "application": {
+            "key": "flowt",
+            "name": "Flowt"
+          },
+          "context": {
+            "application_id": "019273c5-8400-721a-9a99-b1d624a682f1"
+          },
+          "read_at": null,
+          "created_at": "2026-10-12T20:15:00Z",
+          "expires_at": null
+        }
+      ],
+      "meta": {
+        "current_page": 1,
+        "per_page": 25,
+        "total": 1,
+        "last_page": 1,
+        "unread_count": 1
+      }
+    }
+    ```
+  - Errores: HTTP 401 (sin sesión válida o cuenta inactiva), HTTP 422 (filtros no válidos), HTTP 429.
+
+- `GET /api/v1/notifications/unread-count`: contador de notificaciones no leídas y no caducadas del usuario autenticado.
+  - Parámetros de consulta: Ninguno.
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": {
+        "unread_count": 1
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 429.
+
+- `POST /api/v1/notifications/read-all`: marcado masivo de todas las notificaciones pendientes del usuario como leídas. Operación idempotente.
+  - Cuerpo JSON: Vacío.
+  - Comportamiento: Establece `read_at` con la fecha y hora actual en todas las notificaciones pendientes no caducadas del usuario autenticado.
+  - Respuesta HTTP 204 No Content.
+  - Errores: HTTP 401, HTTP 419 (CSRF), HTTP 429.
+
+- `POST /api/v1/notifications/{notification}/read`: marcado individual de una notificación específica como leída. Operación idempotente.
+  - Parámetros de ruta: `notification` (UUID).
+  - Cuerpo JSON: Vacío.
+  - Comportamiento: Actualiza `read_at` al instante actual si no estaba leída; si ya lo estaba, devuelve la notificación sin alterarla. Si la notificación pertenece a otro usuario, no existe o ha expirado, responde HTTP 404 Not Found.
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": {
+        "id": "019273c5-9f5a-7b3b-8f2e-4b69d0c6491a",
+        "type": "application.access_granted",
+        "title": "Acceso concedido a Flowt",
+        "body": "Se te ha concedido acceso a la aplicación Flowt. Ya puedes activarla en tu catálogo.",
+        "action_url": "/apps/flowt",
+        "application": {
+          "key": "flowt",
+          "name": "Flowt"
+        },
+        "context": {
+          "application_id": "019273c5-8400-721a-9a99-b1d624a682f1"
+        },
+        "read_at": "2026-10-12T20:20:00Z",
+        "created_at": "2026-10-12T20:15:00Z",
+        "expires_at": null
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 404 (inexistente, ajena o caducada), HTTP 419, HTTP 429.
+
+- `DELETE /api/v1/notifications/{notification}`: eliminación de una notificación de la bandeja del usuario.
+  - Parámetros de ruta: `notification` (UUID).
+  - Comportamiento: Elimina físicamente la notificación de la base de datos. Si pertenece a otro usuario, no existe o ha expirado, responde HTTP 404 Not Found.
+  - Respuesta HTTP 204 No Content.
+  - Errores: HTTP 401, HTTP 404, HTTP 419, HTTP 429.
 
 ### Endpoints de administración (`/api/v1/admin`)
 
@@ -267,7 +369,7 @@ Rutas administrativas agrupadas bajo el prefijo `/api/v1/admin`. Aplican los mid
 
 #### Estructura común de listados paginados (`data` + `meta`)
 
-Todos los listados administrativos (`/api/v1/admin/users`, `/api/v1/admin/invitations`, `/api/v1/admin/audit`) devuelven un objeto JSON estructurado con:
+Todos los listados administrativos (`/api/v1/admin/users`, `/api/v1/admin/invitations`, `/api/v1/admin/audit`, `/api/v1/admin/events/outbox`) devuelven un objeto JSON estructurado con:
 - `data`: lista de recursos correspondientes a la página solicitada.
 - `meta`: objeto de paginación (`current_page`, `per_page`, `total`, `last_page`).
 
@@ -467,7 +569,155 @@ Endpoints administrativos para gestionar el catálogo central de aplicaciones y 
     ```
   - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 429.
 
-No existen todavía endpoints para los dominios de negocio de Flowt o Zenith (módulos previstos para las Fases 7 y 8).
+#### Administración · Eventos (`routes/admin/events_outbox.php` y `routes/admin/events_failed.php`)
+
+Endpoints administrativos bajo `/api/v1/admin` para monitorizar la bandeja de salida (Transactional Outbox), supervisar la disponibilidad y topología de RabbitMQ e inspeccionar y gestionar las colas de mensajes fallidos (dead-letter queues). Aplican los middleware `web`, `account.session`, `auth:sanctum`, `can:platform.admin` y `throttle:session` (120 peticiones por minuto por cuenta).
+
+- `GET /api/v1/admin/events/outbox`: listado paginado de eventos registrados en la tabla `outbox_messages`, ordenados cronológicamente por fecha de ocurrencia (`occurred_at`) descendente.
+  - Parámetros de consulta:
+    - `status`: cadena opcional (`pending`, `retrying`, `published`).
+    - `event_name`: cadena opcional con el nombre exacto del evento (ej. `platform.system.test`).
+    - `per_page`: entero opcional entre 1 y 100 (por defecto 25).
+    - `page`: entero opcional mayor o igual a 1 (por defecto 1).
+  - Comportamiento: Devuelve el estado de entrega y metadatos de los eventos en la bandeja de salida. Para preservar la privacidad y la confidencialidad, **nunca incluye el payload en el listado**.
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": [
+        {
+          "id": "019273c5-1000-7bb0-8001-000000000001",
+          "event_name": "platform.system.test",
+          "event_version": 1,
+          "producer": "platform",
+          "aggregate_type": "user",
+          "aggregate_id": "019273c5-0001-7aa0-8000-000000000001",
+          "user_id": "019273c5-0001-7aa0-8000-000000000001",
+          "correlation_id": "019273c5-1000-7bb0-8002-000000000002",
+          "status": "published",
+          "attempts": 1,
+          "last_error": null,
+          "occurred_at": "2026-10-12T20:30:00Z",
+          "available_at": "2026-10-12T20:30:00Z",
+          "published_at": "2026-10-12T20:30:01Z"
+        }
+      ],
+      "meta": {
+        "current_page": 1,
+        "per_page": 25,
+        "total": 1,
+        "last_page": 1
+      }
+    }
+    ```
+  - Errores: HTTP 401 (sin sesión válida o cuenta inactiva), HTTP 403 (falta permiso platform.admin), HTTP 422 (filtros no válidos), HTTP 429.
+
+- `POST /api/v1/admin/events/test`: emisión administrativa de un evento de diagnóstico (`platform.system.test`).
+  - Cuerpo JSON:
+    - `fail_for_seconds`: entero opcional entre 0 y 600 (por defecto 0). Si es mayor que 0, indica los segundos durante los cuales el consumidor de diagnóstico debe simular un fallo en el procesamiento del evento (`fail_until = now() + fail_for_seconds`).
+  - Comportamiento: Registra el evento en la tabla `outbox_messages` de forma atómica y audita la acción `events.test.emitted` (actor = administrador).
+  - Respuesta HTTP 202 Accepted:
+    ```json
+    {
+      "data": {
+        "event_id": "019273c5-1000-7bb0-8001-000000000001"
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 419 (CSRF), HTTP 422, HTTP 429.
+
+- `GET /api/v1/admin/events/summary`: resumen del estado del broker RabbitMQ, la bandeja de salida y las colas de los consumidores.
+  - Parámetros de consulta: Ninguno.
+  - Comportamiento: Sondea la accesibilidad de RabbitMQ, contabiliza los registros de `outbox_messages` según su estado (`pending`, `retrying`, `published`) y obtiene los mensajes encolados (`queued`) y fallidos (`failed`) para cada consumidor registrado en `config/platform.php`. Si el broker RabbitMQ está caído o inaccesible, devuelve HTTP 200 con `broker.reachable = false` y los campos `queued` y `failed` a `null`, permitiendo a la consola administrativa informar del estado sin error 500.
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": {
+        "broker": {
+          "reachable": true
+        },
+        "outbox": {
+          "pending": 0,
+          "retrying": 0,
+          "published": 14
+        },
+        "consumers": [
+          {
+            "name": "platform.notifications",
+            "events": [
+              "platform.user.registered",
+              "platform.application.access_granted"
+            ],
+            "queued": 0,
+            "failed": 0
+          },
+          {
+            "name": "platform.diagnostics",
+            "events": [
+              "platform.system.test"
+            ],
+            "queued": 0,
+            "failed": 0
+          }
+        ]
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 429.
+
+- `GET /api/v1/admin/events/failed`: consulta de mensajes en la cola de fallos (dead-letter queue) de un consumidor específico en RabbitMQ.
+  - Parámetros de consulta:
+    - `consumer`: cadena obligatoria (identificador del consumidor registrado, por ejemplo `platform.diagnostics`).
+  - Comportamiento: Inspecciona directamente la cola de fallos duradera `{prefix}.{consumer}.dead` de RabbitMQ sin vaciarla (hasta un máximo de 100 mensajes, sin paginación). No consulta ninguna tabla SQL y **no incluye el payload en la respuesta**. Si el consumidor no existe en la configuración, responde HTTP 422. Si el broker RabbitMQ no está disponible, responde HTTP 503 Service Unavailable.
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": [
+        {
+          "message_id": "019273c5-1000-7bb0-8001-000000000002",
+          "consumer": "platform.diagnostics",
+          "event_name": "platform.system.test",
+          "event_version": 1,
+          "producer": "platform",
+          "user_id": "019273c5-0001-7aa0-8000-000000000001",
+          "correlation_id": "019273c5-1000-7bb0-8002-000000000002",
+          "occurred_at": "2026-10-12T20:31:00Z",
+          "failed_at": "2026-10-12T20:33:05Z",
+          "attempts": 4,
+          "error": "Fallo simulado hasta 2026-10-12T20:32:00Z.",
+          "reprocessed": 0
+        }
+      ],
+      "meta": {
+        "total": 1,
+        "truncated": false
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (consumidor no especificado o desconocido), HTTP 429, HTTP 503 (`{ "message": "El broker de mensajes no está disponible." }`).
+
+- `POST /api/v1/admin/events/failed/{consumer}/{messageId}/reprocess`: reenvía un mensaje fallido desde la cola de fallos a la cola principal de trabajo.
+  - Parámetros de ruta:
+    - `consumer`: identificador del consumidor registrado.
+    - `messageId`: UUID del mensaje a reprocesar.
+  - Comportamiento: Devuelve el mensaje desde `{prefix}.{consumer}.dead` a la cola de trabajo `{prefix}.{consumer}` reiniciando el contador de entregas a 1 e incrementando la cabecera `x-aether-reprocessed`. Registra una entrada en auditoría con la acción `events.message.reprocessed`. Si el mensaje o consumidor no existen en la cola de fallos, responde HTTP 404 Not Found. Si el broker RabbitMQ no está disponible, responde HTTP 503.
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": {
+        "message_id": "019273c5-1000-7bb0-8001-000000000002",
+        "consumer": "platform.diagnostics"
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 404 (mensaje o consumidor inexistente en la cola de fallos), HTTP 419, HTTP 429, HTTP 503 (`{ "message": "El broker de mensajes no está disponible." }`).
+
+- `DELETE /api/v1/admin/events/failed/{consumer}/{messageId}`: descarta definitivamente un mensaje de la cola de fallos.
+  - Parámetros de ruta:
+    - `consumer`: identificador del consumidor registrado.
+    - `messageId`: UUID del mensaje a descartar.
+  - Comportamiento: Elimina el mensaje de la cola `{prefix}.{consumer}.dead` sin reprocesarlo ni aplicar sus efectos secundarios. Registra una entrada en auditoría con la acción `events.message.discarded`. Si el mensaje o consumidor no existen en la cola de fallos, responde HTTP 404 Not Found. Si el broker RabbitMQ no está disponible, responde HTTP 503.
+  - Respuesta HTTP 204 No Content.
+  - Errores: HTTP 401, HTTP 403, HTTP 404 (mensaje o consumidor inexistente), HTTP 419, HTTP 429, HTTP 503 (`{ "message": "El broker de mensajes no está disponible." }`).
 
 ## Contrato objetivo
 
@@ -705,3 +955,14 @@ Para verificar de forma interactiva en la consola de pruebas (`http://localhost:
    - Sin sesión activa en la consola, ir a la vista **Acceso** y pulsar "Continuar con Google" (`GET /api/v1/auth/google/redirect?intent=login`).
    - En la pantalla de Google, seleccionar una cuenta de Google que nunca haya sido vinculada a una cuenta de Aether y que no posea una invitación previa aceptada.
    - **Resultado esperado**: Redirección de retorno a la consola con los parámetros `?google=error&code=not_allowed`. La interfaz muestra un aviso genérico informando de que el acceso no está permitido, sin revelar si el correo existe o no en la plataforma (prevención de enumeración de cuentas).
+
+## Recorrido manual de la Fase 5 desde la consola de pruebas
+
+Requisitos: `docker compose up -d` (incluye los servicios `outbox`, `consumers` y `scheduler`) y una cuenta con rol `admin`. Todo se hace en `http://localhost:8000/console`.
+
+1. **Resumen del broker.** Entrar en **Admin · Eventos**. El bloque "Resumen de eventos" muestra el estado del broker ("conectado"), los contadores de la bandeja de salida y los dos consumidores (`platform.notifications` y `platform.diagnostics`) con sus mensajes en cola y fallidos. El enlace "Panel de RabbitMQ (15672)" abre `http://localhost:15672` (`guest` / `guest`, solo desarrollo): en **Queues** se ven, por cada consumidor, la cola de trabajo (`aether.<consumidor>`), tres colas de espera (`.retry.1`, `.retry.2`, `.retry.3`) y la cola de fallos (`.dead`); en **Exchanges**, `aether.events`.
+2. **Evento de prueba correcto.** En "Evento de prueba", dejar "Fallar durante (segundos)" en `0` y pulsar "Enviar evento de prueba". Aparece el aviso con el identificador del evento. En "Bandeja de salida", pulsar "Recargar": el evento `platform.system.test` figura como `published` (lo habitual es que se publique en menos de un segundo). Entrar en **Notificaciones**: hay una notificación "Evento de prueba procesado" sin leer y el menú lateral muestra `Notificaciones (1)`.
+3. **Fallo, reintentos y reproceso.** Enviar otro evento de prueba con `170` segundos. El consumidor falla en cada entrega; con las esperas por defecto (5, 30 y 120 segundos) el mensaje llega a "Mensajes fallidos" unos 155 segundos después, con 4 entregas y el error `RuntimeException: Fallo simulado por el evento de prueba.`. Mientras tanto, en el panel de RabbitMQ se le ve pasar por las colas `.retry`. Pasados los 170 segundos, pulsar "Reprocesar": el mensaje desaparece de la lista, llega una segunda notificación y en **Admin · Auditoría** queda `events.message.reprocessed`. "Descartar" lo elimina sin procesarlo y audita `events.message.discarded`.
+4. **Notificación por un cambio real.** En **Admin · Aplicaciones**, conceder acceso a `flowt` a un usuario que no lo tenga. Ese usuario recibe la notificación "Tienes acceso a Flowt". Concederlo una segunda vez no genera otro evento ni otra notificación. Registrar una cuenta nueva con invitación genera "Te damos la bienvenida a Aether".
+5. **Bandeja del usuario.** En **Notificaciones**: "Marcar como leída" cambia el estado y baja el contador; "Solo no leídas" + "Filtrar" oculta las leídas; "Marcar todas como leídas" y "Eliminar" hacen lo que indican. Cada usuario ve solo las suyas, también si es administrador.
+6. **Caída del broker.** Ejecutar `docker compose stop rabbitmq`, enviar un evento de prueba y pulsar "Actualizar" y "Recargar": el broker aparece "sin conexión", el evento queda `retrying` con el error de conexión y los mensajes fallidos avisan de que el broker no está disponible. Tras `docker compose start rabbitmq`, el evento se publica solo en el siguiente reintento (la espera crece de 5 segundos a un máximo de 5 minutos) y llega su notificación. Nada se pierde y los procesos `outbox` y `consumers` no necesitan reiniciarse.

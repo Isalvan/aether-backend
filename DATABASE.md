@@ -4,7 +4,7 @@ Revisión: 2026-10-12. El esquema implementado se obtiene de `database/migration
 
 ## Migraciones existentes
 
-Ocho migraciones base, las migraciones de aplicaciones y la migración de identidades de Platform gestionan las tablas del sistema: `users`, `password_reset_tokens`, `sessions`, `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`, `invitations`, `personal_access_tokens`, `audit_entries`, `applications`, `user_applications` y `user_identities`.
+Ocho migraciones base, las migraciones de aplicaciones, la migración de identidades de Platform y las migraciones de mensajería y notificaciones gestionan las tablas del sistema: `users`, `password_reset_tokens`, `sessions`, `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`, `invitations`, `personal_access_tokens`, `audit_entries`, `applications`, `user_applications`, `user_identities`, `outbox_messages`, `consumed_messages` y `notifications`.
 
 ### users
 
@@ -104,6 +104,68 @@ Tabla estándar del framework Laravel (`email`, `token`, `created_at`) con clave
 - **Consumo de un solo uso**: Al utilizar el token en `POST /api/v1/auth/password/reset`, se valida su correspondencia y vigencia, se actualiza la contraseña del usuario, se incrementa `session_version` (revocando todas las sesiones activas en todos los dispositivos) y se elimina el registro de la tabla en la misma operación, impidiendo cualquier reutilización.
 - **Sin envíos automáticos de correo**: Dado que la plataforma no integra pasarelas salientes de correo en esta fase (ADR-0001), el administrador proporciona el token al usuario legítimo a través de un canal seguro alternativo.
 
+### outbox_messages
+
+UUIDv7 generado por `HasUuidV7`. Almacena los eventos de integración producidos de forma atómica dentro de las transacciones de negocio para su publicación asíncrona garantizada en RabbitMQ mediante el patrón Transactional Outbox (Fase 5, ADR-0005).
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria y a su vez identificador único e inmutable del evento emitido.
+  - `event_name`: cadena (VARCHAR 160) con el nombre estable y jerárquico del evento (por ejemplo, `platform.user.registered`, `platform.application.access_granted`, `platform.system.test`).
+  - `event_version`: entero corto (SMALLINT), versión del contrato del evento. Restricción CHECK (`event_version > 0`).
+  - `producer`: cadena (VARCHAR 60) con el módulo emisor del evento (por ejemplo, `platform`).
+  - `aggregate_type`: cadena (VARCHAR 120) que identifica el tipo del agregado de dominio (por ejemplo, `user`, `application`).
+  - `aggregate_id`: UUIDv7 del agregado de dominio emisor.
+  - `user_id`: UUIDv7 nullable, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `correlation_id`: UUIDv7 que agrupa las peticiones y eventos derivados de una misma operación causal para trazabilidad distribuida.
+  - `payload`: objeto JSONB (por defecto `'{}'`) con la carga útil estructurada mínima del evento; contiene identificadores y referencias, prohibiendo estrictamente datos personales, correos y secretos.
+  - `occurred_at`: TIMESTAMPTZ, instante en el que ocurrió el hecho de dominio en el sistema.
+  - `available_at`: TIMESTAMPTZ, instante a partir del cual el worker de publicación puede seleccionar y emitir el mensaje al broker (permite retrasos y backoff exponencial en reintentos).
+  - `published_at`: TIMESTAMPTZ nullable, instante en el que el broker RabbitMQ confirmó la recepción del mensaje; nulo mientras permanezca pendiente de publicación.
+  - `attempts`: entero (INTEGER por defecto 0) con el recuento de intentos de publicación ejecutados. Restricción CHECK (`attempts >= 0`).
+  - `last_error`: texto nullable (TEXT) con el último error de publicación en el broker, previamente saneado y sin credenciales ni trazas de base de datos.
+- **Restricciones e índices**:
+  - Restricciones CHECK en base de datos: `outbox_messages_event_version_check` (`event_version > 0`) y `outbox_messages_attempts_check` (`attempts >= 0`).
+  - Clave foránea `user_id` con `restrictOnDelete`.
+  - Índice compuesto sobre `(event_name, occurred_at)` para filtrado y ordenación cronológica por tipo de evento.
+  - Índice sobre `published_at` para optimizar la purga periódica de mensajes ya publicados (`aether:events:prune`).
+  - Índice sobre `user_id` para trazabilidad por cuenta.
+  - Índice parcial optimizado para el sondeo concurrente de mensajes pendientes de publicación: `CREATE INDEX outbox_messages_pending_index ON outbox_messages (available_at, occurred_at) WHERE published_at IS NULL;`.
+
+### consumed_messages
+
+UUIDv7 generado por `HasUuidV7`. Registro de mensajes de integración consumidos y procesados con éxito por los consumidores de la plataforma, garantizando la idempotencia bajo la semántica de entrega "al menos una vez" (Fase 5, ADR-0005).
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `message_id`: UUIDv7 del mensaje consumido (coincidente con el `id` del evento en el sobre / `outbox_messages.id`).
+  - `consumer`: cadena (VARCHAR 160) con el nombre canónico del consumidor registrado (por ejemplo, `platform.notifications`, `platform.diagnostics`).
+  - `processed_at`: TIMESTAMPTZ, instante en el que se completó el procesamiento del mensaje.
+- **Restricciones e índices**:
+  - Restricción de unicidad compuesta: `UNIQUE (message_id, consumer)`, que garantiza a nivel de base de datos que un consumidor determinado no procese los efectos secundarios de un mensaje más de una vez. La inserción se ejecuta en la misma transacción PostgreSQL que el efecto de dominio.
+  - Índice sobre `processed_at` para facilitar la purga periódica de registros de consumo antiguos (`aether:events:prune`).
+
+### notifications
+
+UUIDv7 generado por `HasUuidV7`. Bandeja de entrada canónica de notificaciones internas dirigidas a los usuarios de la plataforma (Fase 5, ADR-0001, ADR-0005).
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `application_id`: UUIDv7 nullable, clave foránea referenciando a `applications.id` con restricción de borrado (`restrictOnDelete`).
+  - `type`: cadena (VARCHAR 100) con el código identificador del tipo de notificación (por ejemplo, `application.access_granted`, `system.test`).
+  - `title`: cadena obligatoria (VARCHAR 200) con el título legible de la notificación.
+  - `body`: texto descriptivo (TEXT) con el contenido o cuerpo del mensaje.
+  - `action_url`: texto nullable (TEXT) con el enlace o ruta interna de la aplicación (restringido a rutas relativas internas para evitar redirecciones abiertas).
+  - `context`: objeto JSONB (por defecto `'{}'`) con metadatos contextuales no sensibles asociados a la notificación.
+  - `read_at`: TIMESTAMPTZ nullable, instante en el que el usuario marcó la notificación como leída; nulo mientras esté sin leer.
+  - `created_at`: TIMESTAMPTZ, instante de creación de la notificación.
+  - `expires_at`: TIMESTAMPTZ nullable, instante de expiración tras el cual la notificación queda excluida de las consultas y es susceptible de borrado.
+- **Restricciones e índices**:
+  - Claves foráneas `user_id` y `application_id` con `restrictOnDelete`.
+  - Índice sobre `application_id` para consultas filtradas por la aplicación de origen.
+  - Índice compuesto para la consulta paginada del buzón: `CREATE INDEX notifications_inbox_index ON notifications (user_id, read_at, created_at DESC);`.
+  - Índice parcial para la limpieza y purga periódica de notificaciones expiradas: `CREATE INDEX notifications_expires_at_index ON notifications (expires_at) WHERE expires_at IS NOT NULL;`.
+
 ### Tablas del framework
 
 - `sessions`: `user_id` es UUID nullable e indexado, sin clave foránea declarada. En desarrollo, `.env.example` selecciona Redis para sesiones, aunque exista la tabla SQL.
@@ -125,5 +187,6 @@ Las migraciones actuales usan `timestamp`/`timestamps` del framework. No asumir 
 | Correo único solo no borrados | Implementado (índice parcial `WHERE deleted_at IS NULL`) | Resuelto en D-02 (ADR-0001) |
 | TIMESTAMPTZ | timestamp de Laravel | Revisar por tarea antes de migrar datos |
 | Tablas Platform/Flowt/Zenith | Núcleo, invitaciones, auditoría y aplicaciones | Construcción incremental por fases |
+| outbox_messages (diseño 5.12) | producer, correlation_id, available_at | `outbox_messages` añade `producer`, `correlation_id` y `available_at` respecto al diseño preliminar de `docs/database/database.md` (5.12), permitiendo trazabilidad distribuida, módulo emisor explícito y reintentos de publicación con backoff. Resuelto en Fase 5 (ADR-0005) |
 
 Consultar [decisiones](docs/decisions/README.md). El aislamiento de pruebas está implementado y verificado en la base `aether_backend_testing` con guardia en `tests/bootstrap.php`; nunca ejecutar `RefreshDatabase` contra la base de desarrollo.

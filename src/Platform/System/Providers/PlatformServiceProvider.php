@@ -5,6 +5,11 @@ namespace Platform\System\Providers;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
+use Platform\Events\Broker\RabbitMqConnection;
+use Platform\Events\Commands\ConsumeEventsCommand;
+use Platform\Events\Commands\PruneEventsCommand;
+use Platform\Events\Commands\PublishOutboxCommand;
+use Platform\Events\Commands\SetupEventsCommand;
 use Platform\Identity\Commands\DisableUserCommand;
 use Platform\Identity\Commands\EnableUserCommand;
 use Platform\Identity\Commands\GrantAdminCommand;
@@ -12,13 +17,15 @@ use Platform\Identity\Commands\InviteUserCommand;
 use Platform\Identity\Commands\RevokeAdminCommand;
 use Platform\Identity\Enums\UserRole;
 use Platform\Identity\Models\User;
+use Platform\Notifications\Commands\PruneNotificationsCommand;
 use Platform\System\Http\Controllers\HealthCheckController;
 
 class PlatformServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        //
+        // Una conexión por proceso: los workers la reutilizan entre mensajes.
+        $this->app->singleton(RabbitMqConnection::class);
     }
 
     public function boot(): void
@@ -30,10 +37,15 @@ class PlatformServiceProvider extends ServiceProvider
 
         if ($this->app->runningInConsole()) {
             $this->commands([
+                ConsumeEventsCommand::class,
                 DisableUserCommand::class,
                 EnableUserCommand::class,
                 GrantAdminCommand::class,
                 InviteUserCommand::class,
+                PruneEventsCommand::class,
+                PruneNotificationsCommand::class,
+                PublishOutboxCommand::class,
+                SetupEventsCommand::class,
                 RevokeAdminCommand::class,
             ]);
         }

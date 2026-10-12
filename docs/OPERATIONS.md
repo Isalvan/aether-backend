@@ -6,6 +6,19 @@ Estado: requisitos y preparación pendientes. Este documento no es un runbook de
 
 Infraestructura doméstica inicial, trasladable a VPS. Caddy para HTTPS público; aplicación PHP, proxy HTTP cuando sea necesario, scheduler, workers, PostgreSQL, Redis y RabbitMQ privados. Hoy Compose solo define app, Nginx y los tres servicios de datos.
 
+## Vigilancia operativa de eventos y workers (Fase 5)
+
+La introducción de la mensajería asíncrona y el Transactional Outbox (Fase 5, ADR-0005) establece componentes en segundo plano que el equipo de operación debe supervisar activamente. En esta fase no existe todavía monitorización ni alertado automático configurado; la vigilancia se realiza mediante inspección periódica de procesos, consultas a los endpoints de administración y el panel del broker:
+
+- **Procesos en ejecución continua**: Comprobar que los workers y servicios en segundo plano se encuentran en marcha y sin reinicios inesperados:
+  - Proceso de publicación de outbox: `outbox` (`php artisan aether:outbox:publish`).
+  - Proceso de consumo de eventos: `consumers` (`php artisan aether:events:consume`).
+  - Proceso planificador de tareas: `scheduler` (`php artisan schedule:work`).
+  - Comprobación manual mediante `docker compose ps` e inspección de registros con `docker compose logs -f outbox consumers`.
+- **Eventos en estado `retrying` en la bandeja de salida**: Supervisar la existencia de eventos en estado de reintento (`status = 'retrying'`) en la tabla `outbox_messages` mediante `GET /api/v1/admin/events/summary` y `GET /api/v1/admin/events/outbox?status=retrying`. Un incremento continuado de mensajes en `retrying` o del contador `attempts` con `last_error` no nulo evidencia indisponibilidad, saturación o problemas de red hacia el broker RabbitMQ.
+- **Mensajes en colas de fallos (*dead-letter queues*)**: Vigilar la aparición de mensajes en las colas de fallos duraderas de RabbitMQ (`{prefix}.{consumer}.dead`). Su presencia indica que un consumidor ha agotado todos los reintentos tras errores de procesamiento no recuperables. La supervisión se efectúa mediante `GET /api/v1/admin/events/summary`, `GET /api/v1/admin/events/failed?consumer=...` o en el panel de RabbitMQ (`http://localhost:15672`).
+- **Tareas periódicas de mantenimiento**: Supervisar que el scheduler ejecuta las tareas de purga periódica `aether:events:prune` y `aether:notifications:prune` para prevenir un crecimiento indefinido en las tablas `outbox_messages`, `consumed_messages` y `notifications`.
+
 ## Puerta previa al primer despliegue (Fase 6)
 
 - Resolver D-07: host, dominios, acceso público, responsables y objetivos de recuperación.
