@@ -11,11 +11,20 @@ if (! is_file($autoload)) {
 require $autoload;
 
 // Fijar el destino seguro antes de que Laravel o RefreshDatabase se inicialicen.
-putenv('APP_ENV=testing');
-putenv('DB_CONNECTION=pgsql');
-putenv('DB_DATABASE=aether_backend_testing');
-putenv('DB_USERNAME=aether_testing_user');
-putenv('DB_PASSWORD=testing_only_secret');
+// El contenedor define APP_ENV=local como variable real; hay que imponerse también en $_ENV y $_SERVER.
+$forced = [
+    'APP_ENV' => 'testing',
+    'DB_CONNECTION' => 'pgsql',
+    'DB_DATABASE' => 'aether_backend_testing',
+    'DB_USERNAME' => 'aether_testing_user',
+    'DB_PASSWORD' => 'testing_only_secret',
+];
+
+foreach ($forced as $key => $value) {
+    putenv("{$key}={$value}");
+    $_ENV[$key] = $value;
+    $_SERVER[$key] = $value;
+}
 
 $required = [
     'APP_ENV' => 'testing',

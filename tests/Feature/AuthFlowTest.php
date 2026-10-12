@@ -1,7 +1,6 @@
 <?php
 
 use Database\Factories\UserFactory;
-use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Platform\Identity\Actions\CreateInvitation;
 
@@ -11,7 +10,6 @@ beforeEach(function () {
     $this->withHeaders(['Origin' => 'http://localhost:3000']);
     $this->get('/sanctum/csrf-cookie');
     $this->withHeader('X-XSRF-TOKEN', csrf_token());
-    $this->withoutMiddleware(ValidateCsrfToken::class);
 });
 
 it('registers an invited user and completes login, identity, and logout', function () {
