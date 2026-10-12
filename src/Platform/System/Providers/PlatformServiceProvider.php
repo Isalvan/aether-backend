@@ -5,6 +5,7 @@ namespace Platform\System\Providers;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
+use Platform\Events\Broker\RabbitMqConnection;
 use Platform\Identity\Commands\DisableUserCommand;
 use Platform\Identity\Commands\EnableUserCommand;
 use Platform\Identity\Commands\GrantAdminCommand;
@@ -18,7 +19,8 @@ class PlatformServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        //
+        // Una conexión por proceso: los workers la reutilizan entre mensajes.
+        $this->app->singleton(RabbitMqConnection::class);
     }
 
     public function boot(): void

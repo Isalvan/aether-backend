@@ -22,6 +22,8 @@ Route::prefix('v1/admin')
         require __DIR__.'/admin/audit.php';
         require __DIR__.'/admin/applications.php';
         require __DIR__.'/admin/password_resets.php';
+        require __DIR__.'/admin/events_outbox.php';
+        require __DIR__.'/admin/events_failed.php';
     });
 
 // Aplicaciones del usuario autenticado.
@@ -37,6 +39,13 @@ Route::prefix('v1/account')
     ->group(function () {
         require __DIR__.'/account/password.php';
         require __DIR__.'/account/identities.php';
+    });
+
+// Bandeja de notificaciones internas del usuario autenticado.
+Route::prefix('v1/notifications')
+    ->middleware(['web', 'account.session', 'auth:sanctum', 'throttle:session'])
+    ->group(function () {
+        require __DIR__.'/notifications.php';
     });
 
 // Flujos de acceso sin sesión previa.
