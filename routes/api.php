@@ -21,6 +21,7 @@ Route::prefix('v1/admin')
         require __DIR__.'/admin/invitations.php';
         require __DIR__.'/admin/audit.php';
         require __DIR__.'/admin/applications.php';
+        require __DIR__.'/admin/password_resets.php';
     });
 
 // Aplicaciones del usuario autenticado.
@@ -29,3 +30,20 @@ Route::prefix('v1/applications')
     ->group(function () {
         require __DIR__.'/applications.php';
     });
+
+// Cuenta propia: contraseña, sesiones e identidades externas.
+Route::prefix('v1/account')
+    ->middleware(['web', 'account.session', 'auth:sanctum', 'throttle:session'])
+    ->group(function () {
+        require __DIR__.'/account/password.php';
+        require __DIR__.'/account/identities.php';
+    });
+
+// Flujos de acceso sin sesión previa.
+Route::prefix('v1/auth/google')->middleware(['web', 'throttle:auth'])->group(function () {
+    require __DIR__.'/auth/google.php';
+});
+
+Route::prefix('v1/auth/password')->middleware(['web', 'throttle:auth'])->group(function () {
+    require __DIR__.'/auth/password.php';
+});

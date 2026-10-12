@@ -14,6 +14,7 @@ use Platform\Identity\Actions\ValidateInvitation;
 use Platform\Identity\Enums\UserRole;
 use Platform\Identity\Enums\UserStatus;
 use Platform\Identity\Models\User;
+use Platform\Identity\Models\UserIdentity;
 
 class AuthController
 {
@@ -252,7 +253,7 @@ class AuthController
         return response()->json(null, 204);
     }
 
-    /** @return array{id: string, name: string, email: string, status: string, role: string} */
+    /** @return array{id: string, name: string, email: string, status: string, role: string, has_password: bool, google_linked: bool} */
     private function userPayload(User $user): array
     {
         return [
@@ -261,6 +262,8 @@ class AuthController
             'email' => $user->email,
             'status' => $user->status->value,
             'role' => $user->role->value,
+            'has_password' => $user->password !== null,
+            'google_linked' => $user->identities()->where('provider', UserIdentity::PROVIDER_GOOGLE)->exists(),
         ];
     }
 }

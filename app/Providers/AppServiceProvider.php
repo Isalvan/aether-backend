@@ -26,6 +26,11 @@ class AppServiceProvider extends ServiceProvider
         });
 
         // Las rutas autenticadas se consultan a menudo: límite amplio y por cuenta, no por IP.
+        // Operaciones sensibles de la cuenta propia (contraseña, sesiones, identidades).
+        RateLimiter::for('sensitive', function ($request) {
+            return Limit::perMinute(6)->by($request->user()?->getAuthIdentifier() ?: $request->ip());
+        });
+
         RateLimiter::for('session', function ($request) {
             return Limit::perMinute(120)->by($request->user()?->getAuthIdentifier() ?: $request->ip());
         });

@@ -4,6 +4,7 @@ namespace Platform\Identity\Models;
 
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -101,6 +102,12 @@ class User extends Authenticatable
         return Attribute::make(
             set: fn (string $value) => strtolower(trim($value)),
         );
+    }
+
+    /** @return HasMany<UserIdentity, $this> */
+    public function identities(): HasMany
+    {
+        return $this->hasMany(UserIdentity::class);
     }
 
     public function isActive(): bool

@@ -9,7 +9,7 @@ use OpenApi\Attributes as OA;
     title: 'Usuario autenticado',
     description: 'Entidad con la información pública del usuario autenticado devuelta por la API.',
     type: 'object',
-    required: ['id', 'name', 'email', 'status', 'role'],
+    required: ['id', 'name', 'email', 'status', 'role', 'has_password', 'google_linked'],
     properties: [
         new OA\Property(
             property: 'id',
@@ -44,6 +44,18 @@ use OpenApi\Attributes as OA;
             description: 'Rol del usuario en la plataforma',
             enum: ['user', 'admin'],
             example: 'user'
+        ),
+        new OA\Property(
+            property: 'has_password',
+            type: 'boolean',
+            description: 'Indica si la cuenta tiene contraseña local establecida',
+            example: true
+        ),
+        new OA\Property(
+            property: 'google_linked',
+            type: 'boolean',
+            description: 'Indica si la cuenta tiene una identidad de Google vinculada',
+            example: false
         ),
     ]
 )]
