@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use OpenApi\Attributes as OA;
+use Platform\Accounts\Models\UserPreference;
 use Platform\Identity\Actions\CreateInvitedUser;
 use Platform\Identity\Actions\ValidateInvitation;
 use Platform\Identity\Enums\UserStatus;
@@ -240,7 +241,7 @@ class AuthController
         return response()->json(null, 204);
     }
 
-    /** @return array{id: string, name: string, email: string, status: string, role: string, has_password: bool, google_linked: bool} */
+    /** @return array{id: string, name: string, email: string, status: string, role: string, has_password: bool, google_linked: bool, preferences: array{locale: string, timezone: string, theme: string}} */
     private function userPayload(User $user): array
     {
         return [
@@ -251,6 +252,11 @@ class AuthController
             'role' => $user->role->value,
             'has_password' => $user->password !== null,
             'google_linked' => $user->identities()->where('provider', UserIdentity::PROVIDER_GOOGLE)->exists(),
+            'preferences' => (static function () use ($user): array {
+                $preferences = UserPreference::forUser($user->id);
+
+                return ['locale' => $preferences->locale, 'timezone' => $preferences->timezone, 'theme' => $preferences->theme];
+            })(),
         ];
     }
 }

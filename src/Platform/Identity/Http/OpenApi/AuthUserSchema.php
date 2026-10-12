@@ -9,7 +9,7 @@ use OpenApi\Attributes as OA;
     title: 'Usuario autenticado',
     description: 'Entidad con la información pública del usuario autenticado devuelta por la API.',
     type: 'object',
-    required: ['id', 'name', 'email', 'status', 'role', 'has_password', 'google_linked'],
+    required: ['id', 'name', 'email', 'status', 'role', 'has_password', 'google_linked', 'preferences'],
     properties: [
         new OA\Property(
             property: 'id',
@@ -57,6 +57,7 @@ use OpenApi\Attributes as OA;
             description: 'Indica si la cuenta tiene una identidad de Google vinculada',
             example: false
         ),
+        new OA\Property(property: 'preferences', ref: '#/components/schemas/AccountPreferences'),
     ]
 )]
 class AuthUserSchema {}
