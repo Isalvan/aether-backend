@@ -17,6 +17,92 @@
 
 Las rutas de autenticación aplican middleware `web` y validación estricta. `register` y `login` comparten un límite de 10 peticiones por minuto por IP (`throttle:auth`); `me` y `logout` usan un límite aparte de 120 por minuto por cuenta (`throttle:session`).
 
+### Aplicaciones para el usuario autenticado (`/api/v1/applications`)
+
+Endpoints que permiten al usuario autenticado consultar el catálogo de aplicaciones disponibles y gestionar su activación personal ("instalación"). Aplican los middleware `web`, `account.session`, `auth:sanctum` y `throttle:session` (120 peticiones por minuto por cuenta).
+
+#### Reglas de disponibilidad, activación y acceso
+
+- **Disponible para un usuario**: Una aplicación está disponible si su estado es `status = active` y (su disponibilidad es `availability = everyone` o el usuario cuenta con concesión administrativa explícita en `user_applications`), o bien si `status = development` y el usuario cuenta con concesión administrativa explícita. Si `status = disabled`, la aplicación no está disponible para ningún usuario.
+- **Activada**: Una aplicación está activada si el usuario tiene una fila con `activated_at` no nulo en `user_applications`, o bien si la aplicación es obligatoria (`is_mandatory = true`) y está disponible para el usuario (activación implícita, sin necesidad de fila previa).
+- **Con acceso**: Una aplicación cuenta con acceso efectivo para un usuario cuando está simultáneamente disponible y activada.
+- **Conservación de datos**: Desactivar una aplicación o retirar una concesión nunca elimina datos de negocio ni borra filas en `user_applications`: se anula la fecha correspondiente (`activated_at = null` o `granted_at = null`) y la fila se conserva.
+- **Aplicaciones obligatorias**: Una aplicación con `is_mandatory = true` no se puede desactivar (responde HTTP 409 Conflict).
+- **Indiferenciabilidad y aislamiento**: Un usuario no puede ver, activar ni desactivar una aplicación que no tiene disponible: cualquier intento responde HTTP 404 Not Found, exactamente igual que si la aplicación no existiera en la plataforma.
+- **Límites de administración**: Ser administrador no concede acceso a las aplicaciones; un administrador las consume bajo las mismas reglas que cualquier otro usuario.
+
+#### Middleware de autorización de aplicaciones (`app.access:{key}`)
+
+Middleware que protege el acceso a los servicios y endpoints de las aplicaciones del ecosistema (contrato que utilizarán los módulos Flowt y Zenith). Valida que el usuario autenticado cuenta con acceso efectivo a la aplicación identificada por su clave `{key}` (debe estar disponible y activada). Si el usuario está autenticado pero no tiene acceso a la aplicación, el middleware responde HTTP 403 Forbidden.
+
+#### Endpoints de usuario
+
+- `GET /api/v1/applications`: catálogo de aplicaciones disponibles para el usuario autenticado, ordenadas alfabéticamente por `name`. Listado sin paginación.
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": [
+        {
+          "key": "flowt",
+          "name": "Flowt",
+          "description": "Gestión financiera personal",
+          "icon_url": "https://cdn.aether.local/icons/flowt.svg",
+          "frontend_url": "https://flowt.aether.local",
+          "version": "1.0.0",
+          "is_mandatory": false,
+          "activated": true,
+          "activated_at": "2026-10-12T12:00:00Z",
+          "public_config": {}
+        }
+      ]
+    }
+    ```
+  - Errores: HTTP 401 (sin sesión válida o cuenta inactiva), HTTP 429.
+
+- `POST /api/v1/applications/{key}/activation`: activa ("instala") la aplicación indicada para el usuario autenticado. Operación idempotente.
+  - Parámetros de ruta: `key` (clave alfanumérica de la aplicación).
+  - Comportamiento: Registra o actualiza la fila en `user_applications` asignando la fecha actual a `activated_at`. Si ya estaba activada, responde con éxito manteniendo el valor existente. Si la aplicación no está disponible para el usuario (restringida o en desarrollo sin concesión, o inexistente), responde HTTP 404 Not Found.
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "application": {
+        "key": "flowt",
+        "name": "Flowt",
+        "description": "Gestión financiera personal",
+        "icon_url": "https://cdn.aether.local/icons/flowt.svg",
+        "frontend_url": "https://flowt.aether.local",
+        "version": "1.0.0",
+        "is_mandatory": false,
+        "activated": true,
+        "activated_at": "2026-10-12T12:00:00Z",
+        "public_config": {}
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 404 (aplicación no disponible o inexistente), HTTP 419, HTTP 429.
+
+- `DELETE /api/v1/applications/{key}/activation`: desactiva ("desinstala") la aplicación indicada para el usuario autenticado. Operación idempotente.
+  - Parámetros de ruta: `key` (clave alfanumérica de la aplicación).
+  - Comportamiento: Establece `activated_at = null` en `user_applications` conservando la fila y todos los datos asociados. Si la aplicación es obligatoria (`is_mandatory = true`), no se puede desactivar y responde HTTP 409 Conflict (`{ "message": "..." }`). Si la aplicación no está disponible para el usuario, responde HTTP 404 Not Found.
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "application": {
+        "key": "flowt",
+        "name": "Flowt",
+        "description": "Gestión financiera personal",
+        "icon_url": "https://cdn.aether.local/icons/flowt.svg",
+        "frontend_url": "https://flowt.aether.local",
+        "version": "1.0.0",
+        "is_mandatory": false,
+        "activated": false,
+        "activated_at": null,
+        "public_config": {}
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 404 (aplicación no disponible o inexistente), HTTP 409 (la aplicación es obligatoria), HTTP 419, HTTP 429.
+
 ### Endpoints de administración (`/api/v1/admin`)
 
 Rutas administrativas agrupadas bajo el prefijo `/api/v1/admin`. Aplican los middleware `web`, `account.session`, `auth:sanctum`, `can:platform.admin` y `throttle:session` (120 peticiones por minuto por cuenta). Requieren autenticación válida con cuenta activa y rol `admin`; las solicitudes de usuarios sin dicho permiso responden HTTP 403 Forbidden.
@@ -101,7 +187,129 @@ Parámetros comunes de consulta en query string:
   - Respuesta HTTP 200 OK: `{ "entry": { ... } }`.
   - Errores: HTTP 401, HTTP 403, HTTP 404 (UUID inexistente o no válido), HTTP 429.
 
-No existen todavía endpoints para aplicaciones, Flowt o Zenith.
+#### Catálogo y acceso de aplicaciones (`routes/admin/applications.php`)
+
+Endpoints administrativos para gestionar el catálogo central de aplicaciones y las concesiones de acceso individual a usuarios. Protegidos por el permiso `platform.admin`.
+
+- `GET /api/v1/admin/applications`: listado paginado de aplicaciones registradas en orden alfabético por `name`.
+  - Parámetros de consulta: `status` (`active`, `development`, `disabled`), `availability` (`everyone`, `restricted`), `search` (subcadena literal en `key` o `name`, máx. 255 caracteres), `per_page`, `page`.
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": [
+        {
+          "id": "uuid",
+          "key": "flowt",
+          "name": "Flowt",
+          "description": "Gestión financiera personal",
+          "icon_url": "https://cdn.aether.local/icons/flowt.svg",
+          "frontend_url": "https://flowt.aether.local",
+          "version": "1.0.0",
+          "status": "active",
+          "availability": "restricted",
+          "is_mandatory": false,
+          "public_config": {},
+          "users_granted_count": 5,
+          "users_activated_count": 3,
+          "created_at": "ISO 8601",
+          "updated_at": "ISO 8601"
+        }
+      ],
+      "meta": { "current_page": 1, "per_page": 25, "total": 1, "last_page": 1 }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 422, HTTP 429.
+
+- `POST /api/v1/admin/applications`: creación de una nueva aplicación en el catálogo.
+  - Cuerpo JSON:
+    - `key`: cadena obligatoria con formato `^[a-z][a-z0-9-]{1,31}$`.
+    - `name`: cadena obligatoria (máx. 100 caracteres).
+    - `description`: texto nullable opcional (máx. 1000 caracteres).
+    - `icon_url`: URL nullable opcional.
+    - `frontend_url`: URL nullable opcional.
+    - `version`: cadena nullable opcional (máx. 32 caracteres).
+    - `status`: cadena opcional (`active`, `development`, `disabled`; por defecto `development`).
+    - `availability`: cadena opcional (`everyone`, `restricted`; por defecto `restricted`).
+    - `is_mandatory`: booleano opcional (por defecto `false`).
+    - `public_config`: objeto JSON opcional (por defecto `{}`).
+  - Comportamiento: Valida la unicidad de `key`. Si la clave ya está registrada en otra aplicación, responde HTTP 422 con error en el campo `key`.
+  - Respuesta HTTP 201 Created: `{ "application": { ... AdminApplication ... } }`.
+  - Errores: HTTP 401, HTTP 403, HTTP 419, HTTP 422 (validación o clave duplicada), HTTP 429.
+
+- `GET /api/v1/admin/applications/{application}`: consulta individual de una aplicación por su UUID.
+  - Parámetros de ruta: `application` (UUID).
+  - Respuesta HTTP 200 OK: `{ "application": { ... AdminApplication ... } }`.
+  - Errores: HTTP 401, HTTP 403, HTTP 404 (UUID mal formado o inexistente), HTTP 429.
+
+- `PATCH /api/v1/admin/applications/{application}`: actualización parcial de una aplicación.
+  - Parámetros de ruta: `application` (UUID).
+  - Cuerpo JSON: campos a modificar (`name`, `description`, `icon_url`, `frontend_url`, `version`, `status`, `availability`, `is_mandatory`, `public_config`).
+  - Comportamiento: La clave `key` es estrictamente inmutable; enviar el campo `key` en el cuerpo responde HTTP 422 Unprocessable Entity. No existe borrado de aplicaciones: para retirarlas del catálogo general se actualiza `status` a `disabled`.
+  - Respuesta HTTP 200 OK: `{ "application": { ... AdminApplication ... } }`.
+  - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 419, HTTP 422 (intento de modificar key o validación fallida), HTTP 429.
+
+- `GET /api/v1/admin/applications/{application}/users`: listado paginado de usuarios que cuentan con registro en `user_applications` para la aplicación.
+  - Parámetros de ruta: `application` (UUID).
+  - Parámetros de consulta: `per_page`, `page`.
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": [
+        {
+          "user": {
+            "id": "uuid",
+            "name": "...",
+            "email": "...",
+            "status": "active|disabled|deleted"
+          },
+          "granted_at": "ISO 8601|null",
+          "granted_by_user_id": "uuid|null",
+          "activated_at": "ISO 8601|null"
+        }
+      ],
+      "meta": { "current_page": 1, "per_page": 25, "total": 1, "last_page": 1 }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 422, HTTP 429.
+
+- `PUT /api/v1/admin/applications/{application}/users/{user}`: concede acceso explícito a una aplicación para un usuario específico. Operación idempotente.
+  - Parámetros de ruta: `application` (UUID), `user` (UUID).
+  - Comportamiento: Asigna `granted_at` al timestamp actual y `granted_by_user_id` al ID del administrador autenticado. No permite conceder acceso a cuentas en estado `deleted` (responde HTTP 409 Conflict: `{ "message": "..." }`).
+  - Respuesta HTTP 200 OK: `{ "access": { ... ApplicationUserAccess ... } }`.
+  - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 409 (usuario eliminado), HTTP 419, HTTP 429.
+
+- `DELETE /api/v1/admin/applications/{application}/users/{user}`: retira la concesión explícita de acceso para el usuario. Operación idempotente.
+  - Parámetros de ruta: `application` (UUID), `user` (UUID).
+  - Comportamiento: Establece `granted_at = null` y `granted_by_user_id = null`. La fila relacional y el estado de `activated_at` se conservan, preservando la integridad de los datos de dominio del usuario.
+  - Respuesta HTTP 204 No Content.
+  - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 419, HTTP 429.
+
+- `GET /api/v1/admin/users/{user}/applications`: consulta todas las aplicaciones registradas en el catálogo junto con el estado de acceso de ese usuario.
+  - Parámetros de ruta: `user` (UUID).
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": [
+        {
+          "application": {
+            "id": "uuid",
+            "key": "flowt",
+            "name": "Flowt",
+            "status": "active",
+            "availability": "restricted",
+            "is_mandatory": false
+          },
+          "available": true,
+          "activated": false,
+          "granted_at": "ISO 8601|null",
+          "activated_at": "ISO 8601|null"
+        }
+      ]
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 429.
+
+No existen todavía endpoints para los dominios de negocio de Flowt o Zenith (módulos previstos para las Fases 7 y 8).
 
 ## Contrato objetivo
 
@@ -240,3 +448,55 @@ Para verificar el ciclo completo de administración, autorización, protección 
 9. **Consultar el registro de auditoría**:
    En Swagger UI, ejecutar `GET /api/v1/admin/audit`.
    - **Resultado esperado**: HTTP 200 OK con la lista paginada de eventos auditados en los pasos anteriores (`identity.invitation.created`, `identity.user.role_changed`, `identity.user.disabled`, `identity.user.enabled`), con su actor (`actor_type: "user"` o `"system"`), objetivo, metadatos y marca temporal. Comprobar que realizar la consulta `GET /api/v1/admin/audit` es una operación de solo lectura y no genera entradas adicionales en el registro.
+
+## Recorrido manual desde la consola de pruebas
+
+La consola de pruebas (`http://localhost:8000/console`) permite validar visualmente en local todos los flujos de autenticación, administración, catálogo de aplicaciones y auditoría sin requerir herramientas externas ni llamadas manuales por consola.
+
+Para verificar el ciclo completo de gestión de aplicaciones y control de acceso:
+
+1. **Entrar como administrador**:
+   - Acceder a `http://localhost:8000/console`.
+   - En la vista **Acceso**, iniciar sesión con una cuenta con rol `admin` (previamente creada mediante `aether:invite` y `aether:admin:grant`).
+   - **Resultado esperado**: La cabecera muestra el distintivo de usuario con rol `admin` y se desbloquea en la barra lateral el grupo de navegación **Administración**.
+
+2. **Crear la aplicación `flowt`**:
+   - Navegar a la vista **Admin · Aplicaciones**.
+   - En el formulario "Nueva aplicación en catálogo", rellenar:
+     - Clave estable (`key`): `flowt`.
+     - Nombre público: `Flowt`.
+     - Estado inicial: `active`.
+     - Disponibilidad: `restricted`.
+     - Pulsar "Guardar aplicación".
+   - **Resultado esperado**: Notificación de éxito. La aplicación `flowt` aparece en la tabla del catálogo con estado `active` y disponibilidad `restricted`. El panel inferior de depuración muestra la respuesta HTTP 201 Created de `POST /api/v1/admin/applications`.
+
+3. **Comprobar con otro usuario que no la ve**:
+   - Cerrar sesión desde la cabecera.
+   - Iniciar sesión con un usuario estándar diferente (rol `user` sin concesión previa).
+   - Navegar a la vista **Mis aplicaciones**.
+   - **Resultado esperado**: La aplicación `flowt` no aparece en el listado ("No hay aplicaciones disponibles en este momento"). Al consultar `GET /api/v1/applications`, la aplicación no es devuelta porque es `restricted` y el usuario carece de concesión explícita. Si el usuario intentara forzar la llamada `POST /api/v1/applications/flowt/activation`, el backend respondería HTTP 404 Not Found indistinguible.
+
+4. **Concederle acceso desde administración**:
+   - Cerrar sesión y volver a iniciar sesión como administrador.
+   - Navegar a **Admin · Aplicaciones**.
+   - En la fila de la aplicación `flowt`, pulsar el botón de gestión de usuarios/acceso.
+   - En el modal que se abre, buscar al usuario estándar por correo o nombre, seleccionarlo y pulsar "Conceder acceso" (`PUT /api/v1/admin/applications/{application}/users/{user}`).
+   - **Resultado esperado**: Notificación de éxito. El usuario aparece en la tabla del modal con su fecha de concesión registrada (`granted_at`). El contador de concesiones de `flowt` se incrementa.
+
+5. **El usuario ve la aplicación y la activa**:
+   - Cerrar sesión como administrador e iniciar sesión con el usuario estándar.
+   - Navegar a **Mis aplicaciones**.
+   - **Resultado esperado**: La tarjeta de la aplicación `flowt` aparece en el catálogo disponible con su información pública y el botón para activarla.
+   - Pulsar el botón "Activar" (`POST /api/v1/applications/flowt/activation`).
+   - **Resultado esperado**: La aplicación pasa a estado activada ("instalada"), mostrando el botón para desactivarla y su fecha de activación. En este estado, el usuario tiene acceso efectivo según el middleware `app.access:flowt`.
+
+6. **Marcar la aplicación como `disabled` y comprobar que desaparece**:
+   - Cerrar sesión e iniciar sesión como administrador.
+   - Ir a **Admin · Aplicaciones**, editar la aplicación `flowt` y cambiar su estado a `disabled` (`PATCH /api/v1/admin/applications/{application}`).
+   - Cerrar sesión e iniciar sesión de nuevo con el usuario estándar.
+   - Navegar a **Mis aplicaciones**.
+   - **Resultado esperado**: La aplicación `flowt` desaparece del catálogo del usuario. Las aplicaciones en estado `disabled` no están disponibles para ningún usuario, independientemente de que tuvieran concesión o la tuvieran activada previamente. Cualquier petición a sus endpoints devuelve HTTP 404 Not Found y el middleware `app.access:flowt` deniega el acceso con HTTP 403 Forbidden.
+
+7. **Ver las entradas en auditoría**:
+   - Iniciar sesión como administrador y acceder a la vista **Admin · Auditoría**.
+   - **Resultado esperado**: La tabla muestra los eventos registrados en las operaciones anteriores con sus marcas temporales UTC, actor, objetivo y resultado: creación de la aplicación, concesión de acceso al usuario y actualización de estado de la aplicación. Al pulsar "Ver" en cada fila, el modal expone los metadatos contextuales higienizados de cada acción.

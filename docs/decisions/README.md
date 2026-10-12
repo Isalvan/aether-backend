@@ -17,6 +17,7 @@ El propietario confirmó el orden de desarrollo reflejado en [PLAN.md](../../PLA
 | D-05 | ¿Qué trabajos van a Redis o RabbitMQ? | Reservar RabbitMQ para integración relevante y transactional outbox; documentar si Redis mantiene trabajos internos o colas técnicas. | Fase 5 |
 | D-06 | ¿Cuál es la fuente OpenAPI? | Resuelta: atributos PHP como fuente única del contrato OpenAPI; la especificación JSON se genera con L5 Swagger (`php artisan l5-swagger:generate`). | Resuelta (2026-10-12) |
 | D-07 | ¿Dónde y con qué objetivos se despliega? | Concretar dominios, HTTPS, host, backups, retención y recuperación sin asumir proveedores específicos. | Fase 6 |
+| D-08 | ¿Modelo de catálogo, ciclo de vida de aplicaciones y control de acceso? | Resuelta en ADR-0003: catálogo con estados y disponibilidad, activación implícita para obligatorias, preservación de datos, 404 para lo no disponible, middleware `app.access` y consola de pruebas local. | Resuelta (2026-10-12) |
 
 No anticipar decisiones de fases lejanas como requisito bloqueante para las tareas inmediatas.
 
@@ -26,5 +27,6 @@ Un ADR registra contexto, alternativas, decisión y consecuencias. Usar [TEMPLAT
 
 - [ADR-0001: Decisiones de identidad para el MVP](0001-identity-mvp-decisions.md) (aceptada, 2026-09-16).
 - [ADR-0002: Decisiones de administración, autorización y auditoría](0002-administracion-y-auditoria.md) (aceptada, 2026-10-12).
+- [ADR-0003: Catálogo de aplicaciones, acceso por usuario y consola de pruebas](0003-catalogo-de-aplicaciones-y-acceso.md) (aceptada, 2026-10-12).
 
 Una propuesta solo pasa a aceptada con evidencia de la decisión del propietario o dentro de una elección técnica rutinaria autorizada y coherente con PROJECT. Citar fecha y motivo; actualizar la especificación afectada. No crear ADR aceptados retroactivamente inventando conversaciones.
