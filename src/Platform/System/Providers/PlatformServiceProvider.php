@@ -6,6 +6,9 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Platform\Events\Broker\RabbitMqConnection;
+use Platform\Events\Commands\PruneEventsCommand;
+use Platform\Events\Commands\PublishOutboxCommand;
+use Platform\Events\Commands\SetupEventsCommand;
 use Platform\Identity\Commands\DisableUserCommand;
 use Platform\Identity\Commands\EnableUserCommand;
 use Platform\Identity\Commands\GrantAdminCommand;
@@ -37,7 +40,10 @@ class PlatformServiceProvider extends ServiceProvider
                 EnableUserCommand::class,
                 GrantAdminCommand::class,
                 InviteUserCommand::class,
+                PruneEventsCommand::class,
                 PruneNotificationsCommand::class,
+                PublishOutboxCommand::class,
+                SetupEventsCommand::class,
                 RevokeAdminCommand::class,
             ]);
         }
