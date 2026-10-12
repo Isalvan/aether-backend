@@ -19,7 +19,9 @@ it('serves the console files without caching when enabled', function (string $ur
 
     $response = $this->get($uri)->assertOk()->assertHeader('Content-Type', $contentType);
 
-    expect($response->headers->get('Cache-Control'))->toContain('no-store');
+    expect($response->headers->get('Cache-Control'))->toContain('no-store')
+        ->and($response->headers->get('X-Content-Type-Options'))->toBe('nosniff')
+        ->and($response->headers->get('Content-Security-Policy'))->toContain("default-src 'self'");
 })->with([
     ['/console', 'text/html; charset=UTF-8'],
     ['/console/app.js', 'text/javascript; charset=UTF-8'],

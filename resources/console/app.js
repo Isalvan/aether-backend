@@ -1277,6 +1277,10 @@ async function loadAdminApplications(page = 1) {
     });
     selectStatus.addEventListener('change', async () => {
       const newStatus = selectStatus.value;
+      if (newStatus === 'disabled' && !confirm(`¿Deshabilitar ${app.name}? Dejará de estar disponible para todos sus usuarios.`)) {
+        selectStatus.value = app.status;
+        return;
+      }
       const r = await apiFetch(`/api/v1/admin/applications/${app.id}`, {
         method: 'PATCH',
         body: { status: newStatus },

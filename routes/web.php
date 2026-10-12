@@ -22,5 +22,7 @@ Route::get('/console/{file?}', function (string $file = 'index.html') {
     return response()->file(resource_path('console/'.$file), [
         'Content-Type' => $mimeTypes[$file],
         'Cache-Control' => 'no-store',
+        'X-Content-Type-Options' => 'nosniff',
+        'Content-Security-Policy' => "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
     ]);
 });
