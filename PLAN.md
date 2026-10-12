@@ -34,7 +34,7 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 
 - **Resultado**: Trabajo pendiente integrado en `main`, documentación al día, Docker y herramientas de calidad verificados, stack alineado (PHP 8.5 en `php:8.5-fpm-alpine`, Laravel 13, PostgreSQL 15.10, Redis 7.4, RabbitMQ 3.13, Nginx 1.26 en local).
 - **Dónde se prueba**: `http://localhost:8000/api/documentation`, `http://localhost:8000/api/v1/health`, `http://localhost:8000/up`.
-- **Estado**: Verificada localmente el 2026-10-12 en rama `chore/10/fase-0-poner-orden` (issue #10); pendiente de integrar por Pull Request hacia `main`.
+- **Estado**: Verificada localmente el 2026-10-12 e integrada en `main` (issue #10, PR #11).
 
 ### Criterios y alcance verificado
 
@@ -51,6 +51,7 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 - **Resultado**: Invitado crea cuenta, entra, consulta identidad y sale; cuentas disabled/deleted pierden también sesiones previas; contrato OpenAPI y recorrido probable desde Swagger.
 - **Dónde se prueba**: Swagger UI (`http://localhost:8000/api/documentation`).
 - **Depende de**: Fase 0 integrada en `main`.
+- **Estado**: Verificada localmente el 2026-10-12 en rama `feat/12/fase-1-entrar-y-salir` (issue #12); pendiente de integrar por Pull Request hacia `main`.
 
 ### Criterios de aceptación
 
@@ -185,6 +186,6 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 
 ## Reanudar
 
-**Siguiente: Fase 1 — Entrar y salir.**
+**Siguiente: Fase 2 — Administración.**
 
-La Fase 0 queda verificada localmente (2026-10-12) en la rama `chore/10/fase-0-poner-orden` (issue #10) y pendiente de fusión por Pull Request hacia `main`. No se inicia la Fase 1 sin el visto bueno del propietario.
+La Fase 0 está integrada en `main`. La Fase 1 queda verificada localmente (2026-10-12) en la rama `feat/12/fase-1-entrar-y-salir` (issue #12) y pendiente de fusión por Pull Request. No se inicia la Fase 2 sin el visto bueno del propietario.

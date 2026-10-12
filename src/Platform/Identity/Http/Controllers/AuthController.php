@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
+use OpenApi\Attributes as OA;
 use Platform\Identity\Actions\AcceptInvitation;
 use Platform\Identity\Actions\ValidateInvitation;
 use Platform\Identity\Enums\UserRole;
@@ -16,6 +17,54 @@ use Platform\Identity\Models\User;
 
 class AuthController
 {
+    #[OA\Post(
+        path: '/api/v1/auth/register',
+        summary: 'Registro de nuevo usuario mediante invitación',
+        description: 'Crea una cuenta activa con rol user a partir de una invitación válida no expirada, consumiéndola de forma atómica e iniciando la sesión de primera parte.',
+        operationId: 'authRegister',
+        tags: ['Auth'],
+        requestBody: new OA\RequestBody(
+            description: 'Datos del nuevo usuario y token de invitación',
+            required: true,
+            content: new OA\JsonContent(
+                ref: '#/components/schemas/RegisterRequest',
+                example: [
+                    'name' => 'Usuario Ejemplo',
+                    'email' => 'correo@ejemplo.com',
+                    'password' => 'contrasena-segura-12',
+                    'invitation_token' => 'abcdef0123456789abcdef0123456789',
+                ]
+            )
+        ),
+        responses: [
+            new OA\Response(
+                response: 201,
+                description: 'Usuario registrado y sesión iniciada correctamente',
+                content: new OA\JsonContent(ref: '#/components/schemas/AuthUserResponse')
+            ),
+            new OA\Response(
+                response: 419,
+                description: 'Token CSRF no válido o ausente',
+                content: new OA\JsonContent(
+                    ref: '#/components/schemas/MessageResponse',
+                    example: ['message' => 'CSRF token mismatch.']
+                )
+            ),
+            new OA\Response(
+                response: 422,
+                description: 'Fallo de validación o invitación no válida',
+                content: new OA\JsonContent(ref: '#/components/schemas/ValidationErrorResponse')
+            ),
+            new OA\Response(
+                response: 429,
+                description: 'Límite de peticiones excedido (rate limiting)',
+                content: new OA\JsonContent(
+                    ref: '#/components/schemas/MessageResponse',
+                    example: ['message' => 'Too Many Attempts.']
+                )
+            ),
+        ]
+    )]
     public function register(Request $request, ValidateInvitation $validateInvitation, AcceptInvitation $acceptInvitation): JsonResponse
     {
         $data = $request->validate([
@@ -61,6 +110,52 @@ class AuthController
         return response()->json(['user' => $this->userPayload($user)], 201);
     }
 
+    #[OA\Post(
+        path: '/api/v1/auth/login',
+        summary: 'Inicio de sesión',
+        description: 'Autentica a un usuario con cuenta activa mediante correo y contraseña. Rota la sesión web, actualiza last_login_at y establece la cookie de sesión.',
+        operationId: 'authLogin',
+        tags: ['Auth'],
+        requestBody: new OA\RequestBody(
+            description: 'Credenciales del usuario',
+            required: true,
+            content: new OA\JsonContent(
+                ref: '#/components/schemas/LoginRequest',
+                example: [
+                    'email' => 'correo@ejemplo.com',
+                    'password' => 'contrasena-segura-12',
+                ]
+            )
+        ),
+        responses: [
+            new OA\Response(
+                response: 200,
+                description: 'Inicio de sesión correcto',
+                content: new OA\JsonContent(ref: '#/components/schemas/AuthUserResponse')
+            ),
+            new OA\Response(
+                response: 419,
+                description: 'Token CSRF no válido o ausente',
+                content: new OA\JsonContent(
+                    ref: '#/components/schemas/MessageResponse',
+                    example: ['message' => 'CSRF token mismatch.']
+                )
+            ),
+            new OA\Response(
+                response: 422,
+                description: 'Credenciales no válidas o cuenta no activa',
+                content: new OA\JsonContent(ref: '#/components/schemas/ValidationErrorResponse')
+            ),
+            new OA\Response(
+                response: 429,
+                description: 'Límite de peticiones excedido (rate limiting)',
+                content: new OA\JsonContent(
+                    ref: '#/components/schemas/MessageResponse',
+                    example: ['message' => 'Too Many Attempts.']
+                )
+            ),
+        ]
+    )]
     public function login(Request $request): JsonResponse
     {
         $credentials = $request->validate([
@@ -86,11 +181,68 @@ class AuthController
         return response()->json(['user' => $this->userPayload($user)]);
     }
 
+    #[OA\Get(
+        path: '/api/v1/auth/me',
+        summary: 'Consultar identidad actual',
+        description: 'Devuelve los datos del usuario correspondiente a la sesión de primera parte activa. Requiere cookie de sesión válida y que la cuenta permanezca activa.',
+        operationId: 'authMe',
+        tags: ['Auth'],
+        security: [
+            ['sessionCookie' => []],
+        ],
+        responses: [
+            new OA\Response(
+                response: 200,
+                description: 'Identidad del usuario autenticado',
+                content: new OA\JsonContent(ref: '#/components/schemas/AuthUserResponse')
+            ),
+            new OA\Response(
+                response: 401,
+                description: 'Sin sesión válida o cuenta no activa',
+                content: new OA\JsonContent(
+                    ref: '#/components/schemas/MessageResponse',
+                    example: ['message' => 'Unauthenticated.']
+                )
+            ),
+        ]
+    )]
     public function me(Request $request): JsonResponse
     {
         return response()->json(['user' => $this->userPayload($request->user())]);
     }
 
+    #[OA\Post(
+        path: '/api/v1/auth/logout',
+        summary: 'Cierre de sesión',
+        description: 'Cierra la sesión web del usuario autenticado, invalida la sesión y regenera el token CSRF.',
+        operationId: 'authLogout',
+        tags: ['Auth'],
+        security: [
+            ['sessionCookie' => []],
+        ],
+        responses: [
+            new OA\Response(
+                response: 204,
+                description: 'Sesión cerrada correctamente (sin contenido)'
+            ),
+            new OA\Response(
+                response: 401,
+                description: 'Sin sesión válida o cuenta no activa',
+                content: new OA\JsonContent(
+                    ref: '#/components/schemas/MessageResponse',
+                    example: ['message' => 'Unauthenticated.']
+                )
+            ),
+            new OA\Response(
+                response: 419,
+                description: 'Token CSRF no válido o ausente',
+                content: new OA\JsonContent(
+                    ref: '#/components/schemas/MessageResponse',
+                    example: ['message' => 'CSRF token mismatch.']
+                )
+            ),
+        ]
+    )]
     public function logout(Request $request): JsonResponse
     {
         Auth::guard('web')->logout();
