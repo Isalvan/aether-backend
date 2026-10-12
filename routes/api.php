@@ -39,6 +39,7 @@ Route::prefix('v1/account')
     ->group(function () {
         require __DIR__.'/account/password.php';
         require __DIR__.'/account/identities.php';
+        require __DIR__.'/account/profile.php';
     });
 
 // Bandeja de notificaciones internas del usuario autenticado.

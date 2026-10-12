@@ -4,6 +4,10 @@ use Platform\Events\Consumers\DiagnosticsConsumer;
 use Platform\Notifications\Consumers\NotificationsConsumer;
 
 return [
+    'accounts' => [
+        // Idiomas que una cuenta puede elegir en sus preferencias.
+        'locales' => ['es-ES', 'en-US'],
+    ],
     'auth' => [
         // Adónde vuelve el navegador al terminar el flujo de Google (ruta del mismo origen o URL del frontend).
         'google_return_url' => env('AETHER_GOOGLE_RETURN_URL', '/console'),
