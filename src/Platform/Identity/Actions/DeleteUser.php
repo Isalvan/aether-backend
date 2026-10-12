@@ -1,0 +1,33 @@
+<?php
+
+namespace Platform\Identity\Actions;
+
+use Illuminate\Support\Facades\DB;
+use Platform\Audit\Actions\RecordAuditEntry;
+use Platform\Identity\Models\User;
+
+class DeleteUser
+{
+    public function __construct(private ProtectLastAdmin $protectLastAdmin, private RecordAuditEntry $audit) {}
+
+    public function execute(User $user, ?User $actor = null, ?string $ipAddress = null): User
+    {
+        return DB::transaction(function () use ($user, $actor, $ipAddress): User {
+            $this->protectLastAdmin->lock();
+            $account = User::withTrashed()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
+
+            if ($account->trashed()) {
+                return $account;
+            }
+
+            $this->protectLastAdmin->execute($account);
+            $from = $account->status->value;
+            // El hook deleting invalida las sesiones y establece deleted.
+            $account->delete();
+
+            $this->audit->execute('identity.user.deleted', $actor, $account, ['from' => $from, 'to' => 'deleted'], ipAddress: $ipAddress);
+
+            return $account;
+        });
+    }
+}

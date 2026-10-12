@@ -7,7 +7,9 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Platform\Identity\Commands\DisableUserCommand;
 use Platform\Identity\Commands\EnableUserCommand;
+use Platform\Identity\Commands\GrantAdminCommand;
 use Platform\Identity\Commands\InviteUserCommand;
+use Platform\Identity\Commands\RevokeAdminCommand;
 use Platform\Identity\Enums\UserRole;
 use Platform\Identity\Models\User;
 use Platform\System\Http\Controllers\HealthCheckController;
@@ -30,7 +32,9 @@ class PlatformServiceProvider extends ServiceProvider
             $this->commands([
                 DisableUserCommand::class,
                 EnableUserCommand::class,
+                GrantAdminCommand::class,
                 InviteUserCommand::class,
+                RevokeAdminCommand::class,
             ]);
         }
     }

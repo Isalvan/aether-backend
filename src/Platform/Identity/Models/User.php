@@ -7,15 +7,22 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Carbon;
 use Laravel\Sanctum\HasApiTokens;
 use Platform\Identity\Enums\UserRole;
 use Platform\Identity\Enums\UserStatus;
 use Platform\System\Traits\HasUuidV7;
 
 /**
+ * @property string $id
+ * @property string $name
+ * @property string $email
  * @property UserStatus $status
  * @property UserRole $role
  * @property int $session_version
+ * @property Carbon|null $last_login_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $deleted_at
  */
 class User extends Authenticatable
 {
@@ -38,10 +45,8 @@ class User extends Authenticatable
 
         static::restoring(function (User $user) {
             $user->incrementQuietly('session_version');
-            if ($user->status === UserStatus::DELETED) {
-                $user->status = UserStatus::ACTIVE;
-                $user->saveQuietly();
-            }
+            $user->status = UserStatus::DISABLED;
+            $user->saveQuietly();
         });
     }
 

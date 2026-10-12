@@ -75,7 +75,7 @@ it('increments the persisted version when deleting and restoring a stale user mo
 
     $staleUser->restore();
     expect($staleUser->fresh()->session_version)->toBe(4)
-        ->and($staleUser->fresh()->status)->toBe(UserStatus::ACTIVE);
+        ->and($staleUser->fresh()->status)->toBe(UserStatus::DISABLED);
 });
 
 it('disables and enables accounts through commands with normalized email and no personal output', function () {
