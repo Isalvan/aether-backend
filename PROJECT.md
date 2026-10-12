@@ -523,7 +523,7 @@ Los módulos no deben implementar sistemas de notificaciones paralelos.
 
 ## 14.1. Backend
 
-La lista siguiente es el objetivo tecnológico original. La base implementada usa PHP 8.4 en Docker y Laravel 12.64.0 en el lock; Sanctum y Socialite aún no están instalados. La actualización a PHP 8.5/Laravel 13 se evalúa en una tarea independiente (D-04), sin asumir que es necesaria para retomar el desarrollo.
+La base implementada usa PHP 8.5 en Docker y Laravel 13 desde el 2026-10-12 (D-04 resuelta). Sanctum está instalado; Socialite todavía no.
 
 * PHP 8.5.
 * Laravel 13.
@@ -801,7 +801,7 @@ Sentry no sustituye la monitorización externa de disponibilidad. Se utilizará 
 
 # 21. Pruebas
 
-Antes de ejecutar pruebas con persistencia debe existir una base exclusiva y comprobarse la conexión efectiva. La configuración actual de `phpunit.xml` apunta a `aether_backend`, igual que desarrollo por defecto: resolver F0.1 antes de usar `RefreshDatabase`. Ver [DEVELOPMENT.md](docs/DEVELOPMENT.md).
+Antes de ejecutar pruebas con persistencia debe existir una base exclusiva y comprobarse la conexión efectiva. `phpunit.xml` y la guardia de `tests/bootstrap.php` fuerzan la base aislada `aether_backend_testing` y el entorno `testing`. Ver [DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 Cada funcionalidad relevante debe incluir pruebas proporcionales a su riesgo.
 
@@ -834,77 +834,20 @@ No se perseguirá cobertura del 100 % como objetivo aislado. Se priorizará cubr
 
 # 22. Orden de desarrollo
 
-Estas fases definen el orden general del producto. Las tareas, dependencias, criterios de aceptación y punto de reanudación se mantienen únicamente en [PLAN.md](PLAN.md). El estado de ejecución se mantiene en [STATUS.md](STATUS.md).
+Estas fases definen el orden general del producto (fases 0 a 9). Cada fase concluye en un resultado verificable. Los criterios de aceptación, dependencias, forma de prueba y punto de reanudación se mantienen en detalle en [PLAN.md](PLAN.md). El estado de ejecución se mantiene en [STATUS.md](STATUS.md).
 
-## Fase 1: fundamentos
+* **Fase 0: Poner orden** — Fundamentos técnicos, entorno Docker, herramientas de calidad, stack alineado (PHP 8.5, Laravel 13) y documentación al día.
+* **Fase 1: Entrar y salir** — Contrato OpenAPI y Swagger UI interactivo; flujo completo de registro, login, identidad y logout; revocación de sesiones para cuentas deshabilitadas o eliminadas.
+* **Fase 2: Administración** — Bootstrap del primer administrador por comando; API administrativa de usuarios, invitaciones, estados y roles; protección del último admin y auditoría básica.
+* **Fase 3: Aplicaciones** — Catálogo de aplicaciones, disponibilidad, asignación y acceso por usuario.
+* **Fase 4: Google y contraseña** — Autenticación con Google vinculada a cuenta local; establecimiento y cambio de contraseña.
+* **Fase 5: Eventos y notificaciones** — Envelope común, transactional outbox, colas RabbitMQ, reintentos, idempotencia, fallos visibles y notificaciones internas.
+* **Fase 6: Despliegue en casa** — Caddy con HTTPS, servicios de datos privados, backups cifrados y restauración probada, Sentry filtrado y CI.
+* **Fase 7: Flowt** — Carteras, libro de movimientos, transferencias, suscripciones e importación desde Firebase.
+* **Fase 8: Zenith** — Catálogo de ejercicios, rutinas, entrenamientos, métricas e importación.
+* **Fase 9: Ecosistema** — Automatizaciones por código entre Flowt y Zenith mediante eventos desacoplados.
 
-* Crear proyecto Laravel.
-* Preparar Docker Compose.
-* Configurar PostgreSQL, Redis y RabbitMQ.
-* Establecer estructura modular.
-* Añadir herramientas de calidad.
-* Definir convenciones de API.
-* Preparar documentación OpenAPI.
-* Implementar salud y configuración básica.
-
-## Fase 2: Platform
-
-* Cuentas.
-* Invitaciones.
-* Correo y contraseña.
-* Google OAuth.
-* Vinculación de identidades.
-* Sesiones.
-* Estados de cuenta.
-* Roles.
-* Catálogo de aplicaciones.
-* Acceso por usuario.
-* Auditoría básica.
-* Aether CRM mínimo.
-
-## Fase 3: infraestructura asíncrona
-
-* RabbitMQ.
-* Envelope común de eventos.
-* Transactional outbox.
-* Reintentos.
-* Idempotencia.
-* Dead-letter queues.
-* Visualización administrativa de fallos.
-* Notificaciones internas.
-
-## Fase 4: Flowt
-
-Flowt se migrará antes que Zenith porque:
-
-* Es la aplicación más importante del ecosistema.
-* Contiene datos financieros más sensibles.
-* Sus reglas de negocio requieren mayor precisión.
-* Obliga a validar correctamente seguridad, auditoría y copias de seguridad.
-* Proporciona una prueba más exigente de la arquitectura.
-
-La migración deberá conservar los datos históricos necesarios y utilizar procesos de importación repetibles e idempotentes.
-
-## Fase 5: Zenith
-
-Zenith se migrará después de estabilizar Platform y Flowt.
-
-Su integración aprovechará:
-
-* Identidad central.
-* Aplicaciones activadas.
-* Eventos.
-* Notificaciones.
-* Auditoría.
-* Automatizaciones programadas.
-
-## Fase 6: integración del ecosistema
-
-* Automatizaciones definidas por código.
-* Comunicación Flowt–Zenith mediante eventos.
-* Mejoras del hub Aether.
-* Administración avanzada desde Aether CRM.
-* Preparación para nuevas aplicaciones.
+Para el detalle de dependencias, alcance y criterios de cada fase, consultar [PLAN.md](PLAN.md).
 
 ---
 

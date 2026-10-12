@@ -6,7 +6,7 @@ Estado: requisitos y preparación pendientes. Este documento no es un runbook de
 
 Infraestructura doméstica inicial, trasladable a VPS. Caddy para HTTPS público; aplicación PHP, proxy HTTP cuando sea necesario, scheduler, workers, PostgreSQL, Redis y RabbitMQ privados. Hoy Compose solo define app, Nginx y los tres servicios de datos.
 
-## Puerta previa al primer despliegue
+## Puerta previa al primer despliegue (Fase 6)
 
 - Resolver D-07: host, dominios, acceso público, responsables y objetivos de recuperación.
 - Crear configuración específica de producción: imágenes/versiones controladas, secretos separados, APP_DEBUG false, HTTPS y servicios privados.

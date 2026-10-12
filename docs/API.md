@@ -2,48 +2,54 @@
 
 ## Disponible en el código
 
-- `GET /api/v1/health`: registrado en PlatformServiceProvider. Devuelve estado, timestamp y servicios database/redis/rabbitmq. HTTP 200 o 503. No equivale a una prueba completa de publicación/consumo del broker.
-- `GET /up`: salud proporcionada por Laravel.
-- `/api/documentation`: Swagger UI configurada por L5 Swagger.
-- `/`: página inicial del framework.
+### Servicios y salud
+- `GET /api/v1/health`: registrado en `PlatformServiceProvider`. Devuelve estado general (`ok`), timestamp y estado de conectividad con `database`, `redis` y `rabbitmq` (HTTP 200 o 503). No equivale a una prueba completa de consumo del broker.
+- `GET /up`: comprobación de salud nativa de Laravel.
+- `/api/documentation`: Swagger UI interactivo generado por L5 Swagger. Actualmente solo expone `/api/v1/health`.
+- `/`: vista inicial del framework.
 - `GET /sanctum/csrf-cookie`: cookie CSRF para clientes de primera parte; no autentica por sí sola.
 
-No hay endpoints de usuarios, invitaciones, login, aplicaciones, Flowt o Zenith. `routes/api.php` está vacío. La disponibilidad en ejecución se verifica con `route:list` y peticiones, no solo leyendo estos archivos.
+### Flujo de autenticación de primera parte (`routes/api.php`)
+- `POST /api/v1/auth/register`: recibe `name`, `email`, `password` e `invitation_token`. Exige invitación válida no expirada, crea la cuenta con estado `active` y rol `user` (ignorando roles enviados por cliente), consume la invitación de forma atómica y establece sesión de primera parte (HTTP 201).
+- `POST /api/v1/auth/login`: recibe `email` y `password`. Autentica cuentas en estado `active`, rota la sesión, actualiza `last_login_at` y devuelve la identidad mínima (HTTP 200). Rechaza credenciales inválidas y cuentas inactivas con error genérico (HTTP 422).
+- `GET /api/v1/auth/me`: requiere sesión activa de Sanctum (`auth:sanctum`). Devuelve el usuario autenticado (`id`, `name`, `email`, `avatar_url`, `status`, `role`). Solicitudes anónimas devuelven HTTP 401.
+- `POST /api/v1/auth/logout`: requiere sesión autenticada. Cierra la sesión web, la invalida y regenera el token CSRF (HTTP 204).
+
+Las rutas de autenticación aplican middleware `web`, rate limiting (`throttle:auth`, 10 peticiones por minuto por IP) y validación estricta.
+
+> [!NOTE]
+> Estos endpoints de autenticación están implementados y probados en código, pero **aún no están descritos en OpenAPI ni en Swagger UI**. Su documentación en el contrato OpenAPI y su recorrido ejecutable desde Swagger corresponden a la Fase 1.
+
+No existen todavía endpoints para aplicaciones, administración, Flowt o Zenith.
 
 ## Contrato objetivo
 
-REST JSON versionado bajo `/api/v1`. El cliente envía `Accept: application/json`. Validación en servidor, autorización antes de exponer datos y paginación de listados grandes. Campos de propietario y privilegios no se confían al cliente.
+REST JSON versionado bajo `/api/v1`. El cliente envía `Accept: application/json`. Validación en servidor, autorización antes de exponer datos y paginación de listados grandes. Campos de propietario y privilegios nunca se confían a la entrada del cliente.
 
-Los códigos deben expresar el resultado: 200/201/204 para éxito; 401 sin sesión válida; 403 sin permiso; 404 recurso inexistente o no visible según política; 409 conflicto; 422 validación; 429 límite de peticiones; 503 indisponibilidad. Definir por endpoint el uso concreto y cubrirlo en pruebas.
+Códigos de respuesta estándar:
+- `200` / `201` / `204`: éxito.
+- `401`: sin sesión válida o credenciales no autenticadas.
+- `403`: autenticado pero sin permiso suficiente.
+- `404`: recurso inexistente o no visible por política de aislamiento.
+- `409`: conflicto de negocio o concurrencia.
+- `422`: fallo de validación de datos de entrada.
+- `429`: exceso de tasa de peticiones (rate limiting).
+- `503`: indisponibilidad de dependencias o mantenimiento.
 
-El formato común de errores, paginación y correlación se cierra en I1 antes del primer endpoint de negocio. No existe todavía un envelope implementado y no debe inventarse uno distinto en cada módulo. Nunca devolver excepciones SQL, tokens ni trazas en respuestas públicas.
+Nunca devolver excepciones de base de datos, trazas completas ni tokens en respuestas públicas ante error.
 
-## Contratos a definir en I1
+## Contrato de sesión de primera parte
 
-Registro con invitación, inicio/cierre de sesión e identidad actual. Por operación fijar método, URL, datos, respuestas, requisitos de sesión/CSRF, validación, rate limiting y ejemplos sin datos reales. Esta lista no asigna rutas definitivas ni declara operaciones disponibles.
+- Sanctum v4 activo con middleware `statefulApi` para rutas API.
+- `SANCTUM_STATEFUL_DOMAINS` define los hosts permitidos para SPA de primera parte.
+- `CORS_ALLOWED_ORIGINS` define orígenes explícitos; credenciales activas (`Access-Control-Allow-Credentials: true`) y prohibición de comodines (`*`).
+- La cookie de sesión es `HttpOnly` (y `Secure` en producción). La cookie CSRF leída por el cliente no es una credencial de sesión.
 
-La sesión de primera parte usa Sanctum con cookies; no sustituirla por tokens persistentes en localStorage. La cookie de sesión es HttpOnly; la cookie CSRF que lea el cliente sigue el mecanismo del framework y no es una credencial de sesión.
+## OpenAPI y Swagger
 
-## I1 — contrato de sesión
+Actualmente coexisten tres representaciones:
+- `docs/openapi/openapi.yaml`: especificación YAML manual.
+- Atributos PHP en controladores (L5 Swagger).
+- `storage/api-docs/api-docs.json`: especificación JSON consumida por Swagger UI.
 
-- Sanctum está instalado y el middleware `statefulApi` está activo para rutas API.
-- `SANCTUM_STATEFUL_DOMAINS` define los hosts de frontends de primera parte.
-- `CORS_ALLOWED_ORIGINS` define orígenes explícitos; se envían credenciales y nunca se usa `*`.
-- Registro, login, logout e identidad actual se implementan en I2–I3; esta tarea solo deja preparado y probado el contrato de cookies/CSRF/CORS.
-
-## Flujo de acceso disponible (I2–I3)
-
-- `POST /api/v1/auth/register`: `name`, `email`, `password` e `invitation_token`; requiere cookie CSRF y crea una cuenta `active`.
-- `POST /api/v1/auth/login`: `email` y `password`; requiere cookie CSRF y establece sesión.
-- `GET /api/v1/auth/me`: requiere sesión Sanctum.
-- `POST /api/v1/auth/logout`: requiere sesión Sanctum y cookie CSRF; invalida la sesión.
-
-Las respuestas de validación son `422`, credenciales anónimas reciben `401` y el límite de autenticación es de 10 solicitudes por minuto y dirección IP. Verificación y recuperación por correo siguen fuera del MVP.
-
-## OpenAPI
-
-Hay tres representaciones actuales: `docs/openapi/openapi.yaml`, atributos PHP y `storage/api-docs/api-docs.json`. Swagger está configurado para leer JSON de storage; editar el YAML no garantiza actualizar la UI.
-
-Hasta resolver D-06, contrastar los tres al cambiar una ruta. No editar únicamente el JSON generado. La política elegida debe indicar fuente, generación y comprobación reproducible; `php artisan l5-swagger:generate` es el comando disponible del paquete, cuya salida debe verificarse en el entorno antes de declararla actualizada.
-
-Una ruta se entrega con pruebas de respuestas y permisos, documentación coincidente y ejemplos sin secretos. Las rutas propuestas se describen como futuras hasta implementarse.
+Swagger está configurado para servir el JSON de `storage`. En la Fase 1 se formalizará la especificación de los endpoints de autenticación y se cerrará la política de generación reproducible (decisión D-06). Cualquier nueva ruta debe entregarse con pruebas de respuesta, permisos y contrato sincronizado.

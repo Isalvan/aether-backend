@@ -1,24 +1,24 @@
 # Decisiones y preguntas abiertas
 
-Revisión: 2026-09-16. Las decisiones de producto vigentes están en PROJECT. Aquí se registran discrepancias y decisiones aún necesarias; no son permiso para modificar el código ni requisitos nuevos aceptados.
+Revisión: 2026-10-12. Las decisiones de producto vigentes están en [PROJECT.md](../../PROJECT.md). Aquí se registran discrepancias y decisiones arquitectónicas; no son permiso para modificar el código sin tarea autorizada ni requisitos nuevos aceptados.
 
 ## Orden confirmado
 
-El propietario confirmó el 2026-09-16: primer hito con invitaciones y contraseña; Google después. Reflejado en PLAN. La arquitectura existente mantiene monolito modular, Platform/Flowt/Zenith, sesión de primera parte y migración Flowt antes de Zenith.
+El propietario confirmó el orden de desarrollo reflejado en [PLAN.md](../../PLAN.md): fases 0 a 9, avanzando una fase cada vez con visto bueno previo. La arquitectura existente mantiene monolito modular (`src/Platform`, `src/Flowt`, `src/Zenith`), sesión de primera parte y migración de Flowt antes de Zenith.
 
-## Pendientes
+## Registro de decisiones
 
-| ID | Pregunta | Propuesta para evaluar | Cuándo resolver |
+| ID | Pregunta | Estado y resolución | Cuándo resolver |
 | --- | --- | --- | --- |
-| D-01 | ¿Qué representa pending y cuándo se activa? | Resuelta en ADR-0001: no se usa para invitaciones; queda reservada para activaciones futuras | Resuelta 2026-09-16 |
-| D-02 | ¿Nombres de campos y reutilización de correo tras borrado? | Resuelta en ADR-0001: `name/password` y unicidad parcial entre cuentas no eliminadas | Resuelta 2026-09-16 |
-| D-03 | ¿Verificación y recuperación de correo en el MVP? | Resuelta en ADR-0001: fuera de F0.3; gestión administrativa sin flujos parciales | Resuelta 2026-09-16 |
-| D-04 | ¿Cuándo actualizar PHP/Laravel? | Mantener runtime actual durante F0; evaluar compatibilidad y migración en tarea separada | Antes de cambiar dependencias/runtime |
-| D-05 | ¿Qué trabajos van a Redis o RabbitMQ? | Reservar RabbitMQ para integración relevante y outbox; documentar si Redis mantiene trabajos internos concretos | Antes del primer worker de negocio |
-| D-06 | ¿Cuál es la fuente OpenAPI? | Adoptar atributos PHP y generación reproducible, o YAML como fuente única con pipeline explícito; evitar edición manual de tres copias | I1 |
-| D-07 | ¿Dónde y con qué objetivos se despliega? | Concretar dominios, HTTPS, host, backups, retención y recuperación sin asumir proveedores | Antes del primer despliegue real |
+| D-01 | ¿Qué representa pending y cuándo se activa? | Resuelta en ADR-0001: no se usa para invitaciones; queda reservada para activaciones futuras de aplicaciones o cuentas. | Resuelta (2026-09-16) |
+| D-02 | ¿Nombres de campos y reutilización de correo tras borrado? | Resuelta en ADR-0001: se mantienen `name`/`password` y se aplica índice único parcial entre cuentas no eliminadas (`WHERE deleted_at IS NULL`). | Resuelta (2026-09-16) |
+| D-03 | ¿Verificación y recuperación de correo en el MVP? | Resuelta en ADR-0001: flujos de correo fuera de la autenticación inicial; gestión administrativa en Fase 2 y recuperación en Fase 4. | Resuelta (2026-09-16) |
+| D-04 | ¿Cuándo actualizar PHP/Laravel? | Resuelta en Fase 0 (issue #10): runtime actualizado a PHP 8.5 (`php:8.5-fpm-alpine`) y framework a Laravel 13; verificado en Docker. | Resuelta (2026-10-12) |
+| D-05 | ¿Qué trabajos van a Redis o RabbitMQ? | Reservar RabbitMQ para integración relevante y transactional outbox; documentar si Redis mantiene trabajos internos o colas técnicas. | Fase 5 |
+| D-06 | ¿Cuál es la fuente OpenAPI? | Adoptar atributos PHP y generación reproducible, o YAML como fuente única con pipeline explícito; evitar edición manual desincronizada de tres copias. | Fase 1 |
+| D-07 | ¿Dónde y con qué objetivos se despliega? | Concretar dominios, HTTPS, host, backups, retención y recuperación sin asumir proveedores específicos. | Fase 6 |
 
-F0.1 y F0.2 pueden avanzar sin resolver todas estas preguntas. No preguntar decisiones de fases lejanas como requisito para cada tarea.
+No anticipar decisiones de fases lejanas como requisito bloqueante para las tareas inmediatas.
 
 ## Registro ADR
 

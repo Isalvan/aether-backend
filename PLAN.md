@@ -1,94 +1,190 @@
 # Plan de desarrollo
 
-Revisado: 2026-09-16. Desglosa las seis fases de [PROJECT.md](PROJECT.md). Los IDs son locales, no números de issues. El plan no autoriza ejecutar todas las fases en una sesión.
+Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numeración anterior. Cada fase termina en un resultado concreto que el propietario puede abrir y probar. El plan no autoriza ejecutar todas las fases en una sesión.
 
-Orden del primer hito confirmado por el propietario: **invitaciones y contraseña primero; Google después**.
+## Método de trabajo acordado (2026-10-12)
 
-## Método
+- Se avanza una fase cada vez; no se inicia la siguiente sin el visto bueno del propietario.
+- Cada fase tiene su issue asociada, su rama `<tipo>/<issue>/<descripcion>` y termina en un Pull Request hacia `main`.
+- El PR de una fase se fusiona al empezar la siguiente; la nueva rama de trabajo parte de `main` actualizado (`git pull`).
+- Cada entrega se comunica con un formato fijo:
+  1. Qué se ha añadido.
+  2. URL para probarlo.
+  3. Pasos para probarlo.
+  4. Qué queda fuera o sin verificar.
 
-Una tarea pequeña y un hito de producto activo. Cumplir criterios, verificar y actualizar [STATUS.md](STATUS.md). Distinguir implementado, verificado e integrado. No iniciar Flowt/Zenith antes de sus dependencias.
+## Resumen de fases
 
-## F0 — Base verificable
+| Fase | Resultado | Dónde se prueba | Equivale en el plan anterior |
+| --- | --- | --- | --- |
+| 0. Poner orden | Trabajo pendiente integrado en `main`, docs al día, Docker y calidad verificados, stack alineado | `http://localhost:8000/api/documentation`, `/api/v1/health` | F0 completa + F1.I1–I3 ya implementados |
+| 1. Entrar y salir | Invitado crea cuenta, entra, consulta identidad y sale; cuentas disabled/deleted pierden también sesiones previas; contrato OpenAPI y recorrido probable desde Swagger | Swagger UI | F1.I4, I6 y la parte OpenAPI de I1 |
+| 2. Administración | Bootstrap del primer admin por comando; API admin de usuarios, invitaciones, estados y roles; último admin protegido; auditoría básica | Swagger UI como admin | F1.I5 + F2.P4 |
+| 3. Aplicaciones | Catálogo de aplicaciones y acceso por usuario | Swagger UI | F2.P3 |
+| 4. Google y contraseña | Login con Google vinculado a cuenta local; establecer/cambiar contraseña | Navegador (redirect de Google) y Swagger | F2.P1 + F2.P2 |
+| 5. Eventos y notificaciones | Envelope, outbox, reintentos, idempotencia, fallos visibles, notificaciones internas | Swagger y `http://localhost:15672` | F3 |
+| 6. Despliegue en casa | Caddy + HTTPS, servicios privados, backups restaurados, Sentry filtrado, CI | Dominio real | Puerta de `docs/OPERATIONS.md` |
+| 7. Flowt | Carteras, movimientos, suscripciones, importación desde Firebase | Swagger y frontend de Flowt | F4 |
+| 8. Zenith | Ejercicios, rutinas, entrenamientos, importación | Swagger y frontend de Zenith | F5 |
+| 9. Ecosistema | Automatizaciones por código entre Flowt y Zenith | Por definir | F6 |
 
-| ID | Trabajo | Terminado cuando |
-| --- | --- | --- |
-| F0.1 | Aislar PostgreSQL de pruebas | Base exclusiva, configuración efectiva y cachés comprobadas; suite no toca desarrollo; procedimiento reproducible |
-| F0.2 | Verificar fundamentos e invitaciones | Docker inicia; migraciones en base aislada; Pest, Larastan y Pint comprobados; resultados registrados (verificación local 2026-09-16) |
-| F0.3 | Cerrar diferencias de Identity | D-01, D-02 y D-03 resueltas; revisados expiración, doble consumo y concurrencia de invitaciones (verificación local 2026-09-16) |
-| F0.4 | Preparar integración existente | Rama de invitaciones revisada y verificaciones adjuntas; consultar PR si se trabaja con GitHub; registrar integración cuando ocurra |
+---
 
-No actualizar todo el framework como requisito implícito. Usar el código actual como punto de partida.
+## Fase 0 — Poner orden
 
-## F1 — Identity MVP
+- **Resultado**: Trabajo pendiente integrado en `main`, documentación al día, Docker y herramientas de calidad verificados, stack alineado (PHP 8.5 en `php:8.5-fpm-alpine`, Laravel 13, PostgreSQL 15.10, Redis 7.4, RabbitMQ 3.13, Nginx 1.26 en local).
+- **Dónde se prueba**: `http://localhost:8000/api/documentation`, `http://localhost:8000/api/v1/health`, `http://localhost:8000/up`.
+- **Estado**: Verificada localmente el 2026-10-12 en rama `chore/10/fase-0-poner-orden` (issue #10); pendiente de integrar por Pull Request hacia `main`.
 
-Depende de F0.1–F0.3. Resultado: un invitado crea cuenta, entra, consulta su identidad y sale mediante sesión de primera parte. Google queda para F2. No equivale a autorización de producción.
+### Criterios y alcance verificado
 
-| ID | Trabajo | Criterios de aceptación |
-| --- | --- | --- |
-| I1 | Contrato y Sanctum | OpenAPI definido; dominios explícitos; cookies, CSRF y CORS probados |
-| I2 | Registro invitado | Registro cerrado; correo/token coinciden; cuenta y consumo atómicos; token no reutilizable; errores sin enumeración; hash de contraseña; roles del cliente rechazados/ignorados (verificado localmente 2026-09-16) |
-| I3 | Login, identidad, logout | Rotación al entrar, invalidación al salir, identidad mínima, rate limiting, fallos de credenciales y acceso anónimo probados (verificado localmente 2026-09-16) |
-| I4 | Estados y sesiones | Disabled/deleted bloquean también sesiones previas; pending según D-01; restauración sin reactivar credenciales antiguas |
-| I5 | Bootstrap y auditoría | Primer admin por proceso explícito y repetible; último admin protegido; acciones sensibles auditadas sin secretos |
-| I6 | Cierre | Pruebas API, negativas y aislamiento; contrato y recorrido manual documentados; calidad verificada |
+1. **Aislamiento de pruebas**: Base exclusiva `aether_backend_testing` y usuario `aether_testing_user`; guardia de `tests/bootstrap.php` valida conexión efectiva y rechaza conexiones que toquen desarrollo; `init-testing.sql` operativo.
+2. **Fundamentos y calidad**: Docker inicia con los 5 servicios; 34 pruebas y 99 aserciones pasan en Pest; Larastan nivel 5 sin errores (con `--memory-limit=512M`); Pint `--test` correcto en 56 archivos.
+3. **Decisiones de Identity**: D-01, D-02 y D-03 cerradas (ADR-0001): unicidad parcial de correo para cuentas no eliminadas, exigencia de cuenta activa y bloqueo `FOR UPDATE` en transacción para evitar doble consumo y condiciones de carrera.
+4. **Sanctum y contrato de sesión**: Sanctum v4 instalado y configurado con `statefulApi`, cookies de sesión y CSRF, CORS restrictivo con credenciales.
+5. **Flujo de acceso de primera parte**: Implementados `POST /api/v1/auth/register` (requiere invitación válida, atómico, sin enumeración), `POST /api/v1/auth/login` (rotación de sesión, rechaza cuentas inactivas o credenciales erróneas), `GET /api/v1/auth/me` (identidad mínima) y `POST /api/v1/auth/logout` (invalida sesión y CSRF), con rate limiting y rechazo de roles enviados por cliente.
 
-La política de correo/verificación/recuperación D-03 se define antes de abrir acceso real.
+---
 
-## F2 — Platform
+## Fase 1 — Entrar y salir
 
-Depende de F1; cada fila es una entrega independiente.
+- **Resultado**: Invitado crea cuenta, entra, consulta identidad y sale; cuentas disabled/deleted pierden también sesiones previas; contrato OpenAPI y recorrido probable desde Swagger.
+- **Dónde se prueba**: Swagger UI (`http://localhost:8000/api/documentation`).
+- **Depende de**: Fase 0 integrada en `main`.
 
-| ID | Trabajo | Criterio de salida |
-| --- | --- | --- |
-| P1 | Google e identidades | provider/subject, admisión cerrada, state/callback validados, vinculación explícita y conflictos probados |
-| P2 | Seguridad de cuenta | Establecer/cambiar contraseña, recuperación y verificación según D-03; caducidad, uso único y revocación probados |
-| P3 | Catálogo y acceso | Disponibilidad/asignación/activación distinguidas; deshabilitar bloquea API; desinstalar conserva datos; aislamiento probado |
-| P4 | Administración | API de usuarios, invitaciones, estados, roles y apps autorizada y auditada; sin acceso implícito a datos privados |
-| P5 | CRM mínimo | Contrato para frontend separado; frontend requiere alcance propio; recorrido admin comprobado |
+### Criterios de aceptación
 
-## F3 — Infraestructura asíncrona
+1. **Contrato OpenAPI**: Especificación OpenAPI completa para `/register`, `/login`, `/me` y `/logout`; esquemas de solicitud, validación (422), autenticación (401), rate limiting (429) y respuestas de éxito; recorrido ejecutable y verificable desde Swagger UI.
+2. **Estados y sesiones**: Cuentas en estado `disabled` o `deleted` bloquean e invalidan también sesiones previas ya abiertas; ciclo de vida de `pending` según D-01; restauración sin reactivar credenciales antiguas.
+3. **Cierre de módulo**: Pruebas de API completas, negativas y de aislamiento; contrato y recorrido manual documentados; calidad verificada (Pest, Larastan, Pint).
 
-Depende de Platform estable. Contenedor RabbitMQ existente no completa la fase.
+---
 
-1. Envelope versionado: ID, productor, tipo, fecha, correlación y payload mínimo.
-2. Cambio y outbox en una transacción; publicación recuperable por worker.
-3. Consumo idempotente, reintentos limitados y cola de fallos.
-4. Fallos visibles y reproceso autorizado/auditado.
-5. Notificaciones internas por contrato común, aislamiento y lectura.
+## Fase 2 — Administración
 
-Salida: pruebas de rollback, duplicados, caída del broker y reproceso sin efectos duplicados; workers y scheduler documentados.
+- **Resultado**: Bootstrap del primer admin por comando; API admin de usuarios, invitaciones, estados y roles; último admin protegido; auditoría básica.
+- **Dónde se prueba**: Swagger UI como admin (`http://localhost:8000/api/documentation`).
+- **Depende de**: Fase 1.
+- **Nota**: El CRM mínimo es un frontend separado fuera de este repositorio; aquí reside su API.
 
-## F4 — Flowt
+### Criterios de aceptación
 
-Depende de Platform, auditoría, pruebas aisladas y backups restaurables. Verificar legacy antes de fijar el [diseño de datos](docs/database/database.md).
+1. **Bootstrap y protección**: Primer admin configurado mediante proceso explícito, seguro y repetible (comando Artisan), sin identidades personales codificadas en el repositorio. Último administrador protegido frente a borrado o deshabilitación accidental.
+2. **API administrativa**: Endpoints de gestión de usuarios, invitaciones, estados y roles autorizados y auditados.
+3. **Auditoría básica**: Registro de acciones administrativas sensibles sin incluir secretos ni datos privados.
+4. **Límites de acceso**: Ser administrador no concede acceso general ni implícito a finanzas, correos o datos privados de otros usuarios.
 
-1. Inventariar carteras, movimientos, transferencias, compensaciones, suscripciones y correos.
-2. Carteras y libro de movimientos: importes exactos, moneda, saldos reconstruibles, aislamiento y concurrencia.
-3. Deuda, compensaciones y suscripciones en entregas separadas.
-4. Correos: credenciales protegidas, idempotencia y revisión previa cuando corresponda.
-5. Importador dry-run, reiniciable e idempotente; conciliación de saldos/recuentos e informe de diferencias.
-6. Integración frontend y corte de escrituras con respaldo y reversión ensayados.
+---
 
-Salida: conciliación aceptada explícitamente, pruebas financieras y aislamiento, restauración demostrada y contrato frontend comprobado. Nunca borrar fuentes automáticamente.
+## Fase 3 — Aplicaciones
 
-## F5 — Zenith
+- **Resultado**: Catálogo de aplicaciones y acceso por usuario.
+- **Dónde se prueba**: Swagger UI (`http://localhost:8000/api/documentation`).
+- **Depende de**: Fase 2.
 
-Depende de Platform y Flowt estabilizados según el orden de producto.
+### Criterios de aceptación
 
-1. Verificar catálogo y legacy; resolver ejercicios ambiguos sin fusiones automáticas.
-2. Ejercicios, rutinas y planificación.
-3. Entrenamientos, series, cardio y peso; snapshots históricos y concurrencia del borrador.
-4. Estadísticas, marcas y logros reconstruibles.
-5. Importación dry-run, informes, recuentos, reversión y recorrido frontend.
+1. **Catálogo y estados**: Distinción entre disponibilidad global, asignación por usuario y activación personal.
+2. **Control de acceso**: Deshabilitar una aplicación bloquea el acceso a sus endpoints de API; desinstalar una aplicación no elimina sus datos (la eliminación de datos es una acción separada y explícita).
+3. **Aislamiento**: Pruebas de permisos y aislamiento entre usuarios.
 
-Salida: historia preservada, métricas conciliadas, aislamiento y recuperación de borradores probados.
+---
 
-## F6 — Integración
+## Fase 4 — Google y contraseña
 
-Automatizaciones concretas por código; contratos Flowt–Zenith sin tablas cruzadas; hub y administración operativa. Cada automatización requiere reglas de producto explícitas, idempotencia y trazabilidad.
+- **Resultado**: Login con Google vinculado a cuenta local; establecer/cambiar contraseña.
+- **Dónde se prueba**: Navegador (redirección y retorno de Google OAuth) y Swagger UI.
+- **Depende de**: Fase 3.
 
-Antes de cualquier despliegue real se aplica [OPERATIONS.md](docs/OPERATIONS.md): HTTPS, servicios privados, backup restaurado, observabilidad filtrada y rollback. Esta puerta aplica aunque se despliegue antes de F6.
+### Criterios de aceptación
+
+1. **Google OAuth**: Mapeo `provider`/`subject`, admisión cerrada (Google no elude la invitación ni la autorización administrativa), validación de `state`/`callback`, vinculación explícita con cuenta local existente y gestión de conflictos probada.
+2. **Seguridad de cuenta**: Establecer y cambiar contraseña, recuperación y verificación de correo según D-03; caducidad, uso único de tokens y revocación probados.
+
+---
+
+## Fase 5 — Eventos y notificaciones
+
+- **Resultado**: Envelope, outbox, reintentos, idempotencia, fallos visibles, notificaciones internas.
+- **Dónde se prueba**: Swagger UI y panel de gestión de RabbitMQ (`http://localhost:15672`).
+- **Depende de**: Platform estabilizado (Fases 1–4). El contenedor RabbitMQ existente no completa la fase por sí solo.
+
+### Criterios de aceptación
+
+1. **Envelope versionado**: ID, productor, tipo, fecha, correlación y payload mínimo.
+2. **Transactional Outbox**: Cambio de negocio y registro en outbox dentro de la misma transacción de base de datos; publicación recuperable por worker.
+3. **Consumo fiable**: Consumo idempotente, reintentos limitados y cola de fallos (dead-letter queue).
+4. **Operación**: Fallos visibles y reproceso autorizado y auditado.
+5. **Notificaciones internas**: Contrato común de notificaciones, aislamiento entre usuarios y marcado de lectura.
+6. **Pruebas y documentación**: Pruebas de rollback, duplicados, caída del broker y reproceso sin duplicar efectos secundarios; configuración de workers y scheduler documentada.
+
+---
+
+## Fase 6 — Despliegue en casa
+
+- **Resultado**: Caddy + HTTPS, servicios privados, backups restaurados, Sentry filtrado, CI.
+- **Dónde se prueba**: Dominio real en producción.
+- **Depende de**: Requisitos de [OPERATIONS.md](docs/OPERATIONS.md). Esta puerta aplica antes de exponer el backend o tratar datos reales.
+
+### Criterios de aceptación
+
+1. **Infraestructura segura**: Caddy como proxy inverso para HTTPS público; servicios de datos (PostgreSQL, Redis, RabbitMQ) y workers estrictamente privados en la red interna.
+2. **Configuración de producción**: Secretos por entorno, `APP_DEBUG=false`, imágenes y dependencias cerradas.
+3. **Copia de seguridad y recuperación**: Backups cifrados con retención definida; procedimiento de restauración ensayado y demostrado con datos de prueba.
+4. **Observabilidad**: Sentry filtrado sin PII ni datos de negocio; logs y correlación sin secretos.
+5. **CI y releases**: Pipeline de integración continua y procedimiento de release con plan de reversión (rollback) o avance ensayado.
+
+---
+
+## Fase 7 — Flowt
+
+- **Resultado**: Carteras, movimientos, suscripciones, importación desde Firebase.
+- **Dónde se prueba**: Swagger UI y frontend de Flowt.
+- **Depende de**: Platform estabilizado, auditoría, pruebas aisladas y copias de seguridad restaurables. Verificar legacy antes de fijar el diseño final.
+
+### Criterios de aceptación
+
+1. **Modelo financiero**: Inventario de carteras, movimientos, transferencias, compensaciones, suscripciones y correos bancarios.
+2. **Libro de movimientos**: Importes exactos en enteros mínimos con divisa (nunca coma flotante), saldos reconstruibles, aislamiento estricto y control de concurrencia.
+3. **Módulos dependientes**: Deuda, compensaciones y suscripciones en entregas separadas.
+4. **Correos**: Credenciales protegidas, procesamiento idempotente y revisión previa cuando corresponda.
+5. **Importador desde Firebase**: Proceso dry-run, reiniciable e idempotente; informe de diferencias y conciliación exacta de saldos y recuentos sin borrado automático del origen.
+6. **Corte y entrega**: Conciliación aceptada explícitamente, pruebas financieras y de aislamiento, contrato frontend verificado y ventana de corte ensayada.
+
+---
+
+## Fase 8 — Zenith
+
+- **Resultado**: Ejercicios, rutinas, entrenamientos, importación.
+- **Dónde se prueba**: Swagger UI y frontend de Zenith.
+- **Depende de**: Platform y Flowt estabilizados según el orden del producto.
+
+### Criterios de aceptación
+
+1. **Catálogo**: Catálogo de ejercicios verificado sin fusiones automáticas ambiguas.
+2. **Planificación**: Ejercicios, rutinas y planificación.
+3. **Entrenamientos**: Entrenamientos, series, cardio y peso; snapshots históricos del rendimiento realizado y concurrencia del borrador en curso.
+4. **Métricas**: Estadísticas, marcas personales y logros reconstruibles desde canonical records.
+5. **Importación**: Proceso dry-run, informe de conciliación de historia y recuentos, reversión y recorrido frontend comprobado.
+
+---
+
+## Fase 9 — Ecosistema
+
+- **Resultado**: Automatizaciones por código entre Flowt y Zenith.
+- **Dónde se prueba**: Por definir según las reglas de integración.
+- **Depende de**: Flowt y Zenith estabilizados en producción.
+
+### Criterios de aceptación
+
+1. **Automatizaciones por código**: Reglas de negocio explícitas entre módulos, con idempotencia y trazabilidad.
+2. **Contratos desacoplados**: Comunicación mediante eventos asíncronos; sin consultas ni tablas cruzadas entre bases de datos de módulos.
+3. **Hub y operación**: Hub central y administración operativa en funcionamiento.
+
+---
 
 ## Reanudar
 
-**Siguiente: F0.1; después F0.2.** [Decisiones D-01 a D-07](docs/decisions/README.md) antes de sus tareas dependientes. Ninguna fase figura completada porque no se han certificado todos sus criterios.
+**Siguiente: Fase 1 — Entrar y salir.**
+
+La Fase 0 queda verificada localmente (2026-10-12) en la rama `chore/10/fase-0-poner-orden` (issue #10) y pendiente de fusión por Pull Request hacia `main`. No se inicia la Fase 1 sin el visto bueno del propietario.
