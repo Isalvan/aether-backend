@@ -56,6 +56,7 @@ class AuthController
 
         Auth::guard('web')->login($user);
         $request->session()->regenerate();
+        $request->session()->put('session_version', $user->session_version);
 
         return response()->json(['user' => $this->userPayload($user)], 201);
     }
@@ -79,6 +80,7 @@ class AuthController
         $request->session()->regenerate();
         /** @var User $user */
         $user = Auth::guard('web')->user();
+        $request->session()->put('session_version', $user->session_version);
         $user->forceFill(['last_login_at' => now()])->saveQuietly();
 
         return response()->json(['user' => $this->userPayload($user)]);

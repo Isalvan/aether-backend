@@ -8,7 +8,7 @@ Route::prefix('v1/auth')->middleware(['web', 'throttle:auth'])->group(function (
     Route::post('/login', [AuthController::class, 'login']);
 });
 
-Route::prefix('v1/auth')->middleware(['web', 'auth:sanctum', 'throttle:auth'])->group(function () {
+Route::prefix('v1/auth')->middleware(['web', 'account.session', 'auth:sanctum', 'throttle:auth'])->group(function () {
     Route::get('/me', [AuthController::class, 'me']);
     Route::post('/logout', [AuthController::class, 'logout']);
 });
