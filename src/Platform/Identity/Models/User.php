@@ -15,21 +15,29 @@ use Platform\System\Traits\HasUuidV7;
 /**
  * @property UserStatus $status
  * @property UserRole $role
+ * @property int $session_version
  */
 class User extends Authenticatable
 {
     use HasApiTokens, HasFactory, HasUuidV7, Notifiable, SoftDeletes;
+
+    /** @var array<string, mixed> */
+    protected $attributes = [
+        'session_version' => 0,
+    ];
 
     protected static function boot(): void
     {
         parent::boot();
 
         static::deleting(function (User $user) {
+            $user->incrementQuietly('session_version');
             $user->status = UserStatus::DELETED;
             $user->saveQuietly();
         });
 
         static::restoring(function (User $user) {
+            $user->incrementQuietly('session_version');
             if ($user->status === UserStatus::DELETED) {
                 $user->status = UserStatus::ACTIVE;
                 $user->saveQuietly();
@@ -60,6 +68,7 @@ class User extends Authenticatable
     protected $hidden = [
         'password',
         'remember_token',
+        'session_version',
     ];
 
     /**
@@ -75,6 +84,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'status' => UserStatus::class,
             'role' => UserRole::class,
+            'session_version' => 'integer',
         ];
     }
 

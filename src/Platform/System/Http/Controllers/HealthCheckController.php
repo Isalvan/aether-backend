@@ -16,8 +16,16 @@ class HealthCheckController extends Controller
         description: 'Devuelve el estado de conectividad con PostgreSQL, Redis y RabbitMQ.',
         tags: ['System'],
         responses: [
-            new OA\Response(response: 200, description: 'Todos los servicios están operativos'),
-            new OA\Response(response: 503, description: 'Uno o más servicios fallaron la comprobación de salud'),
+            new OA\Response(
+                response: 200,
+                description: 'Todos los servicios están operativos',
+                content: new OA\JsonContent(ref: '#/components/schemas/HealthCheckResponse')
+            ),
+            new OA\Response(
+                response: 503,
+                description: 'Uno o más servicios fallaron la comprobación de salud',
+                content: new OA\JsonContent(ref: '#/components/schemas/HealthCheckResponse')
+            ),
         ]
     )]
     public function __invoke(): JsonResponse

@@ -27,6 +27,7 @@ it('registers an invited user and completes login, identity, and logout', functi
         ->assertJsonPath('user.status', 'active');
 
     $this->assertAuthenticated('web');
+    $registration->assertSessionHas('session_version', 0);
     $this->getJson('/api/v1/auth/me')->assertOk()->assertJsonPath('user.name', 'New User');
     $this->postJson('/api/v1/auth/logout')->assertNoContent();
     $this->assertGuest('web');
@@ -35,6 +36,75 @@ it('registers an invited user and completes login, identity, and logout', functi
         'email' => 'new.user@aether.local',
         'password' => 'a-very-secure-password',
     ])->assertOk()->assertJsonPath('user.email', 'new.user@aether.local');
+});
+
+it('returns the same generic credentials error for disabled accounts and wrong passwords', function () {
+    $user = UserFactory::new()->disabled()->create([
+        'email' => 'disabled.login@aether.local',
+        'password' => 'a-very-secure-password',
+    ]);
+
+    $disabled = $this->postJson('/api/v1/auth/login', [
+        'email' => $user->email,
+        'password' => 'a-very-secure-password',
+    ])->assertUnprocessable()->assertJsonValidationErrors('email');
+
+    $active = UserFactory::new()->create(['password' => 'a-very-secure-password']);
+    $incorrect = $this->postJson('/api/v1/auth/login', [
+        'email' => $active->email,
+        'password' => 'wrong-password',
+    ])->assertUnprocessable()->assertJsonValidationErrors('email');
+
+    expect($disabled->json())->toBe($incorrect->json())
+        ->and($disabled->json('message'))->toBe('Las credenciales no son válidas.');
+    $this->assertGuest('web');
+});
+
+it('rejects anonymous logout with the generic unauthenticated response', function () {
+    $this->postJson('/api/v1/auth/logout')->assertUnauthorized()
+        ->assertExactJson(['message' => 'Unauthenticated.']);
+});
+
+it('validates registration input before consuming an invitation', function (string $field, ?string $value) {
+    $invitation = app(CreateInvitation::class)->execute('validation@aether.local');
+    $data = [
+        'name' => 'Validation User',
+        'email' => 'validation@aether.local',
+        'password' => 'a-very-secure-password',
+        'invitation_token' => $invitation['token'],
+    ];
+
+    if ($value === null) {
+        unset($data[$field]);
+    } else {
+        $data[$field] = $value;
+    }
+
+    $this->postJson('/api/v1/auth/register', $data)
+        ->assertUnprocessable()->assertJsonValidationErrors($field);
+
+    expect($invitation['invitation']->fresh()->isPending())->toBeTrue();
+    $this->assertGuest('web');
+})->with([
+    'short password' => ['password', 'short-pass'],
+    'invalid email' => ['email', 'invalid-email'],
+    'missing invitation token' => ['invitation_token', null],
+]);
+
+it('limits login requests to ten per minute per ip', function () {
+    $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.42']);
+
+    for ($attempt = 0; $attempt < 10; $attempt++) {
+        $this->postJson('/api/v1/auth/login', [
+            'email' => 'rate.limit@aether.local',
+            'password' => 'wrong-password',
+        ])->assertUnprocessable();
+    }
+
+    $this->postJson('/api/v1/auth/login', [
+        'email' => 'rate.limit@aether.local',
+        'password' => 'wrong-password',
+    ])->assertStatus(429)->assertHeader('Retry-After');
 });
 
 it('rejects registration without a valid invitation and does not enumerate users', function () {
@@ -79,4 +149,32 @@ it('rejects anonymous identity and ignores client role input', function () {
         'invitation_token' => $invitation['token'],
         'role' => 'admin',
     ])->assertCreated()->assertJsonPath('user.role', 'user');
+});
+
+it('answers in json to anonymous api requests that do not ask for json', function (string $method, string $uri) {
+    $this->call($method, $uri, server: ['HTTP_ACCEPT' => '*/*'])
+        ->assertUnauthorized()
+        ->assertExactJson(['message' => 'Unauthenticated.']);
+})->with([
+    'identity' => ['GET', '/api/v1/auth/me'],
+    'logout' => ['POST', '/api/v1/auth/logout'],
+]);
+
+it('answers in json to invalid api input that does not ask for json', function () {
+    $this->call('POST', '/api/v1/auth/login', server: ['HTTP_ACCEPT' => '*/*'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['email', 'password']);
+});
+
+it('does not spend the login rate limit on identity requests', function () {
+    $user = UserFactory::new()->create(['password' => 'a-very-secure-password']);
+
+    $this->postJson('/api/v1/auth/login', [
+        'email' => $user->email,
+        'password' => 'a-very-secure-password',
+    ])->assertOk();
+
+    for ($request = 0; $request < 15; $request++) {
+        $this->getJson('/api/v1/auth/me')->assertOk();
+    }
 });

@@ -24,5 +24,10 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('auth', function ($request) {
             return Limit::perMinute(10)->by($request->ip());
         });
+
+        // Las rutas autenticadas se consultan a menudo: límite amplio y por cuenta, no por IP.
+        RateLimiter::for('session', function ($request) {
+            return Limit::perMinute(120)->by($request->user()?->getAuthIdentifier() ?: $request->ip());
+        });
     }
 }

@@ -17,6 +17,10 @@ Requisitos locales: Git y Docker Desktop con motor activo. Ejecutar desde la ra�
 
 El Dockerfile no instala las dependencias PHP del proyecto en la imagen; el volumen monta la carpeta de trabajo local. No omitir Composer en un clon nuevo. Vite no es requisito para la API JSON; sus assets necesitan su propio entorno Node si se modifican.
 
+## Rendimiento en Windows
+
+`vendor` se monta en el volumen Docker `aether_vendor`, no desde la carpeta del proyecto. Con Docker Desktop en Windows, leer miles de ficheros PHP a través del disco de Windows llevaba cada petición a 2–5 s; con el volumen bajan a menos de 100 ms. Consecuencias: tras `composer require` o `composer update` las dependencias cambian solo dentro del contenedor, y la carpeta `vendor` del equipo deja de estar sincronizada (el autocompletado del editor puede quedar desfasado). Tras clonar o recrear el volumen, ejecutar `docker compose exec app composer install`.
+
 ## Servicios locales
 
 | Servicio | Puerto host |
@@ -61,9 +65,10 @@ Las pruebas de salud comprueban la disponibilidad de PostgreSQL, Redis y RabbitM
 docker compose exec app ./vendor/bin/pest
 docker compose exec app ./vendor/bin/phpstan analyse --memory-limit=512M
 docker compose exec app ./vendor/bin/pint --test
+docker compose exec app php artisan l5-swagger:generate
 ```
 
-Larastan requiere `--memory-limit=512M` para evitar cierres abruptos por límite de memoria. Pint sin `--test` modifica archivos directamente; limitarlo a los cambios propios cuando corresponda. `composer audit` requiere acceso a avisos de dependencias y no reemplaza las pruebas.
+Larastan requiere `--memory-limit=512M` para evitar cierres abruptos por límite de memoria. Pint sin `--test` modifica archivos directamente; limitarlo a los cambios propios cuando corresponda. `composer audit` requiere acceso a avisos de dependencias y no reemplaza las pruebas. El comando `l5-swagger:generate` regenera la especificación OpenAPI (`storage/api-docs/api-docs.json`) consumida por Swagger UI a partir de los atributos PHP del código.
 
 ## Diagnóstico y resolución de incidencias
 

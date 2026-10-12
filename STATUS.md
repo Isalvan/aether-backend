@@ -4,11 +4,9 @@ Revisión: 2026-10-12. Alcance: copia local, inspección estática y resultados 
 
 ## Resumen
 
-Cierre de la Fase 0 (poner orden). Fundamentos implementados, herramientas de calidad verificadas, aislamiento de pruebas operativo y stack alineado con PHP 8.5 y Laravel 13.
+Cierre de la Fase 1 (entrar y salir). La Fase 0 está integrada en `main` (PR #11). La Fase 1 está implementada y verificada en la rama `feat/12/fase-1-entrar-y-salir` (issue #12), pendiente de integrar mediante Pull Request.
 
-El entorno Docker se arrancó desde la rama `chore/10/fase-0-poner-orden` (issue #10), pendiente de integrar en `main` mediante Pull Request.
-
-El flujo HTTP de autenticación de primera parte (`POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `GET /api/v1/auth/me`, `POST /api/v1/auth/logout`) está implementado y verificado en la suite de pruebas. Estos endpoints de negocio aún no están descritos en OpenAPI/Swagger UI (donde actualmente solo figura `/api/v1/health`); su especificación y recorrido desde Swagger corresponden a la Fase 1. Flowt y Zenith continúan con `.gitkeep`.
+El flujo de acceso de primera parte (`POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `GET /api/v1/auth/me`, `POST /api/v1/auth/logout`) está descrito en OpenAPI y se puede recorrer desde Swagger UI. Las cuentas `disabled` o `deleted` pierden también las sesiones abiertas. Flowt y Zenith continúan con `.gitkeep`.
 
 ## Inventario
 
@@ -20,15 +18,15 @@ El flujo HTTP de autenticación de primera parte (`POST /api/v1/auth/register`, 
 | Salud | HealthCheckController (`/api/v1/health`), `/up` y Swagger UI (`/api/documentation`) | Responden 200; PostgreSQL, Redis y RabbitMQ en ok |
 | Usuarios | User y migración users | UUIDv7, correo normalizado, rol, estados, soft delete e índice único parcial para cuentas no eliminadas |
 | Invitaciones | 5 acciones, modelo, migración y comando `aether:invite` | Integrado con registro HTTP |
-| Calidad | Pest, Larastan nivel 5 y Pint | 34 pruebas y 99 aserciones pasan; Larastan sin errores; Pint correcto en 56 archivos |
-| Datos | 6 migraciones aplicadas en la base de desarrollo | Núcleo técnico, usuarios, invitaciones, unicidad parcial y tokens de Sanctum |
-| Pruebas | 8 archivos de pruebas en `tests/` contra base aislada `aether_backend_testing` | 34 pruebas, 99 aserciones; aislamiento verificado por guardia |
+| Calidad | Pest, Larastan nivel 5 y Pint | 68 pruebas y 285 aserciones pasan; Larastan sin errores; Pint correcto en 72 archivos |
+| Datos | 7 migraciones aplicadas en la base de desarrollo | Núcleo técnico, usuarios, invitaciones, unicidad parcial, tokens de Sanctum y `session_version` |
+| Pruebas | 10 archivos de pruebas en `tests/` contra base aislada `aether_backend_testing` | 68 pruebas, 285 aserciones; aislamiento verificado por guardia |
 | Sanctum | Sanctum v4, `statefulApi`, cookies de sesión y CSRF, CORS restrictivo | Verificado en pruebas y configuración |
-| API | Health, /up, Swagger UI y endpoints de autenticación (`/register`, `/login`, `/me`, `/logout`) | Endpoints implementados; auth pendiente de documentar en Swagger en Fase 1 |
+| API | Health, /up, Swagger UI y endpoints de acceso (`/register`, `/login`, `/me`, `/logout`) | Implementados y descritos en OpenAPI desde atributos PHP |
+| Sesiones | `session_version`, middleware `account.session`, acciones y comandos `aether:user:disable` / `aether:user:enable` | Verificado en pruebas y en navegador |
 
 ## Pendiente
 
-- **Fase 1 (Entrar y salir)**: Describir endpoints de autenticación en OpenAPI/Swagger UI, permitir recorrido desde Swagger, invalidar y bloquear sesiones previas ante cuentas en estado `disabled` o `deleted`, y cerrar transiciones de estado.
 - **Fase 2 (Administración)**: Bootstrap de admin por comando, API administrativa de usuarios, invitaciones, estados y roles, protección del último admin y auditoría básica.
 - **Fases 3 a 9**: Catálogo y acceso a apps (Fase 3), Google OAuth y contraseñas (Fase 4), outbox y eventos RabbitMQ (Fase 5), despliegue en casa (Fase 6), Flowt (Fase 7), Zenith (Fase 8), Ecosistema (Fase 9).
 
@@ -37,10 +35,22 @@ El flujo HTTP de autenticación de primera parte (`POST /api/v1/auth/register`, 
 1. **Exposición en endpoint de salud**: `GET /api/v1/health` expone mensajes de excepción en el payload JSON ante fallos y únicamente comprueba conexión TCP en RabbitMQ. Endurecer antes de exposición pública.
 2. **Puertos publicados en desarrollo**: Docker Compose publica puertos de los servicios de datos al host (PostgreSQL 5432, Redis 6379, RabbitMQ 5672/15672). Configuración local para depuración, no apta para despliegue público.
 3. **Colas y broker**: `.env.example` usa Redis para colas técnicas; la integración de negocio relevante requerirá RabbitMQ, transactional outbox y workers dedicados (Fase 5).
-4. **Política OpenAPI**: Swagger UI lee el JSON generado en storage, mientras conviven el YAML manual y los atributos PHP; en la Fase 1 debe cerrarse la política de generación e incorporar la documentación interactiva de autenticación.
+4. **Restauración de cuentas**: restaurar una cuenta eliminada la devuelve a `active` con su contraseña anterior; las sesiones antiguas no reviven. Revisar esta política al diseñar la API de administración (Fase 2).
 5. **Trampa de `REDIS_HOST` en entorno local**: Si `.env` define `REDIS_HOST` dos veces (por ejemplo, manteniendo el bloque por defecto de Laravel con `127.0.0.1` al final), el health devuelve 503 y las sesiones fallan en el contenedor. Debe mantenerse un único `REDIS_HOST=redis`.
 
 ## Verificaciones
+
+### Fase 1 (verificación local 2026-10-12)
+
+Verificación en Docker (PHP 8.5.11, Laravel 13.35.0) desde la rama `feat/12/fase-1-entrar-y-salir` (issue #12):
+- **Pest**: 68 pruebas, 285 aserciones, todas pasan contra la base aislada.
+- **Larastan nivel 5**: sin errores (`--memory-limit=512M`). **Pint `--test`**: correcto en 72 archivos.
+- **OpenAPI**: `php artisan l5-swagger:generate` produce `/api/v1/health` y las cuatro rutas de acceso con cuerpos, respuestas y esquemas. Los atributos PHP son la fuente única (D-06); se eliminó el YAML manual y el JSON generado ya no se versiona.
+- **Recorrido en navegador** desde el origen de Swagger UI, sin cabecera CSRF manual: registro 201, identidad 200, logout 204, identidad 401, login 200. Tras `aether:user:disable` con la sesión abierta: identidad 401 y login 422.
+- **Hallazgo corregido**: Laravel adelanta `Authenticate` por prioridad de middleware y el control de sesión de cuenta no se ejecutaba para cuentas eliminadas; se antepone en la lista de prioridad (`bootstrap/app.php`).
+- **Hallazgo corregido (prueba del propietario)**: sin `Accept: application/json`, un anónimo recibía 500 (`Route [login] not defined`). La API responde ahora siempre en JSON y no redirige a anónimos (`bootstrap/app.php`).
+- **Rendimiento local**: `vendor` pasa a un volumen Docker; las peticiones bajan de 2–5 s a menos de 100 ms y Pest de 34 s a 11 s.
+- **Estado de entrega**: verificada localmente; pendiente de integración en `main` mediante Pull Request.
 
 ### Fase 0 (verificación local 2026-10-12)
 
@@ -54,7 +64,7 @@ Verificación completa en entorno Docker Desktop arrancado desde la rama `chore/
 - **Endpoints de negocio**: Implementados en `routes/api.php` y verificados funcionalmente (`POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `GET /api/v1/auth/me`, `POST /api/v1/auth/logout`), pendientes de contrato OpenAPI en Fase 1.
 - **Recorrido manual**: invitación con `aether:invite`, registro 201, identidad 200, logout 204, identidad 401 y login 200 contra `http://localhost:8000`; sin cabecera CSRF el registro devuelve 419.
 - **Entorno de pruebas**: el contenedor define `APP_ENV=local` como variable real y anulaba el entorno `testing`; se fuerza desde `phpunit.xml` y `tests/bootstrap.php`. `composer audit` sin avisos.
-- **Estado de entrega**: Verificada localmente; pendiente de integración en `main` mediante Pull Request.
+- **Estado de entrega**: integrada en `main` mediante el PR #11.
 
 ---
 

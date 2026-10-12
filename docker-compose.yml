@@ -12,6 +12,8 @@ services:
       APP_ENV: local
     volumes:
       - .:/var/www/html
+      # vendor vive en un volumen Linux: leerlo desde el disco de Windows multiplica la latencia.
+      - aether_vendor:/var/www/html/vendor
     networks:
       - aether_network
     depends_on:
@@ -98,6 +100,8 @@ networks:
     driver: bridge
 
 volumes:
+  aether_vendor:
+    driver: local
   aether_postgres_data:
     driver: local
   aether_redis_data:

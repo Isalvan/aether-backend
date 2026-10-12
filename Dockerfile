@@ -31,7 +31,8 @@ RUN addgroup -g ${WWWGROUP} appuser && \
 
 WORKDIR /var/www/html
 
-RUN chown -R appuser:appuser /var/www/html
+# El volumen de vendor hereda este propietario la primera vez que se crea
+RUN mkdir -p /var/www/html/vendor && chown -R appuser:appuser /var/www/html
 
 USER appuser
 

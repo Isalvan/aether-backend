@@ -15,7 +15,7 @@ El propietario confirmó el orden de desarrollo reflejado en [PLAN.md](../../PLA
 | D-03 | ¿Verificación y recuperación de correo en el MVP? | Resuelta en ADR-0001: flujos de correo fuera de la autenticación inicial; gestión administrativa en Fase 2 y recuperación en Fase 4. | Resuelta (2026-09-16) |
 | D-04 | ¿Cuándo actualizar PHP/Laravel? | Resuelta en Fase 0 (issue #10): runtime actualizado a PHP 8.5 (`php:8.5-fpm-alpine`) y framework a Laravel 13; verificado en Docker. | Resuelta (2026-10-12) |
 | D-05 | ¿Qué trabajos van a Redis o RabbitMQ? | Reservar RabbitMQ para integración relevante y transactional outbox; documentar si Redis mantiene trabajos internos o colas técnicas. | Fase 5 |
-| D-06 | ¿Cuál es la fuente OpenAPI? | Adoptar atributos PHP y generación reproducible, o YAML como fuente única con pipeline explícito; evitar edición manual desincronizada de tres copias. | Fase 1 |
+| D-06 | ¿Cuál es la fuente OpenAPI? | Resuelta: atributos PHP como fuente única del contrato OpenAPI; la especificación JSON se genera con L5 Swagger (`php artisan l5-swagger:generate`). | Resuelta (2026-10-12) |
 | D-07 | ¿Dónde y con qué objetivos se despliega? | Concretar dominios, HTTPS, host, backups, retención y recuperación sin asumir proveedores específicos. | Fase 6 |
 
 No anticipar decisiones de fases lejanas como requisito bloqueante para las tareas inmediatas.
