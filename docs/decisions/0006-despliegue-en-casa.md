@@ -57,6 +57,8 @@ Se resuelve **parcialmente**: queda decidido el *cómo* (Caddy, imágenes inmuta
 - Destino de almacenamiento externo para las copias de seguridad fuera del servidor.
 - Objetivos de recuperación definitivos (RPO y RTO confirmados por el propietario frente a la propuesta de 24 horas y 1 hora).
 
+**Decisión del propietario (2026-10-12):** de momento el backend se ejecuta en su propio equipo; cuando funcione bien se contratará un VPS. El paso al VPS se hará restaurando una copia cifrada con el procedimiento de `docs/OPERATIONS.md`. Dominio, exposición a Internet, destino externo de las copias y objetivos de recuperación se deciden al contratar el VPS. Mientras tanto no hay acceso público y no deben tratarse datos reales sin una copia fuera del equipo.
+
 ## Consecuencias
 
 - Despliegue seguro y reproducible en servidor doméstico con un único punto de entrada público y sin servicios de datos accesibles desde la red local o Internet.

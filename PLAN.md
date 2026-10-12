@@ -192,6 +192,6 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 
 ## Reanudar
 
-**Siguiente: completar el despliegue real de la Fase 6 o empezar la Fase 7 — Flowt.**
+**Siguiente: Fase 7 — Flowt.** El propietario decidió el 2026-10-12 ejecutar el backend de momento en su equipo y contratar un VPS cuando funcione bien; el despliegue público de la Fase 6 se completa entonces.
 
 Las fases 0 a 5 están integradas en `main` (PR #11, #13, #15, #17, #19 y #21). La Fase 6 queda preparada y ensayada en local (2026-10-12) en la rama `feat/22/fase-6-despliegue-en-casa` (issue #22), pendiente de fusión por Pull Request. El despliegue real exige que el propietario decida servidor, dominio y destino externo de las copias; hasta entonces no deben entrar datos reales (la migración desde Firebase de la Fase 7 queda bloqueada por esta puerta, no así el desarrollo de Flowt). No se inicia la siguiente fase sin el visto bueno del propietario.
