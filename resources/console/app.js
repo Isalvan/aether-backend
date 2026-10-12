@@ -301,6 +301,8 @@ async function checkSession() {
 }
 
 function navigateTo(viewId) {
+  // Al cambiar de sección no debe quedar ninguna ventana emergente abierta encima.
+  document.querySelectorAll('.modal-backdrop').forEach((modal) => modal.classList.add('hidden'));
   // Comprobar si la vista requiere permiso admin
   const adminViews = ['admin-users', 'admin-invitations', 'admin-apps', 'admin-audit'];
   if (adminViews.includes(viewId) && state.currentUser?.role !== 'admin') {
