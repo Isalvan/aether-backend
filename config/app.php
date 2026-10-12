@@ -26,6 +26,9 @@ return [
     |
     */
 
+    // Versión desplegada; la fija la imagen de producción al construirse.
+    'version' => env('APP_VERSION', 'dev'),
+
     'env' => env('APP_ENV', 'production'),
 
     /*

@@ -1,0 +1,58 @@
+{
+	email {$AETHER_ACME_EMAIL}
+	admin off
+}
+
+{$AETHER_DOMAIN} {
+	root * /var/www/html/public
+	encode zstd gzip
+
+	# Límite de cuerpo de petición de 2 MB
+	request_body {
+		max_size 2MB
+	}
+
+	# Cabeceras de seguridad
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+		-X-Powered-By
+	}
+
+	# Bloquear con 404 rutas ocultas (salvo .well-known) y scripts PHP distintos de index.php
+	@hidden {
+		path /.*
+		not path /.well-known/*
+	}
+	respond @hidden 404
+
+	@forbidden_php {
+		path *.php
+		not path /index.php
+	}
+	respond @forbidden_php 404
+
+	# Enrutar peticiones dinámicas a PHP-FPM y servir archivos estáticos
+	php_fastcgi app:9000
+	file_server
+
+	# Registro de acceso en JSON por stdout sin cabeceras sensibles ni cadena de consulta
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>headers>Cookie delete
+				request>headers>Authorization delete
+				request>headers>X-XSRF-TOKEN delete
+				request>headers>X-Xsrf-Token delete
+				request>headers>Set-Cookie delete
+				resp_headers>Set-Cookie delete
+				request>uri regexp "\?.*$" ""
+			}
+		}
+	}
+}

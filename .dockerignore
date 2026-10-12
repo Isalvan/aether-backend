@@ -1,5 +1,31 @@
+# Entorno y control de versiones
+/.git/
+.github
+.env*
+
+# Dependencias y compilación
 /vendor/
 /node_modules/
-/.git/
-.env
+
+# Pruebas, documentación y herramientas de desarrollo
+tests
+docs
+*.md
+resources/console
+
+# Archivos de Compose
+docker-compose*.yml
 docker-compose.override.yml
+compose.prod.yml
+
+# Caché y registros de Laravel
+storage/logs/*
+!storage/logs/.gitignore
+storage/framework/cache/*
+!storage/framework/cache/.gitignore
+storage/framework/sessions/*
+!storage/framework/sessions/.gitignore
+storage/framework/views/*
+!storage/framework/views/.gitignore
+bootstrap/cache/*.php
+!bootstrap/cache/.gitignore

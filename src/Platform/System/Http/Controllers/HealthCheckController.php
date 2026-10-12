@@ -7,6 +7,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
 use OpenApi\Attributes as OA;
+use RuntimeException;
+use Throwable;
 
 class HealthCheckController extends Controller
 {
@@ -30,66 +32,50 @@ class HealthCheckController extends Controller
     )]
     public function __invoke(): JsonResponse
     {
-        $status = [
-            'status' => 'ok',
-            'timestamp' => now()->toIso8601String(),
-            'services' => [
-                'database' => $this->checkDatabase(),
-                'redis' => $this->checkRedis(),
-                'rabbitmq' => $this->checkRabbitMQ(),
-            ],
+        $services = [
+            'database' => $this->check(function (): void {
+                DB::connection()->getPdo();
+            }) + ['driver' => 'postgresql'],
+            'redis' => $this->check(function (): void {
+                Redis::ping();
+            }),
+            'rabbitmq' => $this->check(function (): void {
+                $settings = (array) config('platform.events.connection');
+                $connection = @fsockopen((string) $settings['host'], (int) $settings['port'], $errno, $errstr, 2);
+                if ($connection === false) {
+                    throw new RuntimeException('RabbitMQ no acepta conexiones: '.$errstr);
+                }
+                fclose($connection);
+            }),
         ];
 
-        $hasError = in_array('error', array_column($status['services'], 'status'), true);
+        $hasError = in_array('error', array_column($services, 'status'), true);
 
-        return response()->json(
-            $status,
-            $hasError ? 503 : 200
-        );
+        return response()->json([
+            'status' => $hasError ? 'error' : 'ok',
+            'timestamp' => now()->toIso8601String(),
+            'version' => (string) config('app.version'),
+            'services' => $services,
+        ], $hasError ? 503 : 200);
     }
 
-    private function checkDatabase(): array
+    /**
+     * El endpoint es público: nunca devuelve el motivo del fallo (hosts, usuarios, rutas internas).
+     * El detalle queda en los logs y en Sentry.
+     *
+     * @param  callable(): void  $probe
+     * @return array{status: string}
+     */
+    private function check(callable $probe): array
     {
         try {
-            DB::connection()->getPdo();
-
-            return ['status' => 'ok', 'driver' => 'postgresql'];
-        } catch (\Throwable $e) {
-            return ['status' => 'error', 'message' => $e->getMessage()];
-        }
-    }
-
-    private function checkRedis(): array
-    {
-        try {
-            Redis::ping();
+            $probe();
 
             return ['status' => 'ok'];
-        } catch (\Throwable $e) {
-            return ['status' => 'error', 'message' => $e->getMessage()];
-        }
-    }
+        } catch (Throwable $exception) {
+            report($exception);
 
-    private function checkRabbitMQ(): array
-    {
-        try {
-            $connection = @fsockopen(
-                (string) config('queue.connections.rabbitmq.host', 'rabbitmq'),
-                (int) config('queue.connections.rabbitmq.port', 5672),
-                $errno,
-                $errstr,
-                2
-            );
-
-            if ($connection) {
-                fclose($connection);
-
-                return ['status' => 'ok'];
-            }
-
-            return ['status' => 'error', 'message' => $errstr ?: 'Could not connect to RabbitMQ'];
-        } catch (\Throwable $e) {
-            return ['status' => 'error', 'message' => $e->getMessage()];
+            return ['status' => 'error'];
         }
     }
 }

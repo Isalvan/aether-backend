@@ -23,12 +23,6 @@ use OpenApi\Attributes as OA;
             description: 'Controlador utilizado por el servicio',
             example: 'postgresql'
         ),
-        new OA\Property(
-            property: 'message',
-            type: 'string',
-            description: 'Mensaje descriptivo en caso de error de conexión',
-            example: 'Connection timed out'
-        ),
     ]
 )]
 class ServiceStatusSchema {}

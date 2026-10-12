@@ -265,6 +265,97 @@ Para facilitar la verificación manual interactiva en local sin necesidad de com
   - **Panel de depuración**: panel inferior desplegable que muestra el método, ruta, código de estado HTTP, duración y cuerpo de la última petición API ejecutada.
 - **Alcance y propósito**: Es una herramienta exclusiva de desarrollo y soporte a la entrega; no sustituye al futuro CRM de administración ni a las interfaces de usuario definitivas de Flowt o Zenith.
 
+## Integración continua
+
+El repositorio automatiza la validación de cambios mediante GitHub Actions en `.github/workflows/ci.yml`. El flujo se dispara en cada pull request y push hacia la rama `main`, y se divide en dos trabajos concurrentes:
+
+1. **Trabajo `calidad` (Calidad y pruebas)**:
+   - Despliega servicios de soporte en contenedores: PostgreSQL 15.10 (base `aether_backend_testing`), Redis 7.4 y RabbitMQ 3.13.
+   - Configura PHP 8.5 con extensiones requeridas (`pdo_pgsql`, `redis`, `sockets`, `pcntl`, etc.) y restaura la caché de Composer.
+   - Instala dependencias con `composer install --no-interaction --prefer-dist`.
+   - Inicializa `.env` a partir de `.env.example` y genera la clave de aplicación (`php artisan key:generate`).
+   - Audita dependencias mediante `composer audit` (con `continue-on-error: true`).
+   - Verifica el formato de código con Laravel Pint (`vendor/bin/pint --test`).
+   - Ejecuta análisis estático con PHPStan (`vendor/bin/phpstan analyse --memory-limit=1G --no-progress`).
+   - Ejecuta la suite de pruebas completa con Pest (`vendor/bin/pest`).
+
+2. **Trabajo `imagenes` (Construcción y validación de imágenes)**:
+   - Configura Docker Buildx con soporte de caché en GitHub Actions.
+   - Construye la imagen de producción de la aplicación (`docker/prod/app/Dockerfile`).
+   - Construye la imagen de producción del proxy Caddy (`docker/prod/caddy/Dockerfile`).
+   - Valida la sintaxis e interpolación de variables de la configuración de Compose de producción:
+     ```sh
+     docker compose -f compose.prod.yml --env-file .env.production.example config --quiet
+     ```
+
+### Comandos locales equivalentes
+
+Para reproducir localmente las comprobaciones ejecutadas en la integración continua:
+
+```sh
+# Calidad de código, análisis estático y pruebas en el contenedor local
+docker compose exec app ./vendor/bin/pint --test
+docker compose exec app ./vendor/bin/phpstan analyse --memory-limit=512M
+docker compose exec app ./vendor/bin/pest
+docker compose exec app composer audit
+
+# Validación de la configuración de Compose para producción
+docker compose -f compose.prod.yml --env-file .env.production.example config --quiet
+```
+
+## Ensayar producción en local
+
+Es posible validar la configuración completa de producción (Caddy con HTTPS, cliente FastCGI, usuario sin privilegios, redes segmentadas y servicios de datos no expuestos) en la propia máquina de desarrollo sin alterar el entorno local estándar:
+
+1. **Crear un fichero de entorno específico para el ensayo**:
+   Copiar `.env.production.example` a un fichero aislado (p. ej. `.env.ensayo`) y configurar los valores de prueba local:
+   ```env
+   AETHER_DOMAIN=localhost
+   AETHER_ACME_EMAIL=admin@localhost
+   AETHER_HTTP_PORT=8080
+   AETHER_HTTPS_PORT=8443
+   AETHER_IMAGE=aether-backend
+   AETHER_VERSION=ensayo
+   APP_KEY=base64:claveGeneradaEnBase64De32Bytes===
+   DB_PASSWORD=secreto-postgres-ensayo
+   REDIS_PASSWORD=secreto-redis-ensayo
+   RABBITMQ_PASSWORD=secreto-rabbitmq-ensayo
+   BACKUP_AGE_RECIPIENT=age1clavepublicadeensayo0000000000000000000000000000000000000000
+   ```
+2. **Construir y arrancar con proyecto aislado (`-p aether-ensayo`) y `AETHER_ENV_FILE`**:
+   ```sh
+   # Construir imágenes de ensayo
+   AETHER_ENV_FILE=.env.ensayo docker compose -p aether-ensayo -f compose.prod.yml --env-file .env.ensayo build
+
+   # Arrancar servicios de persistencia primero
+   AETHER_ENV_FILE=.env.ensayo docker compose -p aether-ensayo -f compose.prod.yml --env-file .env.ensayo up -d postgres redis rabbitmq
+
+   # Arrancar app y ejecutar migraciones explícitas
+   AETHER_ENV_FILE=.env.ensayo docker compose -p aether-ensayo -f compose.prod.yml --env-file .env.ensayo up -d app
+   AETHER_ENV_FILE=.env.ensayo docker compose -p aether-ensayo -f compose.prod.yml --env-file .env.ensayo exec app php artisan migrate --force
+
+   # Arrancar el resto de servicios (caddy, outbox, consumers, scheduler, backup)
+   AETHER_ENV_FILE=.env.ensayo docker compose -p aether-ensayo -f compose.prod.yml --env-file .env.ensayo up -d
+   ```
+3. **Verificar el ensayo**:
+   - Estado de los servicios:
+     ```sh
+     AETHER_ENV_FILE=.env.ensayo docker compose -p aether-ensayo -f compose.prod.yml --env-file .env.ensayo ps
+     ```
+   - Comprobación de salud sobre HTTPS (Caddy genera certificado interno para `localhost`; usar `-k` para omitir la validación de CA):
+     ```sh
+     curl -k -i https://localhost:8443/api/v1/health
+     ```
+   - Redirección automática de HTTP a HTTPS:
+     ```sh
+     curl -i http://localhost:8080/
+     ```
+4. **Desmontar y limpiar el ensayo**:
+   Para detener los servicios y eliminar los volúmenes creados por el ensayo sin afectar a otros entornos:
+   ```sh
+   AETHER_ENV_FILE=.env.ensayo docker compose -p aether-ensayo -f compose.prod.yml --env-file .env.ensayo down -v
+   ```
+
 ## Diagnóstico y resolución de incidencias
 
 - Comprobar estado y registros de contenedores:
