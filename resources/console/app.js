@@ -3,6 +3,79 @@
  * Módulo ES sin dependencias externas.
  */
 
+// -----------------------------------------------------------------------------
+// Control del tema visual (claro / oscuro / sistema)
+// -----------------------------------------------------------------------------
+
+const THEME_STORAGE_KEY = 'aether-console-theme';
+
+function getStoredTheme() {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setStoredTheme(theme) {
+  try {
+    if (theme === 'light' || theme === 'dark') {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } else {
+      localStorage.removeItem(THEME_STORAGE_KEY);
+    }
+  } catch {
+    // Manejo seguro si localStorage está bloqueado o no disponible
+  }
+}
+
+function applyTheme(theme) {
+  if (theme === 'light' || theme === 'dark') {
+    document.documentElement.setAttribute('data-theme', theme);
+  } else {
+    document.documentElement.removeAttribute('data-theme');
+  }
+}
+
+// Aplicar tema inmediatamente al cargar el módulo (sin esperar al DOM)
+let currentTheme = getStoredTheme();
+if (currentTheme !== 'light' && currentTheme !== 'dark') {
+  currentTheme = 'system';
+}
+applyTheme(currentTheme);
+
+function getThemeLabel(theme) {
+  if (theme === 'light') return 'Tema: claro';
+  if (theme === 'dark') return 'Tema: oscuro';
+  return 'Tema: sistema';
+}
+
+function getThemeAriaLabel(theme) {
+  if (theme === 'light') return 'Tema actual: claro. Pulsa para cambiar a oscuro';
+  if (theme === 'dark') return 'Tema actual: oscuro. Pulsa para cambiar a sistema';
+  return 'Tema actual: sistema. Pulsa para cambiar a claro';
+}
+
+function updateThemeToggleBtn() {
+  const btn = document.getElementById('theme-toggle');
+  if (!btn) return;
+  btn.textContent = getThemeLabel(currentTheme);
+  btn.setAttribute('aria-label', getThemeAriaLabel(currentTheme));
+}
+
+function cycleTheme() {
+  if (currentTheme === 'system') {
+    currentTheme = 'light';
+  } else if (currentTheme === 'light') {
+    currentTheme = 'dark';
+  } else {
+    currentTheme = 'system';
+  }
+  setStoredTheme(currentTheme);
+  applyTheme(currentTheme);
+  updateThemeToggleBtn();
+}
+
 // Estado global de la aplicación en memoria
 const state = {
   currentUser: null,
@@ -2086,6 +2159,13 @@ async function loadHealthStatus() {
 // -----------------------------------------------------------------------------
 
 function setupGlobalEvents() {
+  // Conmutador de tema de color (sistema -> claro -> oscuro)
+  const themeToggleBtn = document.getElementById('theme-toggle');
+  if (themeToggleBtn) {
+    updateThemeToggleBtn();
+    themeToggleBtn.addEventListener('click', cycleTheme);
+  }
+
   // Navegación lateral
   const navButtons = document.querySelectorAll('.sidebar-nav .nav-item');
   navButtons.forEach((btn) => {
