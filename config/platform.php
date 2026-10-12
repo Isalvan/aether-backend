@@ -23,7 +23,8 @@ return [
             'password' => env('RABBITMQ_PASSWORD', 'guest'),
             'vhost' => env('RABBITMQ_VHOST', '/'),
             'timeout' => (float) env('RABBITMQ_TIMEOUT', 3),
-            'heartbeat' => (int) env('RABBITMQ_HEARTBEAT', 60),
+            // Sin latido: los procesos sondean el broker con frecuencia y un corte de red aparece como error de E/S.
+            'heartbeat' => (int) env('RABBITMQ_HEARTBEAT', 0),
         ],
         // Segundos de espera antes de cada reintento de consumo. Tras el último, el mensaje va a la cola de fallos.
         // Cambiar estos valores exige recrear las colas: php artisan aether:events:setup --fresh
