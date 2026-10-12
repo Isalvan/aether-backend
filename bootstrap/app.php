@@ -4,6 +4,7 @@ use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
 use Platform\Identity\Http\Middleware\EnsureAccountSessionIsValid;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -15,6 +16,8 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->statefulApi();
+        // No hay página de login: un anónimo recibe 401 en lugar de una redirección.
+        $middleware->redirectGuestsTo(fn (): ?string => null);
         $middleware->alias([
             'account.session' => EnsureAccountSessionIsValid::class,
         ]);
@@ -26,5 +29,8 @@ return Application::configure(basePath: dirname(__DIR__))
         );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        // La API responde siempre en JSON, aunque el cliente no envíe Accept: application/json.
+        $exceptions->shouldRenderJsonWhen(
+            fn (Request $request): bool => $request->is('api/*') || $request->expectsJson(),
+        );
     })->create();

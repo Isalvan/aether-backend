@@ -150,3 +150,18 @@ it('rejects anonymous identity and ignores client role input', function () {
         'role' => 'admin',
     ])->assertCreated()->assertJsonPath('user.role', 'user');
 });
+
+it('answers in json to anonymous api requests that do not ask for json', function (string $method, string $uri) {
+    $this->call($method, $uri, server: ['HTTP_ACCEPT' => '*/*'])
+        ->assertUnauthorized()
+        ->assertExactJson(['message' => 'Unauthenticated.']);
+})->with([
+    'identity' => ['GET', '/api/v1/auth/me'],
+    'logout' => ['POST', '/api/v1/auth/logout'],
+]);
+
+it('answers in json to invalid api input that does not ask for json', function () {
+    $this->call('POST', '/api/v1/auth/login', server: ['HTTP_ACCEPT' => '*/*'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['email', 'password']);
+});
