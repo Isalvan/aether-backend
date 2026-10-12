@@ -5,15 +5,15 @@ namespace Platform\Identity\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use OpenApi\Attributes as OA;
-use Platform\Identity\Actions\AcceptInvitation;
+use Platform\Identity\Actions\CreateInvitedUser;
 use Platform\Identity\Actions\ValidateInvitation;
-use Platform\Identity\Enums\UserRole;
 use Platform\Identity\Enums\UserStatus;
 use Platform\Identity\Models\User;
+use Platform\Identity\Models\UserIdentity;
+use Platform\Identity\Rules\NoNullByte;
 
 class AuthController
 {
@@ -65,12 +65,12 @@ class AuthController
             ),
         ]
     )]
-    public function register(Request $request, ValidateInvitation $validateInvitation, AcceptInvitation $acceptInvitation): JsonResponse
+    public function register(Request $request, ValidateInvitation $validateInvitation, CreateInvitedUser $createInvitedUser): JsonResponse
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255'],
-            'password' => ['required', 'string', 'min:12', 'max:255'],
+            'password' => ['required', 'string', 'min:12', 'max:255', new NoNullByte],
             'invitation_token' => ['required', 'string', 'min:32', 'max:255'],
         ]);
 
@@ -84,19 +84,7 @@ class AuthController
         }
 
         try {
-            $user = DB::transaction(function () use ($data, $email, $acceptInvitation): User {
-                $user = User::create([
-                    'name' => $data['name'],
-                    'email' => $email,
-                    'password' => $data['password'],
-                    'status' => UserStatus::ACTIVE,
-                    'role' => UserRole::USER,
-                ]);
-
-                $acceptInvitation->execute($data['invitation_token'], $user);
-
-                return $user;
-            });
+            $user = $createInvitedUser->execute($data['name'], $email, $data['password'], $data['invitation_token']);
         } catch (InvalidArgumentException $exception) {
             throw ValidationException::withMessages([
                 'invitation_token' => ['Los datos de invitación no son válidos.'],
@@ -252,7 +240,7 @@ class AuthController
         return response()->json(null, 204);
     }
 
-    /** @return array{id: string, name: string, email: string, status: string, role: string} */
+    /** @return array{id: string, name: string, email: string, status: string, role: string, has_password: bool, google_linked: bool} */
     private function userPayload(User $user): array
     {
         return [
@@ -261,6 +249,8 @@ class AuthController
             'email' => $user->email,
             'status' => $user->status->value,
             'role' => $user->role->value,
+            'has_password' => $user->password !== null,
+            'google_linked' => $user->identities()->where('provider', UserIdentity::PROVIDER_GOOGLE)->exists(),
         ];
     }
 }

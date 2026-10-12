@@ -350,7 +350,61 @@ function navigateTo(viewId) {
 }
 
 // -----------------------------------------------------------------------------
-// Pantalla 1: Acceso (Login y Registro)
+// Retorno de Google (OAuth2 callback)
+// -----------------------------------------------------------------------------
+
+function handleGoogleCallbackParams() {
+  const urlParams = new URLSearchParams(window.location.search);
+  const google = urlParams.get('google');
+  if (!google) return false;
+
+  const action = urlParams.get('action');
+  const code = urlParams.get('code');
+
+  if (google === 'ok') {
+    let msg = 'Operación con Google completada correctamente.';
+    if (action === 'login') {
+      msg = 'Sesión iniciada con Google correctamente.';
+    } else if (action === 'registered') {
+      msg = 'Registro con Google completado correctamente.';
+    } else if (action === 'linked') {
+      msg = 'Cuenta de Google vinculada correctamente.';
+    }
+    showAlert('success', msg);
+  } else if (google === 'error') {
+    let msg = 'Error en la autenticación con Google.';
+    if (code === 'not_allowed') {
+      msg = 'No se ha podido entrar con esa cuenta de Google';
+    } else if (code === 'email_not_verified') {
+      msg = 'El correo de Google no está verificado.';
+    } else if (code === 'already_linked') {
+      msg = 'Esta cuenta de Google ya está vinculada a otra cuenta o tu cuenta ya tiene una identidad de Google vinculada.';
+    } else if (code === 'provider_error') {
+      msg = 'Error en el proveedor de Google o el usuario canceló la autenticación.';
+    } else if (code === 'not_configured') {
+      msg = 'Google no está configurado en este entorno (faltan GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET)';
+    } else if (code === 'unauthenticated') {
+      msg = 'Debes iniciar sesión para vincular tu cuenta de Google.';
+    } else if (code) {
+      msg = `Error de autenticación con Google (${code}).`;
+    }
+    showAlert('danger', msg);
+  }
+
+  // Limpiar parámetros de la URL usando history.replaceState
+  const currentUrl = new URL(window.location.href);
+  currentUrl.searchParams.delete('google');
+  currentUrl.searchParams.delete('action');
+  currentUrl.searchParams.delete('code');
+  const cleanSearch = currentUrl.searchParams.toString();
+  const newUrl = currentUrl.pathname + (cleanSearch ? `?${cleanSearch}` : '') + currentUrl.hash;
+  window.history.replaceState({}, document.title, newUrl);
+
+  return google === 'ok';
+}
+
+// -----------------------------------------------------------------------------
+// Pantalla 1: Acceso (Login, Registro y Restablecimiento)
 // -----------------------------------------------------------------------------
 
 function setupAuthForms() {
@@ -376,6 +430,13 @@ function setupAuthForms() {
       } else if (res.status === 422) {
         setFormErrors(formLogin, res.data?.errors);
       }
+    });
+  }
+
+  const btnGoogleLogin = document.getElementById('btn-google-login');
+  if (btnGoogleLogin) {
+    btnGoogleLogin.addEventListener('click', () => {
+      window.location.href = '/api/v1/auth/google/redirect?intent=login';
     });
   }
 
@@ -405,10 +466,75 @@ function setupAuthForms() {
       }
     });
   }
+
+  const btnGoogleRegister = document.getElementById('btn-google-register');
+  if (btnGoogleRegister) {
+    btnGoogleRegister.addEventListener('click', async () => {
+      if (formRegister) clearFormErrors(formRegister);
+      const token = document.getElementById('reg-token')?.value.trim();
+      if (!token) {
+        if (formRegister) {
+          setFormErrors(formRegister, {
+            invitation_token: ['Introduce el token de invitación para registrarte con Google.'],
+          });
+        }
+        showAlert('warning', 'Introduce el token de invitación antes de continuar con Google.');
+        return;
+      }
+
+      const res = await apiFetch('/api/v1/auth/google/invitation', {
+        method: 'POST',
+        body: { invitation_token: token },
+      });
+
+      if (res.ok) {
+        window.location.href = '/api/v1/auth/google/redirect?intent=register';
+      } else {
+        if (res.status === 422 && formRegister) {
+          setFormErrors(formRegister, res.data?.errors);
+        }
+        if (res.status === 422) {
+          showAlert('danger', res.data?.message || 'El token de invitación no es válido.');
+        } else if (res.status === 404) {
+          showAlert('danger', 'Endpoint de invitación de Google no encontrado (HTTP 404).');
+        }
+      }
+    });
+  }
+
+  const formPasswordReset = document.getElementById('form-password-reset');
+  if (formPasswordReset) {
+    formPasswordReset.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearFormErrors(formPasswordReset);
+
+      const email = formPasswordReset.email.value.trim();
+      const token = formPasswordReset.token.value.trim();
+      const password = formPasswordReset.password.value;
+      const password_confirmation = formPasswordReset.password_confirmation.value;
+
+      const res = await apiFetch('/api/v1/auth/password/reset', {
+        method: 'POST',
+        body: { email, token, password, password_confirmation },
+      });
+
+      if (res.ok) {
+        showAlert('success', 'Contraseña restablecida correctamente. Ya puedes iniciar sesión con tu nueva contraseña.');
+        formPasswordReset.reset();
+        const loginEmail = document.getElementById('login-email');
+        if (loginEmail) {
+          loginEmail.value = email;
+        }
+        document.getElementById('login-password')?.focus();
+      } else if (res.status === 422) {
+        setFormErrors(formPasswordReset, res.data?.errors);
+      }
+    });
+  }
 }
 
 // -----------------------------------------------------------------------------
-// Pantalla 2: Mi cuenta
+// Pantalla 2: Mi cuenta (Identidad, Contraseña, Google y Sesiones)
 // -----------------------------------------------------------------------------
 
 async function loadAccountDetails() {
@@ -429,12 +555,17 @@ async function loadAccountDetails() {
   const user = res.data.user;
   setSessionUser(user);
 
+  const hasPassword = Boolean(user.has_password ?? res.data?.has_password);
+  const googleLinked = Boolean(user.google_linked ?? res.data?.google_linked);
+
   const fields = [
     { label: 'Identificador (UUID)', value: user.id },
     { label: 'Nombre completo', value: user.name },
     { label: 'Correo electrónico', value: user.email },
     { label: 'Rol asignado', badge: createBadge(user.role, user.role) },
     { label: 'Estado de cuenta', badge: createBadge(user.status, user.status) },
+    { label: 'Contraseña configurada', badge: createBadge(hasPassword ? 'active' : 'disabled', hasPassword ? 'Sí' : 'No') },
+    { label: 'Google vinculado', badge: createBadge(googleLinked ? 'active' : 'disabled', googleLinked ? 'Sí' : 'No') },
   ];
 
   fields.forEach((item) => {
@@ -450,6 +581,161 @@ async function loadAccountDetails() {
     });
     container.appendChild(row);
   });
+
+  // Configuración de la tarjeta "Contraseña" según has_password
+  const cardTitle = document.getElementById('title-account-password');
+  const cardDesc = document.getElementById('desc-account-password');
+  const currentPwdGroup = document.getElementById('group-current-password');
+  const submitBtn = document.getElementById('btn-submit-account-password');
+
+  if (hasPassword) {
+    if (cardTitle) cardTitle.textContent = 'Cambiar contraseña';
+    if (cardDesc) cardDesc.textContent = 'Actualiza la contraseña de tu cuenta (PUT /api/v1/account/password).';
+    if (currentPwdGroup) currentPwdGroup.classList.remove('hidden');
+    if (submitBtn) submitBtn.textContent = 'Cambiar contraseña';
+  } else {
+    if (cardTitle) cardTitle.textContent = 'Establecer contraseña';
+    if (cardDesc) cardDesc.textContent = 'Tu cuenta no tiene contraseña configurada. Puedes establecer una ahora (PUT /api/v1/account/password).';
+    if (currentPwdGroup) currentPwdGroup.classList.add('hidden');
+    if (submitBtn) submitBtn.textContent = 'Establecer contraseña';
+  }
+
+  // Cargar identidades de Google
+  await loadAccountIdentities();
+}
+
+async function loadAccountIdentities() {
+  const container = document.getElementById('account-google-content');
+  if (!container) return;
+
+  clearNode(container);
+  container.appendChild(el('p', { className: 'text-muted text-sm', text: 'Consultando identidades de cuenta...' }));
+
+  const res = await apiFetch('/api/v1/account/identities');
+  clearNode(container);
+
+  if (res.status === 404) {
+    container.appendChild(
+      el('p', {
+        className: 'text-warning text-sm',
+        text: 'Endpoint de identidades aún no disponible (404 Not Found · Fase 4 en desarrollo).',
+      })
+    );
+    return;
+  }
+
+  if (!res.ok || !Array.isArray(res.data?.data)) {
+    container.appendChild(el('p', { className: 'text-danger text-sm', text: 'No se pudieron consultar las identidades de la cuenta.' }));
+    return;
+  }
+
+  const identities = res.data.data;
+  const googleIdentity = identities.find((item) => item.provider === 'google');
+
+  if (!googleIdentity) {
+    container.appendChild(
+      el('p', {
+        className: 'text-sm text-muted mb-3',
+        text: 'No tienes ninguna cuenta de Google vinculada actualmente.',
+      })
+    );
+    const btnLink = el('button', {
+      className: 'btn btn-outline',
+      text: 'Vincular Google',
+      attrs: { type: 'button' },
+    });
+    btnLink.addEventListener('click', () => {
+      window.location.href = '/api/v1/auth/google/redirect?intent=link';
+    });
+    container.appendChild(btnLink);
+  } else {
+    const details = el('div', { className: 'details-list mb-3' });
+    [
+      { label: 'Proveedor', value: 'Google' },
+      { label: 'Correo de Google', value: googleIdentity.provider_email || '—' },
+      { label: 'Vinculado el', value: formatDate(googleIdentity.linked_at) },
+      { label: 'Último uso', value: formatDate(googleIdentity.last_used_at) },
+    ].forEach((item) => {
+      details.appendChild(
+        el('div', {
+          className: 'detail-row',
+          children: [
+            el('div', { className: 'detail-label', text: item.label }),
+            el('div', { className: 'detail-value', text: item.value }),
+          ],
+        })
+      );
+    });
+    container.appendChild(details);
+
+    const btnUnlink = el('button', {
+      className: 'btn btn-danger-outline',
+      text: 'Desvincular',
+      attrs: { type: 'button' },
+    });
+    btnUnlink.addEventListener('click', async () => {
+      if (!confirm('¿Seguro que deseas desvincular tu cuenta de Google? Si tu cuenta no tiene contraseña configurada, no podrás iniciar sesión.')) {
+        return;
+      }
+      const r = await apiFetch('/api/v1/account/identities/google', { method: 'DELETE' });
+      if (r.ok) {
+        showAlert('success', 'Cuenta de Google desvinculada correctamente.');
+        loadAccountDetails();
+      }
+    });
+    container.appendChild(btnUnlink);
+  }
+}
+
+function setupAccountPasswordForm() {
+  const form = document.getElementById('form-account-password');
+  if (!form) return;
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearFormErrors(form);
+
+    const hasPassword = Boolean(state.currentUser?.has_password);
+    const password = form.password.value;
+    const password_confirmation = form.password_confirmation.value;
+
+    const payload = {
+      password,
+      password_confirmation,
+    };
+
+    if (hasPassword) {
+      payload.current_password = form.current_password.value;
+    }
+
+    const res = await apiFetch('/api/v1/account/password', {
+      method: 'PUT',
+      body: payload,
+    });
+
+    if (res.ok) {
+      showAlert('success', hasPassword ? 'Contraseña actualizada correctamente.' : 'Contraseña establecida correctamente.');
+      form.reset();
+      loadAccountDetails();
+    } else if (res.status === 422) {
+      setFormErrors(form, res.data?.errors);
+    }
+  });
+}
+
+function setupAccountSessionsEvents() {
+  const btnRevokeOthers = document.getElementById('btn-revoke-other-sessions');
+  if (btnRevokeOthers) {
+    btnRevokeOthers.addEventListener('click', async () => {
+      if (!confirm('¿Cerrar todas las demás sesiones activas? Se mantendrá abierta únicamente esta sesión actual.')) {
+        return;
+      }
+      const res = await apiFetch('/api/v1/account/sessions/revoke-others', { method: 'POST' });
+      if (res.ok) {
+        showAlert('success', 'Todas las demás sesiones han sido revocadas correctamente.');
+      }
+    });
+  }
 }
 
 async function handleLogout() {
@@ -686,6 +972,23 @@ async function loadUsers(page = 1) {
           }
         });
         actionsWrapper.appendChild(btnDisable);
+
+        // Restablecer contraseña (solo cuentas activas)
+        const btnResetPwd = el('button', {
+          className: 'btn btn-xs btn-outline',
+          text: 'Restablecer contraseña',
+          attrs: { type: 'button' },
+        });
+        btnResetPwd.addEventListener('click', async () => {
+          if (!confirm(`¿Generar un token de restablecimiento de contraseña para ${user.name}? Se invalidará cualquier token emitido previamente.`)) {
+            return;
+          }
+          const r = await apiFetch(`/api/v1/admin/users/${user.id}/password-reset`, { method: 'POST' });
+          if (r.ok && r.data?.token) {
+            openPasswordResetTokenModal(user, r.data.token, r.data.expires_at);
+          }
+        });
+        actionsWrapper.appendChild(btnResetPwd);
       } else {
         const btnEnable = el('button', {
           className: 'btn btn-xs btn-outline',
@@ -871,6 +1174,42 @@ async function openUserApplicationsModal(user) {
   table.appendChild(thead);
   table.appendChild(tbody);
   content.appendChild(table);
+}
+
+function openPasswordResetTokenModal(user, token, expiresAt) {
+  const modal = document.getElementById('modal-password-reset-token');
+  const userEl = document.getElementById('modal-pwd-reset-user-name');
+  const tokenInput = document.getElementById('display-pwd-reset-token');
+  const expiresEl = document.getElementById('display-pwd-reset-expires');
+
+  if (!modal || !tokenInput) return;
+
+  if (userEl) userEl.textContent = `Usuario: ${user.name} (${user.email})`;
+  tokenInput.value = token;
+  if (expiresEl) expiresEl.textContent = `Caduca el: ${formatDate(expiresAt)}`;
+
+  modal.classList.remove('hidden');
+}
+
+function setupPasswordResetTokenModalEvents() {
+  const btnCopy = document.getElementById('btn-copy-pwd-reset-token');
+  if (btnCopy) {
+    btnCopy.addEventListener('click', async () => {
+      const tokenInput = document.getElementById('display-pwd-reset-token');
+      if (tokenInput && tokenInput.value) {
+        try {
+          await navigator.clipboard.writeText(tokenInput.value);
+          btnCopy.textContent = '¡Token copiado!';
+          setTimeout(() => {
+            btnCopy.textContent = 'Copiar token';
+          }, 3000);
+        } catch {
+          tokenInput.select();
+          showAlert('info', 'Selecciona el token y presiona Ctrl+C para copiar.');
+        }
+      }
+    });
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -1870,13 +2209,22 @@ function setupGlobalEvents() {
   setupInvitationForms();
   setupAdminAppForms();
   setupAppUsersAccessEvents();
+  setupAccountPasswordForm();
+  setupAccountSessionsEvents();
+  setupPasswordResetTokenModalEvents();
+
+  // Refrescar identidades en Mi cuenta
+  document.getElementById('btn-refresh-identities')?.addEventListener('click', loadAccountIdentities);
 }
 
 // Arranque de la aplicación
 document.addEventListener('DOMContentLoaded', async () => {
   setupGlobalEvents();
+  const isGoogleOk = handleGoogleCallbackParams();
   const user = await checkSession();
   if (user) {
+    navigateTo('account');
+  } else if (isGoogleOk) {
     navigateTo('account');
   } else {
     navigateTo('auth');

@@ -523,7 +523,7 @@ Los módulos no deben implementar sistemas de notificaciones paralelos.
 
 ## 14.1. Backend
 
-La base implementada usa PHP 8.5 en Docker y Laravel 13 desde el 2026-10-12 (D-04 resuelta). Sanctum está instalado; Socialite todavía no.
+La base implementada usa PHP 8.5 en Docker y Laravel 13 desde el 2026-10-12 (D-04 resuelta). Sanctum y Socialite están instalados.
 
 * PHP 8.5.
 * Laravel 13.

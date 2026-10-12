@@ -86,6 +86,7 @@
 
                 <div class="form-actions">
                   <button type="submit" class="btn btn-primary">Iniciar sesión</button>
+                  <button type="button" id="btn-google-login" class="btn btn-outline">Entrar con Google</button>
                 </div>
               </form>
             </div>
@@ -123,27 +124,131 @@
 
                 <div class="form-actions">
                   <button type="submit" class="btn btn-primary">Completar registro</button>
+                  <button type="button" id="btn-google-register" class="btn btn-outline">Registrarme con Google usando esta invitación</button>
                 </div>
               </form>
             </div>
+          </div>
+
+          <!-- Formulario de Restablecer contraseña con un token -->
+          <div class="card mt-4">
+            <div class="card-header">
+              <h2>Restablecer contraseña con un token</h2>
+              <p class="card-desc">Cambia la contraseña de tu cuenta usando un token emitido por el administrador (POST /api/v1/auth/password/reset).</p>
+            </div>
+            <form id="form-password-reset" class="form-vertical" novalidate>
+              <div class="grid grid-2">
+                <div class="form-group">
+                  <label for="reset-email">Correo electrónico</label>
+                  <input type="email" id="reset-email" name="email" class="form-control" autocomplete="email" required>
+                  <div class="field-error" data-error-for="email"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="reset-token">Token de restablecimiento</label>
+                  <input type="text" id="reset-token" name="token" class="form-control font-mono" placeholder="Token recibido del administrador" required>
+                  <div class="field-error" data-error-for="token"></div>
+                </div>
+              </div>
+
+              <div class="grid grid-2">
+                <div class="form-group">
+                  <label for="reset-password">Nueva contraseña (mínimo 12 caracteres)</label>
+                  <input type="password" id="reset-password" name="password" class="form-control" autocomplete="new-password" minlength="12" required>
+                  <div class="field-error" data-error-for="password"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="reset-password-confirmation">Confirmar nueva contraseña</label>
+                  <input type="password" id="reset-password-confirmation" name="password_confirmation" class="form-control" autocomplete="new-password" minlength="12" required>
+                  <div class="field-error" data-error-for="password_confirmation"></div>
+                </div>
+              </div>
+
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Restablecer contraseña</button>
+              </div>
+            </form>
           </div>
         </section>
 
         <!-- 2. VISTA: MI CUENTA -->
         <section id="view-account" class="view-section">
-          <div class="card max-w-xl">
-            <div class="card-header flex-between">
-              <div>
-                <h2>Datos de mi cuenta</h2>
-                <p class="card-desc">Identidad de la sesión actual (GET /api/v1/auth/me).</p>
+          <div class="grid grid-2">
+            <!-- Columna izquierda: Datos y Sesiones -->
+            <div>
+              <div class="card mb-4">
+                <div class="card-header flex-between">
+                  <div>
+                    <h2>Datos de mi cuenta</h2>
+                    <p class="card-desc">Identidad de la sesión actual (GET /api/v1/auth/me).</p>
+                  </div>
+                  <button type="button" id="btn-refresh-me" class="btn btn-sm btn-outline">Refrescar</button>
+                </div>
+                <div id="account-details" class="details-list">
+                  <!-- Rellenado por app.js -->
+                </div>
+                <div class="card-footer">
+                  <button type="button" id="btn-account-logout" class="btn btn-danger">Cerrar sesión</button>
+                </div>
               </div>
-              <button type="button" id="btn-refresh-me" class="btn btn-sm btn-outline">Refrescar</button>
+
+              <div class="card">
+                <div class="card-header">
+                  <h2>Sesiones</h2>
+                  <p class="card-desc">Control de sesiones de la cuenta (POST /api/v1/account/sessions/revoke-others).</p>
+                </div>
+                <p class="text-sm text-muted mb-3">Cierra todas las sesiones abiertas en otros dispositivos y navegadores, manteniendo activa únicamente esta sesión.</p>
+                <div class="form-actions">
+                  <button type="button" id="btn-revoke-other-sessions" class="btn btn-outline">Cerrar las demás sesiones</button>
+                </div>
+              </div>
             </div>
-            <div id="account-details" class="details-list">
-              <!-- Rellenado por app.js -->
-            </div>
-            <div class="card-footer">
-              <button type="button" id="btn-account-logout" class="btn btn-danger">Cerrar sesión</button>
+
+            <!-- Columna derecha: Contraseña y Google -->
+            <div>
+              <div class="card mb-4" id="card-account-password">
+                <div class="card-header">
+                  <h2 id="title-account-password">Contraseña</h2>
+                  <p class="card-desc" id="desc-account-password">Gestión de contraseña de la cuenta (PUT /api/v1/account/password).</p>
+                </div>
+                <form id="form-account-password" class="form-vertical" novalidate>
+                  <div class="form-group" id="group-current-password">
+                    <label for="acc-current-password">Contraseña actual</label>
+                    <input type="password" id="acc-current-password" name="current_password" class="form-control" autocomplete="current-password">
+                    <div class="field-error" data-error-for="current_password"></div>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="acc-new-password">Nueva contraseña (mínimo 12 caracteres)</label>
+                    <input type="password" id="acc-new-password" name="password" class="form-control" autocomplete="new-password" minlength="12" required>
+                    <div class="field-error" data-error-for="password"></div>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="acc-new-password-confirm">Confirmar nueva contraseña</label>
+                    <input type="password" id="acc-new-password-confirm" name="password_confirmation" class="form-control" autocomplete="new-password" minlength="12" required>
+                    <div class="field-error" data-error-for="password_confirmation"></div>
+                  </div>
+
+                  <div class="form-actions">
+                    <button type="submit" id="btn-submit-account-password" class="btn btn-primary">Cambiar contraseña</button>
+                  </div>
+                </form>
+              </div>
+
+              <div class="card" id="card-account-google">
+                <div class="card-header flex-between">
+                  <div>
+                    <h2>Google</h2>
+                    <p class="card-desc">Cuentas vinculadas (GET /api/v1/account/identities).</p>
+                  </div>
+                  <button type="button" id="btn-refresh-identities" class="btn btn-sm btn-outline">Recargar</button>
+                </div>
+                <div id="account-google-content">
+                  <!-- Rellenado por app.js -->
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -731,6 +836,33 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" data-close-modal="modal-audit-detail">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Token de restablecimiento de contraseña (Admin) -->
+  <div id="modal-password-reset-token" class="modal-backdrop hidden">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>Token de restablecimiento generado</h3>
+        <button type="button" class="btn-close" data-close-modal="modal-password-reset-token">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="token-alert" style="margin-top: 0;">
+          <div class="token-alert-header">
+            <strong id="modal-pwd-reset-user-name">Usuario</strong>
+            <span class="badge badge-warning">Atención: Solo visible una vez</span>
+          </div>
+          <p class="text-sm">Por motivos de seguridad, este token no se almacena en texto plano en la base de datos y no volverá a mostrarse. Cópialo ahora para compartirlo con el usuario:</p>
+          <div class="token-copy-box">
+            <input type="text" id="display-pwd-reset-token" class="form-control font-mono" readonly>
+            <button type="button" id="btn-copy-pwd-reset-token" class="btn btn-secondary">Copiar token</button>
+          </div>
+          <div id="display-pwd-reset-expires" class="text-xs text-muted mt-2">Caduca el: —</div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-modal="modal-password-reset-token">Cerrar</button>
       </div>
     </div>
   </div>

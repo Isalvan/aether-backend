@@ -10,12 +10,170 @@
 - `GET /sanctum/csrf-cookie`: cookie CSRF para clientes de primera parte; no autentica por sí sola.
 
 ### Flujo de autenticación de primera parte (`routes/api.php`)
-- `POST /api/v1/auth/register`: recibe `name`, `email`, `password` e `invitation_token`. Exige invitación válida no expirada, crea la cuenta con estado `active` y rol `user` (ignorando roles enviados por cliente), consume la invitación de forma atómica y establece sesión de primera parte (HTTP 201).
+- `POST /api/v1/auth/register`: recibe `name`, `email`, `password` (no puede contener el byte nulo `\0`) e `invitation_token`. Exige invitación válida no expirada, crea la cuenta con estado `active` y rol `user` (ignorando roles enviados por cliente), consume la invitación de forma atómica y establece sesión de primera parte (HTTP 201).
 - `POST /api/v1/auth/login`: recibe `email` y `password`. Autentica cuentas en estado `active`, rota la sesión, actualiza `last_login_at` y devuelve la identidad mínima (HTTP 200). Rechaza credenciales inválidas y cuentas inactivas con error genérico (HTTP 422).
-- `GET /api/v1/auth/me`: requiere sesión activa de Sanctum (`auth:sanctum`). Devuelve el usuario autenticado (`id`, `name`, `email`, `status`, `role`). Solicitudes anónimas o con cuenta inactiva devuelven HTTP 401.
+- `GET /api/v1/auth/me`: requiere sesión activa de Sanctum (`auth:sanctum`). Devuelve el usuario autenticado (`id`, `name`, `email`, `status`, `role`, `has_password`, `google_linked`). Solicitudes anónimas o con cuenta inactiva devuelven HTTP 401.
 - `POST /api/v1/auth/logout`: requiere sesión autenticada. Cierra la sesión web, la invalida y regenera el token CSRF (HTTP 204).
 
 Las rutas de autenticación aplican middleware `web` y validación estricta. `register` y `login` comparten un límite de 10 peticiones por minuto por IP (`throttle:auth`); `me` y `logout` usan un límite aparte de 120 por minuto por cuenta (`throttle:session`).
+
+### Google
+
+Endpoints para el flujo de autenticación federada con Google OAuth y gestión de identidades vinculadas (`routes/auth/google.php` y `routes/account/identities.php`).
+
+#### Endpoints de flujo OAuth (`/api/v1/auth/google`)
+
+Aplican middleware `web` y `throttle:auth` (10 peticiones por minuto por IP).
+
+- `POST /api/v1/auth/google/invitation`: prepara el registro federado guardando el token de invitación en la sesión del servidor para el posterior redireccionamiento a Google.
+  - Middleware: `web` y `throttle:auth` (10 peticiones por minuto por IP).
+  - Cuerpo JSON:
+    - `invitation_token`: cadena obligatoria (token de invitación en claro de 64 caracteres).
+  - Comportamiento:
+    - Guarda el token en la sesión del servidor para el siguiente registro con Google (`intent=register`).
+    - No revela si la invitación es válida ni comprueba su vigencia en este paso (prevención de enumeración de invitaciones). La validación formal y el consumo atómico se realizan en el callback de Google.
+  - Respuesta: HTTP 204 No Content.
+  - Errores: HTTP 419 (CSRF), HTTP 422 (error de validación en el cuerpo), HTTP 429 (límite de peticiones).
+
+- `GET /api/v1/auth/google/redirect`: inicia el flujo OAuth guardando la intención en la sesión y redirigiendo a la pantalla de consentimiento de Google.
+  - Parámetros de consulta (query string):
+    - `intent`: cadena opcional (`login` [por defecto], `register`, `link`).
+    - Ya no acepta `invitation_token` en la consulta; si se envía dicho parámetro en la query string, responde HTTP 422 Unprocessable Entity.
+  - Comportamiento:
+    - Si Google no está configurado (`client_id` vacío o no definido), redirige inmediatamente a `config('platform.auth.google_return_url')` con `?google=error&code=not_configured` sin llamar al proveedor.
+    - Si `intent=link`: exige una sesión activa de un usuario autenticado. Sin sesión, redirige a la URL de retorno con `?google=error&code=unauthenticated`.
+    - Si `intent=register`: requiere que el token de invitación haya sido guardado previamente en la sesión mediante `POST /api/v1/auth/google/invitation`. Sin token guardado en sesión, vuelve redirigiendo a la URL de retorno con `?google=error&code=not_allowed` sin enviar al usuario a Google.
+    - Guarda en la sesión la intención (`intent`) y redirige (HTTP 302) a Google con el parámetro `state` (protección CSRF) y los scopes OpenID Connect: `openid email profile`.
+  - Respuesta: HTTP 302 Found (redirección a Google o a la URL de retorno ante error previo).
+  - Errores: HTTP 422 (si se incluye `invitation_token` en la consulta), HTTP 429 (límite de peticiones).
+
+- `GET /api/v1/auth/google/callback`: receptor del retorno de Google tras la autorización del usuario.
+  - Parámetros de consulta recibidos de Google: `code`, `state` (o parámetros de error del proveedor).
+  - Comportamiento:
+    - Valida `state` frente al almacenado en sesión. Si `state` es inválido, el usuario cancela en la pantalla de consentimiento o se produce un error del proveedor, redirige con `?google=error&code=provider_error`.
+    - Si Google no está configurado: redirige a la URL de retorno con `?google=error&code=not_configured`.
+    - Obtiene el perfil del usuario mediante Socialite. Requisito común e ineludible: el correo debe venir verificado (`email_verified = true`); si no lo está, redirige con `?google=error&code=email_not_verified`.
+    - Procesa según la intención (`intent`):
+      - `intent=login`:
+        - Identidad (`sub`) ya vinculada a una cuenta `active`: inicia sesión (rota la sesión, almacena `session_version`, actualiza `last_login_at` y `last_used_at` en `user_identities`) y redirige con `?google=ok&action=login`.
+        - Cuenta vinculada no activa (`disabled` o `deleted`): redirige con `?google=error&code=not_allowed`.
+        - Identidad no vinculada: redirige con `?google=error&code=not_allowed` (mismo código genérico que el caso anterior: no permite saber si existe una cuenta con ese correo). **Nunca se vincula automáticamente por coincidencia de correo.**
+      - `intent=register`:
+        - Exige invitación válida y no expirada para el correo de Google (misma validación que el registro con contraseña).
+        - Si es válida y el correo no está en uso por una cuenta no eliminada: crea la cuenta con estado `active`, rol `user`, sin contraseña (`password = null`), `email_verified_at` fijado, crea la identidad en `user_identities` y consume la invitación en una sola transacción atómica; inicia sesión (rota sesión, guarda `session_version` y `last_login_at`), audita `identity.user.registered_with_google` (actor y objetivo = usuario, sin correo ni `sub` en metadatos) y redirige con `?google=ok&action=registered`.
+        - Si la invitación no es válida, ha expirado, ya fue consumida o el correo ya pertenece a una cuenta no eliminada: redirige con `?google=error&code=not_allowed`.
+      - `intent=link`:
+        - Con sesión iniciada: vincula la identidad a la cuenta actual registrando `linked_at` y `provider_email`, audita `identity.google.linked` (actor y objetivo = usuario, sin correo ni `sub` en metadatos) y redirige con `?google=ok&action=linked`. No exige que los correos coincidan.
+        - Si la identidad de Google ya pertenece a otra cuenta o la cuenta actual ya tiene otra identidad de Google vinculada: redirige con `?google=error&code=already_linked`.
+    - Siempre termina en una redirección (HTTP 302) a `config('platform.auth.google_return_url')` (por defecto `/console`) añadiendo los parámetros en query string. **Nunca devuelve datos del usuario ni tokens en la URL.**
+  - Respuesta: HTTP 302 Found.
+  - Errores: HTTP 429.
+
+#### Tabla de valores de retorno de Google callback
+
+La redirección final desde el callback siempre apunta a `config('platform.auth.google_return_url')` añadiendo uno de los siguientes conjuntos de parámetros en la query string:
+
+| Tipo | Parámetro y valor | Significado |
+| --- | --- | --- |
+| Éxito | `?google=ok&action=login` | Inicio de sesión exitoso con una identidad de Google vinculada a una cuenta activa. |
+| Éxito | `?google=ok&action=registered` | Registro exitoso de una nueva cuenta mediante Google consumiendo una invitación válida. |
+| Éxito | `?google=ok&action=linked` | Vinculación exitosa de la identidad de Google a la cuenta del usuario autenticado. |
+| Error | `?google=error&code=not_configured` | Google OAuth no está configurado en el servidor (`GOOGLE_CLIENT_ID` vacío o ausente). |
+| Error | `?google=error&code=unauthenticated` | Se intentó vincular Google (`intent=link`) sin una sesión activa previa. |
+| Error | `?google=error&code=email_not_verified` | El correo devuelto por Google no está marcado como verificado (`email_verified = false`). |
+| Error | `?google=error&code=not_allowed` | Acceso o registro no permitido (código uniforme contra enumeración): en `login`, identidad no vinculada o cuenta asociada no activa; en `register`, invitación no válida o correo ya en uso. |
+| Error | `?google=error&code=already_linked` | En `intent=link`, la identidad de Google ya pertenece a otra cuenta o la cuenta actual ya tiene una identidad de Google vinculada. |
+| Error | `?google=error&code=provider_error` | Error de comunicación con Google, parámetro `state` inválido o ausente (fallo CSRF), o usuario que canceló el consentimiento. |
+
+#### Identidades de la cuenta (`/api/v1/account/identities`)
+
+Aplican middleware `web`, `account.session`, `auth:sanctum` y `throttle:session` (120 peticiones por minuto por cuenta).
+
+- `GET /api/v1/account/identities`: lista las identidades externas vinculadas a la cuenta del usuario autenticado. **Nunca expone `provider_subject` ni datos internos.**
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": [
+        {
+          "provider": "google",
+          "provider_email": "usuario@gmail.com",
+          "linked_at": "2026-10-12T19:00:00Z",
+          "last_used_at": "2026-10-12T19:05:00Z"
+        }
+      ]
+    }
+    ```
+  - Errores: HTTP 401 (sin sesión válida o cuenta inactiva), HTTP 429.
+
+- `DELETE /api/v1/account/identities/google`: desvincula la identidad de Google de la cuenta autenticada. Aplica adicionalmente `throttle:sensitive` (6 peticiones por minuto por cuenta).
+  - Comportamiento:
+    - Es una operación idempotente si el usuario no tiene ninguna identidad de Google vinculada (devuelve HTTP 204).
+    - Si la cuenta no tiene contraseña (`has_password: false`), rechaza la desvinculación respondiendo HTTP 409 Conflict (`{ "message": "..." }`) para evitar dejar la cuenta sin ningún mecanismo de acceso.
+    - Si la cuenta tiene contraseña, elimina el registro en `user_identities`, audita `identity.google.unlinked` (actor y objetivo = usuario, sin correo ni `sub` en metadatos) y devuelve HTTP 204 No Content.
+  - Respuesta: HTTP 204 No Content.
+  - Errores: HTTP 401, HTTP 409 (la cuenta no tiene contraseña configurada), HTTP 419 (CSRF), HTTP 429.
+
+### Contraseña y sesiones
+
+Endpoints para modificación de contraseñas, revocación de sesiones concurrentes y restablecimiento de contraseña de un solo uso (`routes/account/password.php`, `routes/admin/password_resets.php` y `routes/auth/password.php`).
+
+- `PUT /api/v1/account/password`: cambio o establecimiento de contraseña desde la cuenta autenticada.
+  - Middleware: `web`, `account.session`, `auth:sanctum`, `throttle:session` y `throttle:sensitive` (6 peticiones por minuto por cuenta).
+  - Cuerpo JSON:
+    - `current_password`: cadena opcional/condicional. Obligatoria si la cuenta ya tiene contraseña configurada; si la cuenta fue creada con Google (`has_password: false`), no se exige.
+    - `password`: cadena obligatoria (mínimo 12 caracteres, máximo 255 caracteres). La nueva contraseña no puede ser idéntica a la actual ni contener el byte nulo (`\0`) (HTTP 422).
+    - `password_confirmation`: cadena obligatoria (debe coincidir con `password`).
+  - Comportamiento:
+    - Responde HTTP 401 Unauthorized si la sesión que realiza la petición ya había sido revocada previamente (la versión de sesión se comprueba bajo bloqueo).
+    - Si la cuenta ya tiene contraseña y `current_password` no se envía o es incorrecta, responde HTTP 422 con error en el campo `current_password`.
+    - Si la cuenta fue creada con Google (`has_password = false`), establece la contraseña sin pedir la actual.
+    - La nueva contraseña no puede ser igual a la actual ni contener el byte nulo (HTTP 422).
+    - Cambiar la contraseña anula cualquier token de restablecimiento pendiente de esa cuenta (eliminándolo de `password_reset_tokens`).
+    - Incrementa `session_version` en base de datos y actualiza la versión de sesión en la sesión actual, manteniéndola viva mientras se revocan inmediatamente todas las demás sesiones abiertas del usuario.
+    - Audita `identity.user.password_changed` (si ya tenía contraseña) o `identity.user.password_set` (si se fija por primera vez).
+  - Respuesta: HTTP 204 No Content.
+  - Errores: HTTP 401 (sin sesión válida, cuenta inactiva o sesión ya revocada), HTTP 419, HTTP 422 (error de validación, byte nulo o contraseña actual errónea), HTTP 429.
+
+- `POST /api/v1/account/sessions/revoke-others`: revoca todas las demás sesiones activas del usuario en otros dispositivos.
+  - Middleware: `web`, `account.session`, `auth:sanctum`, `throttle:session` y `throttle:sensitive` (6 peticiones por minuto por cuenta).
+  - Cuerpo JSON: Vacío.
+  - Comportamiento: Responde HTTP 401 Unauthorized si la sesión que realiza la petición ya había sido revocada previamente (la versión de sesión se comprueba bajo bloqueo). Incrementa `session_version` en base de datos y actualiza la versión en la sesión actual, cerrando de forma inmediata todas las demás sesiones activas. Audita `identity.user.sessions_revoked`.
+  - Respuesta: HTTP 204 No Content.
+  - Errores: HTTP 401 (sin sesión válida, cuenta inactiva o sesión ya revocada), HTTP 419, HTTP 429.
+
+- `POST /api/v1/admin/users/{user}/password-reset`: emisión administrativa de un token de restablecimiento de contraseña de un solo uso.
+  - Middleware: `web`, `account.session`, `auth:sanctum`, `can:platform.admin` y `throttle:session` (120 peticiones por minuto por cuenta).
+  - Parámetros de ruta: `user` (UUID).
+  - Cuerpo JSON: Vacío.
+  - Comportamiento:
+    - Solo permitido para cuentas en estado `active`. Si la cuenta está en otro estado o eliminada, responde HTTP 409 Conflict (`{ "message": "..." }`).
+    - Emite un token de un solo uso de 64 caracteres. Almacena únicamente su hash SHA-256 en la tabla `password_reset_tokens` mediante el broker de contraseñas de Laravel.
+    - Válido durante el tiempo configurado en `config('platform.auth.password_reset_ttl_minutes')` (por defecto 60 minutos).
+    - Emitir un nuevo token invalida y sobrescribe de forma inmediata cualquier token anterior para ese usuario.
+    - El token en claro **solo se devuelve una vez** en la respuesta de este endpoint.
+    - Audita `identity.user.password_reset_issued` (actor = administrador).
+  - Respuesta HTTP 201 Created:
+    ```json
+    {
+      "token": "4a2f8b...",
+      "expires_at": "2026-10-12T20:02:00Z"
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 404 (UUID mal formado o inexistente), HTTP 409 (cuenta no activa), HTTP 419, HTTP 429.
+
+- `POST /api/v1/auth/password/reset`: consumo público del token de restablecimiento para asignar una nueva contraseña.
+  - Middleware: `web` y `throttle:auth` (10 peticiones por minuto por IP). No requiere sesión previa.
+  - Cuerpo JSON:
+    - `email`: cadena obligatoria (correo electrónico registrado de la cuenta).
+    - `token`: cadena obligatoria (token de 64 caracteres emitido por el administrador).
+    - `password`: cadena obligatoria (mínimo 12 caracteres, máximo 255 caracteres; no puede contener el byte nulo `\0`).
+    - `password_confirmation`: cadena obligatoria (debe coincidir con `password`).
+  - Comportamiento:
+    - Si el token es inválido, caducado o ya usado, o si el correo no existe o la cuenta no está en estado `active`, responde HTTP 422 Unprocessable Entity con el **mismo mensaje genérico de error en el campo `token`**, impidiendo cualquier enumeración de usuarios.
+    - La nueva contraseña no puede contener el byte nulo (`\0`) (HTTP 422).
+    - En caso de éxito: actualiza la contraseña de la cuenta, incrementa `session_version` en base de datos (revocando todas las sesiones existentes en todos los dispositivos), consume el token eliminándolo de `password_reset_tokens` y audita `identity.user.password_reset_completed` (actor = sistema, objetivo = el usuario). **No inicia sesión automáticamente.**
+  - Respuesta: HTTP 204 No Content.
+  - Errores: HTTP 419 (CSRF), HTTP 422 (error de validación estándar de Laravel o byte nulo), HTTP 429.
 
 ### Aplicaciones para el usuario autenticado (`/api/v1/applications`)
 
@@ -500,3 +658,50 @@ Para verificar el ciclo completo de gestión de aplicaciones y control de acceso
 7. **Ver las entradas en auditoría**:
    - Iniciar sesión como administrador y acceder a la vista **Admin · Auditoría**.
    - **Resultado esperado**: La tabla muestra los eventos registrados en las operaciones anteriores con sus marcas temporales UTC, actor, objetivo y resultado: creación de la aplicación, concesión de acceso al usuario y actualización de estado de la aplicación. Al pulsar "Ver" en cada fila, el modal expone los metadatos contextuales higienizados de cada acción.
+
+## Recorrido manual de la Fase 4 desde la consola de pruebas
+
+Para verificar de forma interactiva en la consola de pruebas (`http://localhost:8000/console`) los flujos de cambio de contraseña, revocación de sesiones, restablecimiento administrativo y autenticación con Google:
+
+1. **Cambiar la contraseña en "Mi cuenta" y comprobar que otra sesión abierta se cierra**:
+   - Abrir dos sesiones simultáneas con la misma cuenta de usuario (por ejemplo, en una ventana normal del navegador y en una ventana de incógnito).
+   - En la primera ventana, acceder a la vista **Mi cuenta**, localizar el formulario "Cambiar contraseña", introducir la contraseña actual y definir una nueva contraseña (mínimo 12 caracteres) con su confirmación (`PUT /api/v1/account/password`).
+   - Pulsar "Actualizar contraseña".
+   - **Resultado esperado**: Notificación de éxito en la primera ventana y la sesión actual se mantiene abierta. En la segunda ventana (de incógnito), realizar cualquier acción o recargar la página: la petición responde HTTP 401 Unauthorized y la sesión queda invalidada de inmediato debido a la rotación de `session_version`.
+
+2. **Cerrar las demás sesiones**:
+   - Iniciar sesión nuevamente con el usuario en dos ventanas diferentes del navegador.
+   - En la primera ventana, acceder a la vista **Mi cuenta** y localizar la sección "Sesiones activas".
+   - Pulsar el botón "Cerrar las demás sesiones" (`POST /api/v1/account/sessions/revoke-others`).
+   - **Resultado esperado**: Notificación de éxito HTTP 204 No Content en la primera ventana (la sesión en uso continúa activa). En la segunda ventana, al pulsar cualquier botón o recargar, el servidor responde HTTP 401 Unauthorized y la sesión se cierra automáticamente.
+
+3. **Como administrador, emitir un restablecimiento para un usuario y usar el token en "Acceso"**:
+   - Iniciar sesión en la consola con una cuenta de rol `admin` y navegar a la vista **Admin · Usuarios**.
+   - En la lista de usuarios, localizar una cuenta en estado `active` y pulsar la acción "Restablecer contraseña" (`POST /api/v1/admin/users/{user}/password-reset`).
+   - **Resultado esperado**: Notificación de éxito HTTP 201 Created que muestra una única vez el token en claro de 64 caracteres generado y su fecha de expiración (`expires_at`). Copiar el token.
+   - Cerrar sesión de administrador (o abrir una ventana limpia) y acceder a la vista **Acceso** en la sección "Restablecer contraseña".
+   - Rellenar el formulario con el correo del usuario, el token de 64 caracteres copiado y la nueva contraseña con su confirmación (`POST /api/v1/auth/password/reset`). Pulsar "Restablecer contraseña".
+   - **Resultado esperado**: Notificación de éxito HTTP 204 No Content. La contraseña se actualiza, todas las sesiones abiertas previas del usuario se revocan y el token queda consumido. Iniciar sesión a continuación en el formulario de acceso con el correo y la nueva contraseña responde HTTP 200 OK.
+
+4. **Con Google configurado: vincular Google, salir, entrar con Google**:
+   - Asegurarse de que `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` están configurados en `.env`.
+   - Iniciar sesión en la consola con una cuenta activa con contraseña y acceder a la vista **Mi cuenta**.
+   - En la sección "Identidades externas", pulsar el botón "Vincular cuenta de Google" (`GET /api/v1/auth/google/redirect?intent=link`).
+   - En la pantalla de consentimiento de Google, autorizar el acceso con una cuenta de Google que tenga el correo verificado.
+   - **Resultado esperado**: Redirección de retorno a la consola con los parámetros `?google=ok&action=linked`. En la vista "Mi cuenta", la tarjeta de Google pasa a estado vinculada (`google_linked: true`), mostrando el correo reportado por Google y la fecha de vinculación.
+   - Pulsar "Cerrar sesión" en la cabecera (`POST /api/v1/auth/logout`).
+   - En la vista **Acceso**, pulsar el botón "Continuar con Google" (`GET /api/v1/auth/google/redirect?intent=login`).
+   - Seleccionar la misma cuenta de Google en la ventana de autorización.
+   - **Resultado esperado**: Redirección de retorno con `?google=ok&action=login`. La sesión se inicia automáticamente en la consola y se carga la interfaz de usuario autenticado.
+
+5. **Invitar un correo de Google y registrarse con Google usando la invitación**:
+   - Como administrador (en **Admin · Invitaciones** o mediante el comando `php artisan aether:invite nuevo_google@ejemplo.com`), generar una invitación para una dirección de correo de Google que no exista todavía en el sistema. Copiar el token de invitación de 64 caracteres.
+   - En una ventana sin sesión activa, acceder a la vista **Acceso** en la consola, sección "Registrarse con invitación".
+   - Introducir el token de invitación y pulsar el botón "Registrarme con Google usando esta invitación". La consola valida que el token no esté vacío, envía `POST /api/v1/auth/google/invitation` con el cuerpo `{"invitation_token": "..."}` para guardarlo en la sesión del servidor (sin exponer el token en la URL ni guardarlo en almacenamiento del navegador), y tras recibir HTTP 204 No Content navega a `GET /api/v1/auth/google/redirect?intent=register` (sin el token en la consulta).
+   - Completar el flujo en Google iniciando sesión con la cuenta de correo invitada.
+   - **Resultado esperado**: Redirección a la consola con `?google=ok&action=registered`. La cuenta queda creada en estado `active` con rol `user`, sin contraseña local (`has_password: false`), con la identidad de Google vinculada y la invitación consumida. La sesión se inicia automáticamente en la consola. En **Mi cuenta**, el usuario puede establecer una contraseña local cuando lo desee sin necesidad de introducir una contraseña actual.
+
+6. **Intentar entrar con una cuenta de Google no vinculada y ver el aviso genérico**:
+   - Sin sesión activa en la consola, ir a la vista **Acceso** y pulsar "Continuar con Google" (`GET /api/v1/auth/google/redirect?intent=login`).
+   - En la pantalla de Google, seleccionar una cuenta de Google que nunca haya sido vinculada a una cuenta de Aether y que no posea una invitación previa aceptada.
+   - **Resultado esperado**: Redirección de retorno a la consola con los parámetros `?google=error&code=not_allowed`. La interfaz muestra un aviso genérico informando de que el acceso no está permitido, sin revelar si el correo existe o no en la plataforma (prevención de enumeración de cuentas).
