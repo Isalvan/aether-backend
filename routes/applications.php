@@ -1,4 +1,8 @@
 <?php
 
-// Rutas de usuario de aplicaciones: se cargan desde routes/api.php dentro del grupo /api/v1/applications,
-// ya protegido con sesion valida.
+use Illuminate\Support\Facades\Route;
+use Platform\Applications\Http\Controllers\ApplicationController;
+
+Route::get('/', [ApplicationController::class, 'index']);
+Route::post('/{key}/activation', [ApplicationController::class, 'activate']);
+Route::delete('/{key}/activation', [ApplicationController::class, 'deactivate']);

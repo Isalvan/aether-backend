@@ -5,6 +5,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Platform\Applications\Http\Middleware\EnsureApplicationAccess;
 use Platform\Identity\Http\Middleware\EnsureAccountSessionIsValid;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -20,12 +21,17 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectGuestsTo(fn (): ?string => null);
         $middleware->alias([
             'account.session' => EnsureAccountSessionIsValid::class,
+            'app.access' => EnsureApplicationAccess::class,
         ]);
         // Laravel adelanta la autenticación por prioridad; la sesión de cuenta debe evaluarse antes
         // para invalidar también las sesiones de cuentas eliminadas.
         $middleware->prependToPriorityList(
             before: AuthenticatesRequests::class,
             prepend: EnsureAccountSessionIsValid::class,
+        );
+        $middleware->appendToPriorityList(
+            after: AuthenticatesRequests::class,
+            append: EnsureApplicationAccess::class,
         );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
