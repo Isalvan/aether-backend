@@ -23,6 +23,7 @@
         <button type="button" class="nav-item active" data-view="auth">Acceso</button>
         <button type="button" class="nav-item" data-view="account">Mi cuenta</button>
         <button type="button" class="nav-item" data-view="my-apps">Mis aplicaciones</button>
+        <button type="button" class="nav-item hidden" id="nav-item-notifications" data-view="notifications">Notificaciones</button>
 
         <div id="admin-nav-group" class="admin-only hidden">
           <div class="nav-group-title">Administración</div>
@@ -30,6 +31,7 @@
           <button type="button" class="nav-item" data-view="admin-invitations">Admin · Invitaciones</button>
           <button type="button" class="nav-item" data-view="admin-apps">Admin · Aplicaciones</button>
           <button type="button" class="nav-item" data-view="admin-audit">Admin · Auditoría</button>
+          <button type="button" class="nav-item" data-view="admin-events">Admin · Eventos</button>
         </div>
 
         <div class="nav-group-title">Sistema</div>
@@ -266,6 +268,64 @@
             </div>
             <div id="my-apps-empty" class="empty-state hidden">No hay aplicaciones disponibles en este momento.</div>
             <div id="my-apps-grid" class="apps-grid"></div>
+          </div>
+        </section>
+
+        <!-- VISTA: NOTIFICACIONES -->
+        <section id="view-notifications" class="view-section">
+          <div class="card">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Notificaciones</h2>
+                <p class="card-desc">Bandeja de notificaciones del usuario (GET /api/v1/notifications · Fase 5).</p>
+              </div>
+              <div class="form-actions mt-0">
+                <button type="button" id="btn-read-all-notifications" class="btn btn-sm btn-outline">Marcar todas como leídas</button>
+                <button type="button" id="btn-refresh-notifications" class="btn btn-sm btn-outline">Actualizar</button>
+              </div>
+            </div>
+
+            <!-- Filtros de notificaciones -->
+            <form id="form-filter-notifications" class="filter-bar">
+              <div class="filter-group flex-align-center">
+                <label class="checkbox-label mt-0" for="filter-notifications-unread">
+                  <input type="checkbox" id="filter-notifications-unread">
+                  <span>Solo no leídas</span>
+                </label>
+              </div>
+              <div class="filter-actions">
+                <button type="submit" class="btn btn-sm btn-primary">Filtrar</button>
+                <button type="button" id="btn-reset-notifications-filter" class="btn btn-sm btn-outline">Limpiar</button>
+              </div>
+            </form>
+
+            <!-- Tabla de notificaciones -->
+            <div class="table-responsive">
+              <table class="table" id="table-notifications">
+                <thead>
+                  <tr>
+                    <th>Título</th>
+                    <th>Cuerpo</th>
+                    <th>Origen</th>
+                    <th>Tipo</th>
+                    <th>Fecha</th>
+                    <th>Estado</th>
+                    <th>URL de acción</th>
+                    <th class="text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-notifications"></tbody>
+              </table>
+            </div>
+
+            <!-- Paginación de notificaciones -->
+            <div class="pagination-bar" id="pagination-notifications">
+              <span class="pagination-info" id="notifications-page-info">Página 1</span>
+              <div class="pagination-controls">
+                <button type="button" id="notifications-prev-btn" class="btn btn-sm btn-outline" disabled>Anterior</button>
+                <button type="button" id="notifications-next-btn" class="btn btn-sm btn-outline" disabled>Siguiente</button>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -678,6 +738,199 @@
                 <button type="button" id="audit-prev-btn" class="btn btn-sm btn-outline" disabled>Anterior</button>
                 <button type="button" id="audit-next-btn" class="btn btn-sm btn-outline" disabled>Siguiente</button>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VISTA: ADMIN · EVENTOS -->
+        <section id="view-admin-events" class="view-section">
+          <!-- Bloque 1: Resumen del broker y outbox -->
+          <div class="card mb-4">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Resumen de eventos</h2>
+                <p class="card-desc">Estado del broker RabbitMQ, bandeja de salida y consumidores registrados (GET /api/v1/admin/events/summary · Fase 5).</p>
+              </div>
+              <div class="form-actions mt-0 flex-align-center">
+                <a href="http://localhost:15672" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline">Panel de RabbitMQ (15672)</a>
+                <button type="button" id="btn-refresh-events-summary" class="btn btn-sm btn-outline">Actualizar</button>
+              </div>
+            </div>
+
+            <!-- Estado del broker -->
+            <div class="mb-3 flex-align-center" style="gap: 8px;">
+              <strong>Estado del broker:</strong>
+              <span id="events-broker-status" class="badge badge-outline">Comprobando...</span>
+            </div>
+
+            <!-- Contadores de bandeja de salida -->
+            <div class="events-stats-grid">
+              <div class="events-stat-card">
+                <span class="events-stat-label">Bandeja: Pendientes</span>
+                <span id="outbox-stat-pending" class="events-stat-value">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Bandeja: Reintentando</span>
+                <span id="outbox-stat-retrying" class="events-stat-value">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Bandeja: Publicados</span>
+                <span id="outbox-stat-published" class="events-stat-value">—</span>
+              </div>
+            </div>
+
+            <!-- Tabla de consumidores -->
+            <h3 class="text-sm mt-3 mb-1" style="font-weight: 700;">Consumidores registrados</h3>
+            <div class="table-responsive">
+              <table class="table" id="table-events-consumers">
+                <thead>
+                  <tr>
+                    <th>Consumidor</th>
+                    <th>Eventos suscritos</th>
+                    <th>Mensajes en cola</th>
+                    <th>Mensajes fallidos</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-events-consumers"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Bloque 2: Evento de prueba -->
+          <div class="card mb-4">
+            <div class="card-header">
+              <h2>Evento de prueba</h2>
+              <p class="card-desc">Emisión del evento platform.system.test para verificar publicación y consumidores (POST /api/v1/admin/events/test · Fase 5).</p>
+            </div>
+            <form id="form-test-event" class="form-horizontal">
+              <div class="form-group flex-grow">
+                <label for="test-event-fail-seconds">Fallar durante (segundos)</label>
+                <input type="number" id="test-event-fail-seconds" class="form-control" value="0" min="0" max="600" required>
+                <p class="text-xs text-muted mt-1">Con 0, el evento se procesa y recibirás una notificación. Con un valor mayor, el consumidor falla hasta que pase ese tiempo: tras los reintentos el mensaje aparecerá en Mensajes fallidos y podrás reprocesarlo.</p>
+              </div>
+              <div class="form-actions">
+                <button type="submit" id="btn-submit-test-event" class="btn btn-primary">Enviar evento de prueba</button>
+              </div>
+            </form>
+
+            <div id="test-event-result" class="token-alert hidden">
+              <div class="token-alert-header">
+                <strong>Evento de prueba enviado</strong>
+                <span class="badge badge-accepted">202 Accepted</span>
+              </div>
+              <p class="text-sm">Identificador del evento emitido (event_id):</p>
+              <div class="token-copy-box">
+                <input type="text" id="display-test-event-id" class="form-control font-mono" readonly>
+                <button type="button" id="btn-copy-test-event-id" class="btn btn-secondary">Copiar ID</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bloque 3: Bandeja de salida (Outbox) -->
+          <div class="card mb-4">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Bandeja de salida (Transactional Outbox)</h2>
+                <p class="card-desc">Historial ordenado de eventos generados en la plataforma (GET /api/v1/admin/events/outbox · Fase 5).</p>
+              </div>
+              <button type="button" id="btn-refresh-outbox" class="btn btn-sm btn-outline">Recargar</button>
+            </div>
+
+            <!-- Filtros de outbox -->
+            <form id="form-filter-outbox" class="filter-bar">
+              <div class="filter-group">
+                <label for="filter-outbox-status">Estado</label>
+                <select id="filter-outbox-status" class="form-control form-control-sm">
+                  <option value="">Todos los estados</option>
+                  <option value="pending">Pendiente (pending)</option>
+                  <option value="retrying">Reintentando (retrying)</option>
+                  <option value="published">Publicado (published)</option>
+                </select>
+              </div>
+
+              <div class="filter-group flex-grow">
+                <label for="filter-outbox-event-name">Nombre de evento</label>
+                <input type="text" id="filter-outbox-event-name" class="form-control form-control-sm" placeholder="platform.system.test...">
+              </div>
+
+              <div class="filter-actions">
+                <button type="submit" class="btn btn-sm btn-primary">Filtrar</button>
+                <button type="button" id="btn-reset-outbox-filter" class="btn btn-sm btn-outline">Limpiar</button>
+              </div>
+            </form>
+
+            <div class="table-responsive">
+              <table class="table" id="table-events-outbox">
+                <thead>
+                  <tr>
+                    <th>Evento y versión</th>
+                    <th>Productor</th>
+                    <th>Estado</th>
+                    <th>Intentos</th>
+                    <th>Último error</th>
+                    <th>Ocurrió</th>
+                    <th>Publicado</th>
+                    <th>ID</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-events-outbox"></tbody>
+              </table>
+            </div>
+
+            <div class="pagination-bar" id="pagination-events-outbox">
+              <span class="pagination-info" id="outbox-page-info">Página 1</span>
+              <div class="pagination-controls">
+                <button type="button" id="outbox-prev-btn" class="btn btn-sm btn-outline" disabled>Anterior</button>
+                <button type="button" id="outbox-next-btn" class="btn btn-sm btn-outline" disabled>Siguiente</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bloque 4: Mensajes fallidos (Dead-Letter) -->
+          <div class="card">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Mensajes fallidos</h2>
+                <p class="card-desc">Mensajes en colas de fallos tras agotar reintentos (GET /api/v1/admin/events/failed · Fase 5).</p>
+              </div>
+              <button type="button" id="btn-refresh-failed-events" class="btn btn-sm btn-outline">Recargar</button>
+            </div>
+
+            <!-- Filtros de mensajes fallidos -->
+            <form id="form-filter-failed-events" class="filter-bar">
+              <div class="filter-group flex-grow">
+                <label for="filter-failed-consumer">Consumidor</label>
+                <select id="filter-failed-consumer" class="form-control form-control-sm">
+                  <option value="">Todos</option>
+                </select>
+              </div>
+
+              <div class="filter-actions">
+                <button type="submit" class="btn btn-sm btn-primary">Filtrar</button>
+                <button type="button" id="btn-reset-failed-filter" class="btn btn-sm btn-outline">Limpiar</button>
+              </div>
+            </form>
+
+            <div id="alert-failed-truncated" class="alert alert-warning hidden">
+              Se muestran solo los primeros mensajes de cada cola.
+            </div>
+
+            <div class="table-responsive">
+              <table class="table" id="table-events-failed">
+                <thead>
+                  <tr>
+                    <th>Consumidor</th>
+                    <th>Evento y versión</th>
+                    <th>Entregas</th>
+                    <th>Error</th>
+                    <th>Falló el</th>
+                    <th>Veces reprocesado</th>
+                    <th>ID</th>
+                    <th class="text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-events-failed"></tbody>
+              </table>
             </div>
           </div>
         </section>

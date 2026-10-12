@@ -65,3 +65,4 @@ La Fase 5 de `aether-backend` introduce la infraestructura de eventos de integra
 - Configuración de pruebas aislada mediante el prefijo `aether_testing` y reintentos inmediatos (`[0, 0]`), asegurando independencia respecto a las colas de desarrollo.
 - Especificación OpenAPI documentada mediante atributos PHP para las rutas de eventos y notificaciones.
 - Documentación técnica actualizada: `DATABASE.md`, `docs/API.md`, `docs/SECURITY.md`, `docs/DEVELOPMENT.md`, `docs/OPERATIONS.md`, `docs/decisions/README.md`.
+- Verificación local del 2026-10-12 y revisión independiente de fiabilidad y seguridad: ver `STATUS.md` y el apartado de eventos de `docs/SECURITY.md`, que recoge los límites aceptados.

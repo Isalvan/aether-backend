@@ -104,6 +104,8 @@ Junto al contenedor `app`, el entorno local incorpora tres servicios adicionales
 - `consumers`: ejecuta el worker continuo de consumo de eventos de integración (`php artisan aether:events:consume`).
 - `scheduler`: ejecuta el despachador de tareas programadas de Laravel (`php artisan schedule:work`), que invoca periódicamente las tareas de purga.
 
+Los procesos `outbox` y `consumers` son de larga duración y cargan el código al arrancar: tras cambiar código PHP, la configuración o `.env`, hay que ejecutar `docker compose restart outbox consumers scheduler`.
+
 Para monitorizar sus registros en tiempo real:
 ```sh
 docker compose logs -f outbox consumers

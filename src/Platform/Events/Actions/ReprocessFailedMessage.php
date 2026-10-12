@@ -2,12 +2,13 @@
 
 namespace Platform\Events\Actions;
 
-use Illuminate\Support\Facades\DB;
 use Platform\Audit\Actions\RecordAuditEntry;
+use Platform\Audit\Models\AuditEntry;
 use Platform\Events\Broker\DeadLetters;
 use Platform\Events\Broker\Topology;
 use Platform\Events\Exceptions\FailedMessageNotFound;
 use Platform\Identity\Models\User;
+use Throwable;
 
 class ReprocessFailedMessage
 {
@@ -24,14 +25,24 @@ class ReprocessFailedMessage
             throw new FailedMessageNotFound;
         }
 
-        DB::transaction(function () use ($consumer, $messageId, $actor, $ipAddress, $item): void {
-            // Si la escritura de auditoría falla, no se toca el mensaje del broker.
-            $this->audit->execute('events.message.reprocessed', $actor, metadata: [
-                'consumer' => $consumer, 'message_id' => $messageId, 'event_name' => $item['event_name'],
-            ], ipAddress: $ipAddress);
-            if (! $this->deadLetters->reprocess($consumer, $messageId)) {
-                throw new FailedMessageNotFound;
-            }
-        });
+        $metadata = ['consumer' => $consumer, 'message_id' => $messageId, 'event_name' => $item['event_name']];
+        // La auditoría se confirma antes de tocar el broker: base de datos y RabbitMQ no comparten transacción,
+        // y es preferible un intento auditado de más que una operación sin rastro.
+        $this->audit->execute('events.message.reprocessed', $actor, metadata: $metadata, ipAddress: $ipAddress);
+
+        try {
+            $done = $this->deadLetters->reprocess($consumer, $messageId);
+        } catch (Throwable $exception) {
+            $this->audit->execute('events.message.reprocessed', $actor, metadata: $metadata, result: AuditEntry::RESULT_FAILURE, ipAddress: $ipAddress);
+
+            throw $exception;
+        }
+
+        if (! $done) {
+            // Otro administrador lo gestionó entre la consulta y la operación.
+            $this->audit->execute('events.message.reprocessed', $actor, metadata: $metadata, result: AuditEntry::RESULT_FAILURE, ipAddress: $ipAddress);
+
+            throw new FailedMessageNotFound;
+        }
     }
 }

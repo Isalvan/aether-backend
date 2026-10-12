@@ -27,7 +27,9 @@ class PublishOutboxCommand extends Command
 
         try {
             while (! $stop) {
-                $count = $publish->execute();
+                $count = $publish->execute(shouldStop: function () use (&$stop): bool {
+                    return $stop;
+                });
                 $failure = $publish->lastFailure();
                 if ($failure !== null) {
                     if (! $warned) {

@@ -97,6 +97,12 @@ class MessageProcessor
     private function publish(string $queue, AMQPMessage $message, array $headers): void
     {
         $properties = $message->get_properties();
+        // Una caducidad heredada borraría la copia después del ack del original.
+        unset($properties['expiration']);
+        if (! Str::isUuid($properties['message_id'] ?? null)) {
+            // Sin identificador utilizable el mensaje no podría reprocesarse ni descartarse desde administración.
+            $properties['message_id'] = (string) Str::uuid7();
+        }
         $properties['delivery_mode'] = AMQPMessage::DELIVERY_MODE_PERSISTENT;
         $properties['application_headers'] = new AMQPTable($headers);
         // Un canal propio aísla las confirmaciones y sus callbacks del canal de consumo.

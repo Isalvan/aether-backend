@@ -15,7 +15,9 @@ class PruneEventRecords
 
         return DB::transaction(fn (): array => [
             'outbox' => OutboxMessage::query()->whereNotNull('published_at')->where('published_at', '<', $cutoff)->delete(),
-            'consumed' => ConsumedMessage::query()->where('processed_at', '<', $cutoff)->delete(),
+            // Un evento aún sin marcar como publicado puede volver a entregarse: su registro de consumo se conserva.
+            'consumed' => ConsumedMessage::query()->where('processed_at', '<', $cutoff)
+                ->whereNotIn('message_id', OutboxMessage::query()->select('id')->whereNull('published_at'))->delete(),
         ]);
     }
 }

@@ -21,7 +21,10 @@ class PublishPendingOutbox
         return $this->lastFailure;
     }
 
-    public function execute(?int $limit = null): int
+    /**
+     * @param  (callable(): bool)|null  $shouldStop  Se consulta entre mensajes para atender una parada ordenada.
+     */
+    public function execute(?int $limit = null, ?callable $shouldStop = null): int
     {
         $this->lastFailure = null;
         $limit ??= (int) config('platform.events.outbox.batch', 50);
@@ -29,7 +32,7 @@ class PublishPendingOutbox
             throw new InvalidArgumentException('El tamaño del lote debe ser al menos 1.');
         }
 
-        return DB::transaction(function () use ($limit): int {
+        return DB::transaction(function () use ($limit, $shouldStop): int {
             $messages = OutboxMessage::query()
                 ->whereNull('published_at')->where('available_at', '<=', now()->utc())
                 ->orderBy('occurred_at')->orderBy('id')->limit($limit)
@@ -39,6 +42,10 @@ class PublishPendingOutbox
             $declared = false;
 
             foreach ($messages as $message) {
+                if ($shouldStop !== null && $shouldStop()) {
+                    // Lo ya publicado se confirma; el resto queda pendiente para el siguiente arranque.
+                    break;
+                }
                 $envelope = Envelope::fromOutbox($message);
                 try {
                     if (! $declared) {

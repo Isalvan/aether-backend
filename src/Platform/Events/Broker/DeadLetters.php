@@ -146,6 +146,7 @@ class DeadLetters
     private function publish(AMQPChannel $channel, string $queue, AMQPMessage $message, array $headers): void
     {
         $properties = $message->get_properties();
+        unset($properties['expiration']);
         $properties['delivery_mode'] = AMQPMessage::DELIVERY_MODE_PERSISTENT;
         $properties['application_headers'] = new AMQPTable($headers);
         $rejected = false;

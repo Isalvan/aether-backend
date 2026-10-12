@@ -89,6 +89,10 @@
   --color-badge-secondary-text: #ffffff;
   --color-badge-warning-bg: #fef3c7;
   --color-badge-warning-text: #b45309;
+  --color-badge-published-bg: #dcfce7;
+  --color-badge-published-text: #15803d;
+  --color-badge-retrying-bg: #fef3c7;
+  --color-badge-retrying-text: #b45309;
 
   --color-token-alert-bg: #fffbeb;
   --color-token-alert-border: #fcd34d;
@@ -195,6 +199,10 @@
   --color-badge-secondary-text: #f8fafc;
   --color-badge-warning-bg: #451a03;
   --color-badge-warning-text: #fcd34d;
+  --color-badge-published-bg: #052e16;
+  --color-badge-published-text: #86efac;
+  --color-badge-retrying-bg: #451a03;
+  --color-badge-retrying-text: #fcd34d;
 
   --color-token-alert-bg: #2d1804;
   --color-token-alert-border: #92400e;
@@ -294,6 +302,10 @@
     --color-badge-secondary-text: #f8fafc;
     --color-badge-warning-bg: #451a03;
     --color-badge-warning-text: #fcd34d;
+    --color-badge-published-bg: #052e16;
+    --color-badge-published-text: #86efac;
+    --color-badge-retrying-bg: #451a03;
+    --color-badge-retrying-text: #fcd34d;
 
     --color-token-alert-bg: #2d1804;
     --color-token-alert-border: #92400e;
@@ -904,6 +916,8 @@ body {
 .badge-secondary { background-color: var(--color-badge-secondary-bg); color: var(--color-badge-secondary-text); }
 .badge-outline { border: 1px solid var(--color-border); color: var(--color-text-muted); }
 .badge-warning { background-color: var(--color-badge-warning-bg); color: var(--color-badge-warning-text); }
+.badge-published { background-color: var(--color-badge-published-bg); color: var(--color-badge-published-text); }
+.badge-retrying { background-color: var(--color-badge-retrying-bg); color: var(--color-badge-retrying-text); }
 
 /* --------------------------------------------------------------------------
    Cuadrícula de Aplicaciones (Mis aplicaciones)
@@ -1231,3 +1245,37 @@ body {
 .bg-light { background-color: var(--color-bg-light); }
 .max-w-xl { max-width: 600px; }
 .search-with-btn { display: flex; gap: 6px; }
+.mt-0 { margin-top: 0; }
+
+/* Cuadrícula de estadísticas de eventos */
+.events-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+  margin-bottom: 16px;
+}
+
+.events-stat-card {
+  padding: 12px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 6px;
+  background-color: var(--color-surface-hover);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.events-stat-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.events-stat-value {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--color-text-main);
+}
+

@@ -958,47 +958,11 @@ Para verificar de forma interactiva en la consola de pruebas (`http://localhost:
 
 ## Recorrido manual de la Fase 5 desde la consola de pruebas
 
-Para verificar de forma interactiva en la consola de pruebas (`http://localhost:8000/console`) el ciclo completo de eventos de integración, el patrón Transactional Outbox, reintentos con colas de espera, mensajes fallidos y la recepción y gestión de notificaciones internas:
+Requisitos: `docker compose up -d` (incluye los servicios `outbox`, `consumers` y `scheduler`) y una cuenta con rol `admin`. Todo se hace en `http://localhost:8000/console`.
 
-1. **Abrir "Admin · Eventos" y ver el resumen del broker**:
-   - Acceder a `http://localhost:8000/console` e iniciar sesión con una cuenta de rol `admin`.
-   - En el menú lateral de administración, pulsar **Admin · Eventos**.
-   - **Resultado esperado**: La pantalla invoca `GET /api/v1/admin/events/summary` y muestra el estado de conexión del broker (`reachable: true`), el desglose de la bandeja de salida (`outbox`: `pending`, `retrying`, `published`) y la tabla de consumidores registrados (`platform.notifications` y `platform.diagnostics`), detallando sus eventos suscritos y el número de mensajes en cola (`queued`) y fallidos (`failed`).
-   - Acceder en paralelo al panel de administración de RabbitMQ en `http://localhost:15672` con las credenciales de desarrollo `guest` / `guest`. En la pestaña **Queues**, comprobar las colas declaradas por la topología:
-     - Colas de trabajo: `aether.platform.notifications` y `aether.platform.diagnostics`.
-     - Colas de espera por TTL para reintentos: `aether.platform.notifications.retry.1`, `aether.platform.notifications.retry.2`, `aether.platform.notifications.retry.3`, y de forma análoga `aether.platform.diagnostics.retry.1`, `aether.platform.diagnostics.retry.2`, `aether.platform.diagnostics.retry.3`.
-     - Colas de fallos definitivos (*dead-letter queues*): `aether.platform.notifications.dead` y `aether.platform.diagnostics.dead`.
-     - En la pestaña **Exchanges**, el exchange duradero de tipo topic: `aether.events`.
-
-2. **Enviar un evento de prueba y ver que pasa de pendiente a publicado y que llega una notificación**:
-   - En **Admin · Eventos**, situarse en la sección "Emitir evento de prueba".
-   - Dejar el campo "Fallo simulado (segundos)" en `0` y pulsar "Emitir evento de prueba" (`POST /api/v1/admin/events/test` con `{"fail_for_seconds": 0}`).
-   - **Resultado esperado**: Notificación de éxito con respuesta HTTP 202 Accepted que muestra el UUID del evento emitido.
-   - En la pestaña "Bandeja de salida" (`GET /api/v1/admin/events/outbox`), el evento `platform.system.test` aparece inicialmente con estado `pending`.
-   - El proceso en segundo plano `outbox` (`php artisan aether:outbox:publish`) extrae el mensaje de PostgreSQL, lo publica en RabbitMQ con confirmación del broker y actualiza la fila a estado `published` con su fecha `published_at` registrada.
-   - El worker `consumers` (`php artisan aether:events:consume`) procesa el mensaje en `aether.platform.diagnostics`, registra la idempotencia en `consumed_messages` y emite una notificación para el administrador solicitante. En la cabecera de la consola, el icono de campana de notificaciones muestra un indicador de nueva notificación (`GET /api/v1/notifications/unread-count`).
-
-3. **Enviar otro con fallo simulado de 60 segundos, ver los reintentos, esperar y reprocesarlo**:
-   - En el formulario de prueba, introducir `60` en "Fallo simulado (segundos)" y pulsar "Emitir evento de prueba" (`POST /api/v1/admin/events/test` con `{"fail_for_seconds": 60}`).
-   - **Resultado esperado**: Notificación de éxito HTTP 202 Accepted.
-   - El worker `outbox` publica el evento en RabbitMQ.
-   - El consumidor de diagnóstico recibe el evento y, al comprobar que la fecha `fail_until` está en el futuro (60 segundos), lanza una excepción de error simulado.
-   - El worker de consumidores rechaza el mensaje y lo enruta a la cola de espera de primer reintento (`aether.platform.diagnostics.retry.1`). Tras expirar el TTL de 5 segundos, el mensaje vuelve automáticamente a la cola principal. Al persistir el fallo simulado, se reintenta y pasa a `.retry.2` (30 segundos). Agotados los reintentos configurados, el mensaje es depositado en la cola de fallos `aether.platform.diagnostics.dead`.
-   - En la consola, cambiar a la pestaña "Mensajes fallidos" y seleccionar el consumidor `platform.diagnostics` (`GET /api/v1/admin/events/failed?consumer=platform.diagnostics`).
-   - **Resultado esperado**: Aparece el mensaje en la tabla mostrando su identificador, intentos agotados, marca temporal de fallo y el mensaje de error higienizado ("Fallo simulado hasta...").
-   - Esperar a que transcurran los 60 segundos del fallo simulado.
-   - Pulsar el botón "Reprocesar" en la fila del mensaje (`POST /api/v1/admin/events/failed/platform.diagnostics/{messageId}/reprocess`).
-   - **Resultado esperado**: HTTP 200 OK. El mensaje se reinyecta en la cola de trabajo principal con contador de intentos reiniciado a 1 y cabecera de reprocesado incrementada. El worker de consumidores lo consume inmediatamente con éxito, desaparece de la lista de fallos y el efecto queda completado.
-
-4. **Conceder acceso a una aplicación a otro usuario y ver su notificación**:
-   - Navegar a **Admin · Aplicaciones**.
-   - En la tarjeta o fila de la aplicación `flowt`, pulsar el botón de gestión de usuarios.
-   - Buscar y seleccionar un usuario estándar diferente y pulsar "Conceder acceso" (`PUT /api/v1/admin/applications/{application}/users/{user}`).
-   - **Resultado esperado**: Notificación de éxito. La acción registra dentro de la transacción PostgreSQL el evento de integración `platform.application.access_granted`.
-   - El worker `outbox` publica el evento y el consumidor `platform.notifications` lo procesa, insertando una fila en la tabla `notifications` asociada al usuario al que se le concedió el acceso.
-   - Cerrar sesión de administrador e iniciar sesión con la cuenta del usuario estándar.
-   - **Resultado esperado**: En la barra superior, el indicador de notificaciones señala 1 notificación no leída. Al pulsar en la campana o navegar a la vista de notificaciones (`GET /api/v1/notifications`), se muestra la tarjeta "Acceso concedido a Flowt" con su cuerpo descriptivo, fecha UTC y enlace de acción `/apps/flowt`.
-
-5. **Marcar notificaciones como leídas**:
-   - En la vista de notificaciones del usuario estándar, pulsar en la notificación para marcarla como leída individualmente (`POST /api/v1/notifications/{notification}/read`) o pulsar el botón "Marcar todas como leídas" (`POST /api/v1/notifications/read-all`).
-   - **Resultado esperado**: La notificación actualiza visualmente su estado a leída (`read_at` con fecha y hora actual), el contador no leído (`GET /api/v1/notifications/unread-count`) pasa a 0 y desaparece el badge de alerta en la cabecera. Si el usuario pulsa el botón de eliminar (`DELETE /api/v1/notifications/{notification}`), la notificación se borra definitivamente de su bandeja respondiendo HTTP 204 No Content.
+1. **Resumen del broker.** Entrar en **Admin · Eventos**. El bloque "Resumen de eventos" muestra el estado del broker ("conectado"), los contadores de la bandeja de salida y los dos consumidores (`platform.notifications` y `platform.diagnostics`) con sus mensajes en cola y fallidos. El enlace "Panel de RabbitMQ (15672)" abre `http://localhost:15672` (`guest` / `guest`, solo desarrollo): en **Queues** se ven, por cada consumidor, la cola de trabajo (`aether.<consumidor>`), tres colas de espera (`.retry.1`, `.retry.2`, `.retry.3`) y la cola de fallos (`.dead`); en **Exchanges**, `aether.events`.
+2. **Evento de prueba correcto.** En "Evento de prueba", dejar "Fallar durante (segundos)" en `0` y pulsar "Enviar evento de prueba". Aparece el aviso con el identificador del evento. En "Bandeja de salida", pulsar "Recargar": el evento `platform.system.test` figura como `published` (lo habitual es que se publique en menos de un segundo). Entrar en **Notificaciones**: hay una notificación "Evento de prueba procesado" sin leer y el menú lateral muestra `Notificaciones (1)`.
+3. **Fallo, reintentos y reproceso.** Enviar otro evento de prueba con `170` segundos. El consumidor falla en cada entrega; con las esperas por defecto (5, 30 y 120 segundos) el mensaje llega a "Mensajes fallidos" unos 155 segundos después, con 4 entregas y el error `RuntimeException: Fallo simulado por el evento de prueba.`. Mientras tanto, en el panel de RabbitMQ se le ve pasar por las colas `.retry`. Pasados los 170 segundos, pulsar "Reprocesar": el mensaje desaparece de la lista, llega una segunda notificación y en **Admin · Auditoría** queda `events.message.reprocessed`. "Descartar" lo elimina sin procesarlo y audita `events.message.discarded`.
+4. **Notificación por un cambio real.** En **Admin · Aplicaciones**, conceder acceso a `flowt` a un usuario que no lo tenga. Ese usuario recibe la notificación "Tienes acceso a Flowt". Concederlo una segunda vez no genera otro evento ni otra notificación. Registrar una cuenta nueva con invitación genera "Te damos la bienvenida a Aether".
+5. **Bandeja del usuario.** En **Notificaciones**: "Marcar como leída" cambia el estado y baja el contador; "Solo no leídas" + "Filtrar" oculta las leídas; "Marcar todas como leídas" y "Eliminar" hacen lo que indican. Cada usuario ve solo las suyas, también si es administrador.
+6. **Caída del broker.** Ejecutar `docker compose stop rabbitmq`, enviar un evento de prueba y pulsar "Actualizar" y "Recargar": el broker aparece "sin conexión", el evento queda `retrying` con el error de conexión y los mensajes fallidos avisan de que el broker no está disponible. Tras `docker compose start rabbitmq`, el evento se publica solo en el siguiente reintento (la espera crece de 5 segundos a un máximo de 5 minutos) y llega su notificación. Nada se pierde y los procesos `outbox` y `consumers` no necesitan reiniciarse.
