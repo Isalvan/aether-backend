@@ -7,6 +7,8 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Platform\Applications\Http\Middleware\EnsureApplicationAccess;
 use Platform\Identity\Http\Middleware\EnsureAccountSessionIsValid;
+use Platform\System\Http\Middleware\AssignCorrelationId;
+use Sentry\Laravel\Integration;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -17,6 +19,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->statefulApi();
+        $middleware->prepend(AssignCorrelationId::class);
         // No hay página de login: un anónimo recibe 401 en lugar de una redirección.
         $middleware->redirectGuestsTo(fn (): ?string => null);
         $middleware->alias([
@@ -35,6 +38,8 @@ return Application::configure(basePath: dirname(__DIR__))
         );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // Sin DSN configurado no se envía nada; con DSN, todo pasa por SentryScrubber.
+        Integration::handles($exceptions);
         // La API responde siempre en JSON, aunque el cliente no envíe Accept: application/json.
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request): bool => $request->is('api/*') || $request->expectsJson(),

@@ -14,7 +14,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(
             property: 'status',
             type: 'string',
-            description: 'Estado global del backend',
+            description: 'Estado global del backend: ok o error',
             example: 'ok'
         ),
         new OA\Property(
@@ -23,6 +23,12 @@ use OpenApi\Attributes as OA;
             format: 'date-time',
             description: 'Instante ISO 8601 de la comprobación',
             example: '2026-10-12T15:00:00+00:00'
+        ),
+        new OA\Property(
+            property: 'version',
+            type: 'string',
+            description: 'Versión desplegada del backend',
+            example: '1.0.0'
         ),
         new OA\Property(
             property: 'services',
