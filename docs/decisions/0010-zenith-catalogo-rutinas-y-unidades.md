@@ -1,7 +1,7 @@
 # 0010 — Catálogo, rutinas y unidades de Zenith
 
 - Estado: aceptada
-- Fecha: 2026-10-14
+- Fecha: 2026-10-13
 - Alcance: Zenith (ajustes, catálogo, rutinas, peso corporal, entregas 8.1 a 8.4 y Fase 9)
 - Origen: Zenith 8.1 (D) — Inventario de la aplicación actual y decisiones de diseño
 
