@@ -49,6 +49,16 @@ Route::prefix('v1/notifications')
         require __DIR__.'/notifications.php';
     });
 
+// Zenith: exige además tener la aplicación disponible y activada. Ser administrador no da acceso.
+Route::prefix('v1/zenith')
+    ->middleware(['web', 'account.session', 'auth:sanctum', 'app.access:zenith', 'throttle:session'])
+    ->group(function () {
+        require __DIR__.'/zenith/settings.php';
+        require __DIR__.'/zenith/exercises.php';
+        require __DIR__.'/zenith/routines.php';
+        require __DIR__.'/zenith/body-weight.php';
+    });
+
 // Flujos de acceso sin sesión previa.
 Route::prefix('v1/auth/google')->middleware(['web', 'throttle:auth'])->group(function () {
     require __DIR__.'/auth/google.php';
