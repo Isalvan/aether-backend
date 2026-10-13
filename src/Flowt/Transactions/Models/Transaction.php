@@ -23,6 +23,7 @@ use Platform\System\Traits\HasUuidV7;
  * @property string $currency
  * @property Carbon $occurred_at
  * @property string|null $category_id
+ * @property string|null $subscription_id
  * @property string $source
  * @property string|null $notes
  * @property Carbon $created_at
@@ -52,7 +53,7 @@ class Transaction extends Model
 
     protected $fillable = [
         'user_id', 'kind', 'status', 'concept', 'amount_minor', 'currency', 'occurred_at',
-        'category_id', 'source', 'notes', 'posted_at',
+        'category_id', 'subscription_id', 'source', 'notes', 'posted_at',
     ];
 
     protected static function booted(): void

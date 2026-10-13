@@ -56,6 +56,8 @@ Route::prefix('v1/flowt')
         require __DIR__.'/flowt/wallets.php';
         require __DIR__.'/flowt/categories.php';
         require __DIR__.'/flowt/transactions.php';
+        require __DIR__.'/flowt/subscriptions.php';
+        require __DIR__.'/flowt/settings.php';
     });
 
 // Flujos de acceso sin sesión previa.

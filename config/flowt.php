@@ -13,6 +13,7 @@ return [
     // Límites por cuenta, para acotar listados sin paginar.
     'max_wallets' => 100,
     'max_custom_categories' => 200,
+    'max_subscriptions' => 200,
 
     // Enlaces de compensación vigentes que admite un mismo movimiento.
     'max_compensations_per_transaction' => 50,
