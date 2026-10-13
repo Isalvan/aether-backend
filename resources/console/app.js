@@ -350,6 +350,16 @@ async function apiFetch(url, options = {}) {
     body = JSON.stringify(body);
   }
 
+  // En localhost el navegador envía Sec-Fetch-Site y el backend lo acepta como prueba de mismo origen.
+  // Al abrir la consola por la IP de la red local (por ejemplo desde el móvil) el origen no es seguro y
+  // esa cabecera no se envía: hace falta el token CSRF que Laravel deja en la cookie XSRF-TOKEN.
+  if (method !== 'GET' && method !== 'HEAD') {
+    const xsrf = document.cookie.split('; ').find((cookie) => cookie.startsWith('XSRF-TOKEN='));
+    if (xsrf) {
+      headers['X-XSRF-TOKEN'] = decodeURIComponent(xsrf.slice('XSRF-TOKEN='.length));
+    }
+  }
+
   const startTime = performance.now();
   let response;
   let responseData = null;
