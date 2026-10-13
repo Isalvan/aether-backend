@@ -10,6 +10,7 @@ use Flowt\Transactions\Exceptions\TransactionRejected;
 use Flowt\Transactions\Http\TransactionInput;
 use Flowt\Transactions\Http\TransactionResource;
 use Flowt\Transactions\Models\Transaction;
+use Flowt\Transactions\TransactionCompensations;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -30,6 +31,7 @@ class TransactionController
             new OA\Parameter(name: 'status', in: 'query', schema: new OA\Schema(type: 'string', enum: ['posted', 'voided', 'all'], default: 'posted')),
             new OA\Parameter(name: 'wallet_id', in: 'query', schema: new OA\Schema(type: 'string', format: 'uuid')),
             new OA\Parameter(name: 'category_id', in: 'query', description: 'UUID o none (sin categoría)', schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'compensable_with', in: 'query', description: 'Ingreso o gasto propio contabilizado: solo tipo contrario, misma divisa y disponible mayor que cero. Se combina con los demás filtros.', schema: new OA\Schema(type: 'string', format: 'uuid')),
             new OA\Parameter(name: 'from', in: 'query', description: 'Inicio del día local, inclusive, según la zona horaria de la cuenta', schema: new OA\Schema(type: 'string', format: 'date')),
             new OA\Parameter(name: 'to', in: 'query', description: 'Final del día local, inclusive, según la zona horaria de la cuenta', schema: new OA\Schema(type: 'string', format: 'date')),
             new OA\Parameter(name: 'search', in: 'query', description: 'Subcadena sin distinguir mayúsculas; % y _ son literales', schema: new OA\Schema(type: 'string', maxLength: 100)),
@@ -43,12 +45,13 @@ class TransactionController
             new OA\Response(response: 429, description: 'Demasiadas solicitudes'),
         ]
     )]
-    public function index(Request $request): JsonResponse
+    public function index(Request $request, TransactionCompensations $compensations): JsonResponse
     {
         $data = $request->validate([
             'kind' => ['sometimes', 'string', 'in:income,expense,transfer,adjustment'],
             'status' => ['sometimes', 'string', 'in:posted,voided,all'],
             'wallet_id' => ['sometimes', 'uuid'],
+            'compensable_with' => ['sometimes', 'uuid'],
             'category_id' => ['sometimes', 'string', 'regex:/^(?:none|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/D'],
             'from' => ['sometimes', 'date_format:Y-m-d'],
             'to' => ['sometimes', 'date_format:Y-m-d', ...($request->has('from') ? ['after_or_equal:from'] : [])],
@@ -57,6 +60,16 @@ class TransactionController
         ]);
         $userId = (string) $request->user()->getAuthIdentifier();
         $query = Transaction::query()->where('user_id', $userId)->with(['entries.wallet', 'category']);
+        if (isset($data['compensable_with'])) {
+            $base = Transaction::query()->where('user_id', $userId)->whereKey($data['compensable_with'])
+                ->where('status', Transaction::STATUS_POSTED)->whereIn('kind', [Transaction::KIND_INCOME, Transaction::KIND_EXPENSE])->first();
+            if ($base === null) {
+                $message = 'El movimiento no existe o no es un ingreso o gasto propio contabilizado.';
+
+                return response()->json(['message' => $message, 'errors' => ['compensable_with' => [$message]]], 422);
+            }
+            $compensations->constrainCompensable($query, $base);
+        }
         if (($data['status'] ?? 'posted') !== 'all') {
             $query->where('status', $data['status'] ?? 'posted');
         }
@@ -82,9 +95,10 @@ class TransactionController
             $query->where('concept', 'ilike', '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $data['search']).'%');
         }
         $paginator = $query->orderByDesc('occurred_at')->orderByDesc('id')->paginate(Pagination::perPage($request));
+        $compensationData = $compensations->forTransactions($userId, $paginator->getCollection());
 
         return response()->json([
-            'data' => $paginator->getCollection()->map(fn (Transaction $transaction): array => TransactionResource::make($transaction))->all(),
+            'data' => $paginator->getCollection()->map(fn (Transaction $transaction): array => TransactionResource::make($transaction, $compensationData))->all(),
             'meta' => Pagination::meta($paginator),
         ]);
     }

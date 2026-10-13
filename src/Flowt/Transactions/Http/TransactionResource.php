@@ -4,20 +4,28 @@ namespace Flowt\Transactions\Http;
 
 use Flowt\Transactions\Models\Transaction;
 use Flowt\Transactions\Models\TransactionEntry;
+use Flowt\Transactions\TransactionCompensations;
 
 /**
  * Forma pública de un movimiento. Requiere las relaciones `entries.wallet` y `category` ya cargadas.
  */
 class TransactionResource
 {
-    /** @return array<string, mixed> */
-    public static function make(Transaction $transaction): array
+    /**
+     * @param  array<string, array{compensated_minor: int, available_minor: int, compensations: list<array{transaction_id: string, concept: string, kind: string, amount_minor: int}>}>|null  $compensations  Datos del lote en listados; una lectura individual si se omiten.
+     * @return array<string, mixed>
+     */
+    public static function make(Transaction $transaction, ?array $compensations = null): array
     {
+        $compensations ??= app(TransactionCompensations::class)->forTransactions($transaction->user_id, [$transaction]);
+        $compensation = $compensations[$transaction->id] ?? ['compensated_minor' => 0, 'available_minor' => $transaction->amount_minor, 'compensations' => []];
         $category = $transaction->category;
 
         return [
             'id' => $transaction->id, 'kind' => $transaction->kind, 'status' => $transaction->status,
             'concept' => $transaction->concept, 'amount_minor' => $transaction->amount_minor, 'currency' => $transaction->currency,
+            'compensated_minor' => $compensation['compensated_minor'],
+            'net_amount_minor' => $compensation['available_minor'], 'compensations' => $compensation['compensations'],
             'occurred_at' => $transaction->occurred_at->copy()->utc()->toISOString(),
             'category' => $category === null ? null : ['id' => $category->id, 'label' => $category->label],
             'notes' => $transaction->notes, 'source' => $transaction->source,
