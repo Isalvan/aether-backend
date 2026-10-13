@@ -25,7 +25,9 @@ class PostTransaction
         return DB::transaction(function () use ($userId, $data, $source): Transaction {
             $entries = $data['entries'];
             $ids = array_map(fn (array $entry): string => strtolower($entry['wallet_id']), $entries);
-            if (count($ids) < 1 || count($ids) > 20 || count(array_unique($ids)) !== count($ids)) {
+            // El límite de 20 asientos indicados a mano lo aplica la validación HTTP. Aquí el tope es el número
+            // de carteras de una cuenta: un reparto automático puede tocar muchas, más las prestamistas a las que devuelve.
+            if (count($ids) < 1 || count($ids) > (int) config('flowt.max_wallets') || count(array_unique($ids)) !== count($ids)) {
                 throw new EntriesDoNotBalance;
             }
             sort($ids, SORT_STRING);

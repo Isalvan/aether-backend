@@ -69,6 +69,24 @@ class CompensateTransaction
                 $remaining -= $allocation['amount_minor'];
             }
 
+            // Tope de enlaces por movimiento: acota lo que cuesta leer y devolver sus compensaciones.
+            $limit = (int) config('flowt.max_compensations_per_transaction');
+            $linked = array_column($available[$base->id]['compensations'], 'transaction_id');
+            $new = 0;
+            foreach ($allocations as $index => $allocation) {
+                $otherId = strtolower($allocation['transaction_id']);
+                if (in_array($otherId, $linked, true)) {
+                    continue;
+                }
+                $new++;
+                if (count($available[$otherId]['compensations']) >= $limit) {
+                    throw new CompensationRejected("Ese movimiento ya tiene el máximo de {$limit} compensaciones.", "allocations.{$index}.transaction_id");
+                }
+            }
+            if (count($linked) + $new > $limit) {
+                throw new CompensationRejected("Un movimiento admite como mucho {$limit} compensaciones.");
+            }
+
             foreach ($allocations as $allocation) {
                 $otherId = strtolower($allocation['transaction_id']);
                 $pair = [
