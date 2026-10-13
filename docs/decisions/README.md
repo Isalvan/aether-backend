@@ -18,6 +18,7 @@ El propietario confirmó el orden de desarrollo reflejado en [PLAN.md](../../PLA
 | D-06 | ¿Cuál es la fuente OpenAPI? | Resuelta: atributos PHP como fuente única del contrato OpenAPI; la especificación JSON se genera con L5 Swagger (`php artisan l5-swagger:generate`). | Resuelta (2026-10-12) |
 | D-07 | ¿Dónde y con qué objetivos se despliega? | Resuelta parcialmente en ADR-0006: resuelto el cómo (Caddy, redes separadas, imagen inmutable, backups age, CI, Sentry filtrado); sobre el dónde, el propietario decidió el 2026-10-12 ejecutarlo de momento en su propio equipo y pasar a un VPS más adelante; dominio, destino externo de copias y RPO/RTO definitivos se deciden con el VPS. | Fase 6 (resuelta parcialmente, 2026-10-12) |
 | D-08 | ¿Modelo de catálogo, ciclo de vida de aplicaciones y control de acceso? | Resuelta en ADR-0003: catálogo con estados y disponibilidad, activación implícita para obligatorias, preservación de datos, 404 para lo no disponible, middleware `app.access` y consola de pruebas local. | Resuelta (2026-10-12) |
+| D-09 | ¿Modelo de libro de movimientos, carteras y categorías para Flowt? | Resuelta en ADR-0007: saldo reconstruido desde asientos, movimientos y asientos inmutables con anulación, categorías del sistema y propias por cuenta, importes en unidades mínimas, saldos negativos provisionales permitidos, contabilización centralizada en `PostTransaction` y convivencia de solo lectura con Firebase. | Fase 7.1 (resuelta, 2026-10-13) |
 
 No anticipar decisiones de fases lejanas como requisito bloqueante para las tareas inmediatas.
 
@@ -31,5 +32,6 @@ Un ADR registra contexto, alternativas, decisión y consecuencias. Usar [TEMPLAT
 - [ADR-0004: Google OAuth, credenciales y sesiones](0004-google-y-credenciales.md) (aceptada, 2026-10-12).
 - [ADR-0005: Eventos de integración y notificaciones internas](0005-eventos-y-notificaciones.md) (aceptada, 2026-10-12).
 - [ADR-0006: Despliegue en servidor doméstico](0006-despliegue-en-casa.md) (aceptada, 2026-10-12).
+- [ADR-0007: Libro de movimientos, carteras y categorías de Flowt](0007-flowt-libro-de-movimientos.md) (aceptada, 2026-10-13).
 
 Una propuesta solo pasa a aceptada con evidencia de la decisión del propietario o dentro de una elección técnica rutinaria autorizada y coherente con PROJECT. Citar fecha y motivo; actualizar la especificación afectada. No crear ADR aceptados retroactivamente inventando conversaciones.

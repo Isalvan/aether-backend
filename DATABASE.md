@@ -192,6 +192,133 @@ Preferencias comunes de la cuenta (Fase 7.0). Una fila por usuario; si no existe
 
 Coincide con el diseño 5.8 de `docs/database/database.md`. Los ajustes propios de cada aplicación no van en esta tabla.
 
+## Flowt (Fase 7.1)
+
+Tablas del libro de movimientos y carteras financieras de Flowt (ADR-0007).
+
+### flowt_wallets
+
+UUIDv7 generado por `HasUuidV7`. Almacena las carteras ("huchas") de cada usuario. Su saldo no se guarda: se reconstruye sumando los asientos de movimientos contabilizados.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `name`: cadena obligatoria (VARCHAR 100), nombre legible de la cartera.
+  - `currency`: código ISO 4217 de 3 caracteres en mayúsculas (CHAR 3).
+  - `wallet_type`: cadena (VARCHAR 30, por defecto `'standard'`), tipo de cartera. Restricción CHECK (`wallet_type IN ('standard', 'primary', 'subscriptions', 'cash', 'internal')`).
+  - `allocation_type`: cadena (VARCHAR 20, por defecto `'none'`), regla de asignación de fondos. Restricción CHECK (`allocation_type IN ('fixed', 'percentage', 'remainder', 'none')`).
+  - `fixed_allocation_minor`: entero grande nullable (BIGINT), importe de aportación fija en unidades mínimas.
+  - `allocation_basis_points`: entero nullable (INTEGER), porcentaje en puntos básicos (0–10000).
+  - `goal_amount_minor`: entero grande nullable (BIGINT), meta de ahorro en unidades mínimas.
+  - `cap_at_goal`: booleano (BOOLEAN por defecto `false`), detiene asignaciones al alcanzar la meta.
+  - `sort_order`: entero (INTEGER por defecto 0), orden de presentación. Restricción CHECK (`sort_order >= 0`).
+  - `is_active`: booleano (BOOLEAN por defecto `true`), estado activo o archivado.
+  - `created_at`, `updated_at`: timestamps con zona horaria (`timestampsTz`).
+  - `deleted_at`: timestamp nullable con zona horaria (`softDeletesTz`).
+- **Restricciones CHECK**:
+  - `flowt_wallets_type_check`: `CHECK (wallet_type IN ('standard', 'primary', 'subscriptions', 'cash', 'internal'))`.
+  - `flowt_wallets_allocation_type_check`: `CHECK (allocation_type IN ('fixed', 'percentage', 'remainder', 'none'))`.
+  - `flowt_wallets_currency_check`: `CHECK (currency ~ '^[A-Z]{3}$')`.
+  - `flowt_wallets_sort_order_check`: `CHECK (sort_order >= 0)`.
+  - `flowt_wallets_goal_check`: `CHECK (goal_amount_minor IS NULL OR goal_amount_minor >= 0)`.
+  - `flowt_wallets_allocation_check`:
+    `CHECK ((allocation_type = 'fixed' AND fixed_allocation_minor IS NOT NULL AND fixed_allocation_minor >= 0 AND allocation_basis_points IS NULL) OR (allocation_type = 'percentage' AND allocation_basis_points IS NOT NULL AND allocation_basis_points BETWEEN 0 AND 10000 AND fixed_allocation_minor IS NULL) OR (allocation_type IN ('remainder', 'none') AND fixed_allocation_minor IS NULL AND allocation_basis_points IS NULL))`.
+- **Índices**:
+  - Índice compuesto: `(user_id, sort_order)`.
+  - Índice único parcial: `CREATE UNIQUE INDEX flowt_wallets_one_primary_index ON flowt_wallets (user_id, currency) WHERE wallet_type = 'primary' AND is_active AND deleted_at IS NULL;` (como mucho una cartera principal activa por usuario y divisa).
+  - Índice único parcial: `CREATE UNIQUE INDEX flowt_wallets_one_subscriptions_index ON flowt_wallets (user_id, currency) WHERE wallet_type = 'subscriptions' AND is_active AND deleted_at IS NULL;` (como mucho una cartera de suscripciones activa por usuario y divisa).
+
+### flowt_categories
+
+UUIDv7 generado por `HasUuidV7`. Almacena las categorías de movimientos, combinando categorías globales del sistema con categorías propias por cuenta.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7 nullable, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`). Nulo en categorías del sistema; contiene el ID del usuario en categorías propias.
+  - `code`: cadena nullable (VARCHAR 80), código alfanumérico estable de la categoría del sistema. Nulo en categorías personalizadas.
+  - `label`: cadena obligatoria (VARCHAR 50), etiqueta visible.
+  - `kind`: cadena (VARCHAR 10), tipo de movimiento al que aplica (`expense`, `income`, `both`).
+  - `created_at`, `updated_at`: timestamps con zona horaria (`timestampsTz`).
+  - `deleted_at`: timestamp nullable con zona horaria (`softDeletesTz`).
+- **Restricciones CHECK**:
+  - `flowt_categories_kind_check`: `CHECK (kind IN ('expense', 'income', 'both'))`.
+  - `flowt_categories_owner_check`: `CHECK ((user_id IS NULL) = (code IS NOT NULL))` (categorías del sistema sin usuario y con código; categorías propias con usuario y sin código).
+- **Índices**:
+  - Índice: `user_id`.
+  - Índice único parcial del sistema: `CREATE UNIQUE INDEX flowt_categories_system_code_index ON flowt_categories (code) WHERE user_id IS NULL;`.
+  - Índice único parcial por usuario: `CREATE UNIQUE INDEX flowt_categories_user_label_index ON flowt_categories (user_id, LOWER(label)) WHERE user_id IS NOT NULL AND deleted_at IS NULL;` (etiqueta única por cuenta insensible a mayúsculas entre no eliminadas).
+- **Semilla del sistema**: 18 categorías creadas en la migración: 11 de gasto (`alimentacion`, `vivienda`, `transporte`, `restaurantes`, `ocio`, `salud`, `compras`, `tecnologia`, `formacion`, `inversion`, `otros_gastos`) y 7 de ingreso (`nomina`, `trabajos`, `ventas`, `intereses`, `regalos`, `reembolsos`, `otros_ingresos`).
+
+### flowt_transactions
+
+UUIDv7 generado por `HasUuidV7`. Operaciones financieras reales. No contiene borrado lógico: la rectificación contable se realiza mediante anulación (`status = 'voided'`).
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `kind`: cadena (VARCHAR 20), tipo de operación (`income`, `expense`, `transfer`, `adjustment`).
+  - `status`: cadena (VARCHAR 20, por defecto `'posted'`), estado contable (`posted`, `voided`).
+  - `concept`: cadena obligatoria (VARCHAR 500), concepto de la operación.
+  - `amount_minor`: entero grande positivo (BIGINT), importe total cabecera en unidades mínimas de la divisa (mayor que 0).
+  - `currency`: código ISO 4217 de 3 caracteres en mayúsculas (CHAR 3).
+  - `occurred_at`: timestamp con zona horaria (TIMESTAMPTZ), instante en que ocurrió la operación en UTC.
+  - `category_id`: UUIDv7 nullable, clave foránea referenciando a `flowt_categories.id` (`restrictOnDelete`).
+  - `source`: cadena (VARCHAR 30, por defecto `'manual'`), procedencia del registro.
+  - `notes`: texto nullable (TEXT), notas adicionales (hasta 2000 caracteres).
+  - `posted_at`: timestamp nullable con zona horaria (TIMESTAMPTZ), instante de contabilización.
+  - `voided_at`: timestamp nullable con zona horaria (TIMESTAMPTZ), instante de anulación.
+  - `created_at`, `updated_at`: timestamps con zona horaria (`timestampsTz`).
+- **Restricciones CHECK**:
+  - `flowt_transactions_kind_check`: `CHECK (kind IN ('income', 'expense', 'transfer', 'adjustment'))`.
+  - `flowt_transactions_status_check`: `CHECK (status IN ('posted', 'voided'))`.
+  - `flowt_transactions_amount_check`: `CHECK (amount_minor > 0)`.
+  - `flowt_transactions_currency_check`: `CHECK (currency ~ '^[A-Z]{3}$')`.
+- **Índices**:
+  - Índice cronológico: `(user_id, occurred_at DESC, id DESC)`.
+  - Índice por tipo: `(user_id, kind, occurred_at DESC)`.
+  - Índice por categoría: `(category_id)`.
+
+### flowt_transaction_entries
+
+UUIDv7 generado por `HasUuidV7`. Asientos contables individuales que reflejan el efecto con signo de un movimiento sobre una cartera. Tabla inmutable de solo inserción (`UPDATED_AT = null`).
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `transaction_id`: UUIDv7, clave foránea referenciando a `flowt_transactions.id` con restricción de borrado (`restrictOnDelete`).
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`). Refuerzo de propiedad y aislamiento a nivel de asiento.
+  - `wallet_id`: UUIDv7, clave foránea referenciando a `flowt_wallets.id` con restricción de borrado (`restrictOnDelete`).
+  - `amount_minor`: entero grande con signo (BIGINT), importe con signo en unidades mínimas (positivo entra, negativo sale). Restricción CHECK (`amount_minor <> 0`).
+  - `created_at`: timestamp con zona horaria (TIMESTAMPTZ), instante de inserción. Inmutable.
+- **Restricciones CHECK**:
+  - `flowt_transaction_entries_amount_check`: `CHECK (amount_minor <> 0)`.
+- **Índices**:
+  - Índice para historial y saldo: `(wallet_id, created_at, id)`.
+  - Índice por movimiento: `(transaction_id)`.
+  - Índice por cuenta y cartera: `(user_id, wallet_id)`.
+
+### Definición de saldo
+
+No existe columna de saldo persistida en `flowt_wallets`. El saldo de una cartera es un valor derivado calculado exclusivamente por `Flowt\Wallets\WalletBalances` sumando los asientos de movimientos con estado contabilizado (`status = 'posted'`):
+
+```sql
+SELECT SUM(e.amount_minor) AS balance_minor
+FROM flowt_transaction_entries AS e
+JOIN flowt_transactions AS t ON t.id = e.transaction_id
+WHERE e.user_id = :userId
+  AND e.wallet_id = :walletId
+  AND t.status = 'posted';
+```
+
+- Los asientos de movimientos anulados (`status = 'voided'`) no computan en el saldo.
+- Las carteras sin asientos no devuelven registros en la agregación y su saldo es `0`.
+- Una cartera tiene historial (`WalletBalances::hasHistory`) si existe cualquier asiento vinculado en `flowt_transaction_entries`, impidiendo su borrado lógico (HTTP 409).
+
+### Diferencias respecto al diseño de docs/database/database.md
+
+1. **Categorías añadidas**: Se incorpora la tabla `flowt_categories` y la columna `flowt_transactions.category_id`. El diseño preliminar de `docs/database/database.md` no contemplaba categorías en las transacciones (6.7); el inventario de la aplicación real (`docs/flowt/inventario-legacy.md`, colección `categorias`) acreditó su necesidad.
+2. **Campos pendientes en `flowt_transactions`**: La tabla no incluye todavía las claves foráneas `financial_account_id` (cuentas bancarias, 7.2), `subscription_id` (suscripciones, 7.4), `email_import_id` (correos bancarios, 7.5) ni `voids_transaction_id` (la anulación se gestiona mediante `status = 'voided'` y `voided_at`).
+3. **Tablas pendientes de entregas futuras**: Aún no existen en la base de datos `flowt_financial_accounts`, `flowt_wallet_support_rules`, `flowt_wallet_debts`, `flowt_transaction_compensations`, `flowt_subscriptions`, `flowt_email_imports`, `flowt_email_import_transactions` ni `flowt_user_settings`. No se edita `docs/database/database.md`, que se mantiene como diseño objetivo.
+
 ## Diferencias por resolver
 
 | Diseño | Implementación | Tratamiento |
@@ -202,5 +329,7 @@ Coincide con el diseño 5.8 de `docs/database/database.md`. Los ajustes propios 
 | TIMESTAMPTZ | timestamp de Laravel | Revisar por tarea antes de migrar datos |
 | Tablas Platform/Flowt/Zenith | Núcleo, invitaciones, auditoría y aplicaciones | Construcción incremental por fases |
 | outbox_messages (diseño 5.12) | producer, correlation_id, available_at | `outbox_messages` añade `producer`, `correlation_id` y `available_at` respecto al diseño preliminar de `docs/database/database.md` (5.12), permitiendo trazabilidad distribuida, módulo emisor explícito y reintentos de publicación con backoff. Resuelto en Fase 5 (ADR-0005) |
+| flowt_categories (diseño 6.7) | Tabla flowt_categories y category_id en flowt_transactions | Añadidas en Fase 7.1 (ADR-0007) para reflejar las categorías fijas y propias de la aplicación legacy |
+| Dependencias de Flowt (diseño 6.3, 6.5, 6.6, 6.9, 6.10, 6.11) | Cuentas bancarias, deudas, reglas de subsanar, compensaciones, suscripciones y correos | Construcción incremental desacoplada en las entregas 7.2 a 7.5 de Flowt |
 
 Consultar [decisiones](docs/decisions/README.md). El aislamiento de pruebas está implementado y verificado en la base `aether_backend_testing` con guardia en `tests/bootstrap.php`; nunca ejecutar `RefreshDatabase` contra la base de desarrollo.

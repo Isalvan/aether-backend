@@ -88,6 +88,12 @@ const state = {
     audit: { page: 1, lastPage: 1 },
     notifications: { page: 1, lastPage: 1 },
     outbox: { page: 1, lastPage: 1 },
+    transactions: { page: 1, lastPage: 1 },
+  },
+  flowt: {
+    wallets: [],
+    categories: [],
+    editingWalletId: null,
   },
 };
 
@@ -141,6 +147,89 @@ function formatDate(isoString) {
 function createBadge(type, label) {
   return el('span', { className: `badge badge-${type}`, text: label || type });
 }
+
+// -----------------------------------------------------------------------------
+// Funciones monetarias y de cálculo sin coma flotante (Flowt)
+// -----------------------------------------------------------------------------
+
+function parseMoneyToCents(text, { allowEmpty = false, fieldName = 'importe' } = {}) {
+  if (text === null || text === undefined) {
+    if (allowEmpty) return { valid: true, cents: null };
+    return { valid: false, error: `El campo ${fieldName} es obligatorio.` };
+  }
+  let str = String(text).trim().replace(/\s*€$/, '');
+  if (str === '') {
+    if (allowEmpty) return { valid: true, cents: null };
+    return { valid: false, error: `El campo ${fieldName} es obligatorio.` };
+  }
+  // Formato español con separador de miles: 1.000 o 1.234.567,89. Un punto seguido de
+  // exactamente tres cifras nunca es un decimal válido (máximo dos), así que no hay ambigüedad.
+  if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(str)) {
+    str = str.replace(/\./g, '');
+  }
+  if (!/^\d+([.,]\d{1,2})?$/.test(str)) {
+    return { valid: false, error: `Formato de ${fieldName} no válido. Usa números con hasta 2 decimales (ej: 12,50 o 12.50).` };
+  }
+  const parts = str.split(/[.,]/);
+  const integerPart = parts[0];
+  const decimalPart = (parts[1] || '').padEnd(2, '0');
+  const centsStr = (integerPart + decimalPart).replace(/^0+(?=\d)/, '');
+  const cents = parseInt(centsStr || '0', 10);
+  if (!Number.isSafeInteger(cents) || cents < 0) {
+    return { valid: false, error: `El ${fieldName} excede el rango admitido.` };
+  }
+  return { valid: true, cents };
+}
+
+function formatCurrency(cents, currency = 'EUR') {
+  if (cents === null || cents === undefined || isNaN(Number(cents))) return '—';
+  const amount = Number(cents) / 100;
+  try {
+    return new Intl.NumberFormat('es-ES', {
+      style: 'currency',
+      currency: currency || 'EUR',
+    }).format(amount);
+  } catch {
+    return `${amount.toFixed(2)} ${currency}`;
+  }
+}
+
+function parsePercentageToBasisPoints(text, { allowEmpty = false } = {}) {
+  if (text === null || text === undefined || String(text).trim() === '') {
+    if (allowEmpty) return { valid: true, basisPoints: null };
+    return { valid: false, error: 'El porcentaje es obligatorio.' };
+  }
+  const str = String(text).trim();
+  if (!/^\d+([.,]\d{1,2})?$/.test(str)) {
+    return { valid: false, error: 'Formato de porcentaje no válido. Usa números con hasta 2 decimales (ej: 10,00).' };
+  }
+  const parts = str.split(/[.,]/);
+  const integerPart = parts[0];
+  const decimalPart = (parts[1] || '').padEnd(2, '0');
+  const bpStr = (integerPart + decimalPart).replace(/^0+(?=\d)/, '');
+  const bp = parseInt(bpStr || '0', 10);
+  if (!Number.isSafeInteger(bp) || bp < 0 || bp > 10000) {
+    return { valid: false, error: 'El porcentaje debe estar comprendido entre 0 y 100 % (0 a 10.000 puntos básicos).' };
+  }
+  return { valid: true, basisPoints: bp };
+}
+
+function formatBasisPoints(basisPoints) {
+  if (basisPoints === null || basisPoints === undefined || isNaN(Number(basisPoints))) return '—';
+  const val = Number(basisPoints) / 100;
+  return `${val.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} %`;
+}
+
+function toLocalDatetimeInputValue(date = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const y = date.getFullYear();
+  const m = pad(date.getMonth() + 1);
+  const d = pad(date.getDate());
+  const h = pad(date.getHours());
+  const min = pad(date.getMinutes());
+  return `${y}-${m}-${d}T${h}:${min}`;
+}
+
 
 // -----------------------------------------------------------------------------
 // Avisos globales
@@ -311,7 +400,11 @@ async function apiFetch(url, options = {}) {
       setSessionUser(null);
       navigateTo('auth');
     } else if (response.status === 403) {
-      showAlert('danger', errorMsg || 'Acceso denegado: permiso insuficiente.');
+      if (url.includes('/api/v1/flowt')) {
+        showAlert('warning', 'Tu cuenta no tiene Flowt activado. Actívalo en Mis aplicaciones.');
+      } else {
+        showAlert('danger', errorMsg || 'Acceso denegado: permiso insuficiente.');
+      }
     } else if (response.status === 409) {
       showAlert('warning', errorMsg || 'Conflicto de negocio en la operación.');
     } else if (response.status === 419) {
@@ -347,6 +440,7 @@ function setSessionUser(user) {
   const logoutBtn = document.getElementById('header-logout-btn');
   const adminNav = document.getElementById('admin-nav-group');
   const navItemNotifications = document.getElementById('nav-item-notifications');
+  const flowtNav = document.getElementById('flowt-nav-group');
 
   if (user) {
     if (userBadge) userBadge.classList.add('authenticated');
@@ -362,13 +456,16 @@ function setSessionUser(user) {
     if (navItemNotifications) {
       navItemNotifications.classList.remove('hidden');
     }
+    if (flowtNav) {
+      flowtNav.classList.remove('hidden');
+    }
     updateUnreadNotificationsCount();
   } else {
     if (userBadge) userBadge.classList.remove('authenticated');
     if (userText) userText.textContent = 'Sin sesión';
-    if (logoutBtn) logoutBtn.classList.remove('hidden');
     if (logoutBtn) logoutBtn.classList.add('hidden');
     if (adminNav) adminNav.classList.add('hidden');
+    if (flowtNav) flowtNav.classList.add('hidden');
 
     if (navItemNotifications) {
       navItemNotifications.classList.add('hidden');
@@ -403,8 +500,8 @@ function navigateTo(viewId) {
   }
 
   // Comprobar si la vista requiere sesión iniciada
-  if (viewId === 'notifications' && !state.currentUser) {
-    showAlert('warning', 'Inicia sesión para ver tus notificaciones.');
+  if ((viewId === 'notifications' || viewId === 'flowt-wallets' || viewId === 'flowt-transactions') && !state.currentUser) {
+    showAlert('warning', 'Inicia sesión para acceder a esta sección.');
     viewId = 'auth';
   }
 
@@ -443,6 +540,13 @@ function navigateTo(viewId) {
   if (viewId === 'notifications') {
     loadNotifications(1);
     updateUnreadNotificationsCount();
+  }
+  if (viewId === 'flowt-wallets') {
+    loadFlowtWallets();
+    loadFlowtCategories();
+  }
+  if (viewId === 'flowt-transactions') {
+    loadFlowtTransactionsView();
   }
   if (viewId === 'admin-users') loadUsers();
   if (viewId === 'admin-invitations') loadInvitations();
@@ -2951,6 +3055,1530 @@ async function loadHealthStatus() {
 }
 
 // -----------------------------------------------------------------------------
+// Pantalla Flowt: Carteras (Fase 7.1)
+// -----------------------------------------------------------------------------
+
+async function loadFlowtWallets() {
+  const totalsContainer = document.getElementById('flowt-wallets-totals');
+  const tbody = document.getElementById('tbody-flowt-wallets');
+  const showInactive = document.getElementById('filter-wallets-show-inactive')?.checked || false;
+
+  if (totalsContainer) {
+    clearNode(totalsContainer);
+    totalsContainer.appendChild(el('p', { className: 'text-muted text-sm', text: 'Cargando totales...' }));
+  }
+  if (tbody) {
+    clearNode(tbody);
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '8' }, text: 'Cargando carteras...' })],
+      })
+    );
+  }
+
+  const endpoint = `/api/v1/flowt/wallets?include_inactive=${showInactive ? 'true' : 'false'}`;
+  const res = await apiFetch(endpoint);
+
+  if (res.status === 403) {
+    const msg = 'Tu cuenta no tiene Flowt activado. Actívalo en Mis aplicaciones.';
+    if (totalsContainer) {
+      clearNode(totalsContainer);
+      totalsContainer.appendChild(el('p', { className: 'text-warning text-sm', text: msg }));
+    }
+    if (tbody) {
+      clearNode(tbody);
+      tbody.appendChild(
+        el('tr', {
+          children: [el('td', { attrs: { colspan: '8' }, className: 'text-warning', text: msg })],
+        })
+      );
+    }
+    return;
+  }
+
+  if (!res.ok || !Array.isArray(res.data?.data)) {
+    if (totalsContainer) {
+      clearNode(totalsContainer);
+      totalsContainer.appendChild(el('p', { className: 'text-danger text-sm', text: 'No se pudieron consultar los saldos.' }));
+    }
+    if (tbody) {
+      clearNode(tbody);
+      tbody.appendChild(
+        el('tr', {
+          children: [el('td', { attrs: { colspan: '8' }, className: 'text-danger', text: 'Error al consultar las carteras.' })],
+        })
+      );
+    }
+    return;
+  }
+
+  state.flowt.wallets = res.data.data;
+  renderFlowtWalletsTotals(res.data.meta?.totals || []);
+  renderFlowtWalletsTable(state.flowt.wallets);
+}
+
+function renderFlowtWalletsTotals(totals) {
+  const container = document.getElementById('flowt-wallets-totals');
+  if (!container) return;
+
+  clearNode(container);
+
+  if (!Array.isArray(totals) || totals.length === 0) {
+    container.appendChild(el('p', { className: 'text-muted text-sm', text: 'Sin carteras registradas para calcular totales.' }));
+    return;
+  }
+
+  totals.forEach((item) => {
+    const isNegative = Number(item.balance_minor) < 0;
+    const card = el('div', {
+      className: 'flowt-total-card',
+      children: [
+        el('span', { className: 'flowt-total-currency', text: `Total ${item.currency}` }),
+        el('span', {
+          className: `flowt-total-balance ${isNegative ? 'text-danger' : ''}`,
+          text: formatCurrency(item.balance_minor, item.currency),
+        }),
+      ],
+    });
+    container.appendChild(card);
+  });
+}
+
+function renderFlowtWalletsTable(wallets) {
+  const tbody = document.getElementById('tbody-flowt-wallets');
+  if (!tbody) return;
+
+  clearNode(tbody);
+
+  if (!Array.isArray(wallets) || wallets.length === 0) {
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '8' }, text: 'No hay carteras registradas.' })],
+      })
+    );
+    return;
+  }
+
+  const activeWallets = wallets.filter((w) => w.is_active);
+
+  const walletTypeLabels = {
+    standard: 'Normal',
+    primary: 'Principal',
+    subscriptions: 'Suscripciones',
+    cash: 'Metálico',
+    internal: 'Interna',
+  };
+
+  wallets.forEach((wallet) => {
+    const tr = el('tr');
+
+    // 1. Orden
+    const tdOrder = el('td', {
+      children: [
+        el('span', {
+          className: 'font-mono text-xs',
+          text: wallet.sort_order !== null && wallet.sort_order !== undefined ? String(wallet.sort_order) : '—',
+        }),
+      ],
+    });
+
+    // 2. Nombre
+    const tdName = el('td', {
+      children: [
+        el('strong', { text: wallet.name }),
+        el('div', { className: 'text-xs text-muted font-mono', text: `ID: ${wallet.id}` }),
+      ],
+    });
+
+    // 3. Tipo (insignia)
+    const typeLabel = walletTypeLabels[wallet.wallet_type] || wallet.wallet_type;
+    let badgeType = 'user';
+    if (wallet.wallet_type === 'primary') badgeType = 'admin';
+    else if (wallet.wallet_type === 'subscriptions') badgeType = 'warning';
+    else if (wallet.wallet_type === 'cash') badgeType = 'accepted';
+    else if (wallet.wallet_type === 'internal') badgeType = 'secondary';
+    const tdType = el('td', { children: [createBadge(badgeType, typeLabel)] });
+
+    // 4. Aportación
+    let allocationText = 'Sin aportación';
+    if (wallet.allocation_type === 'fixed') {
+      allocationText = `Fija ${formatCurrency(wallet.fixed_allocation_minor, wallet.currency)}`;
+    } else if (wallet.allocation_type === 'percentage') {
+      allocationText = formatBasisPoints(wallet.allocation_basis_points);
+    } else if (wallet.allocation_type === 'remainder') {
+      allocationText = 'Resto';
+    }
+    const tdAllocation = el('td', { text: allocationText });
+
+    // 5. Objetivo
+    let goalText = '—';
+    if (wallet.goal_amount_minor !== null && wallet.goal_amount_minor !== undefined) {
+      goalText = formatCurrency(wallet.goal_amount_minor, wallet.currency);
+      if (wallet.cap_at_goal) {
+        goalText += ' (Tope)';
+      }
+    }
+    const tdGoal = el('td', { text: goalText });
+
+    // 6. Saldo (en rojo si es negativo)
+    const isNegative = Number(wallet.balance_minor) < 0;
+    const tdBalance = el('td', {
+      className: isNegative ? 'text-danger' : '',
+      children: [el('strong', { text: formatCurrency(wallet.balance_minor, wallet.currency) })],
+    });
+
+    // 7. Estado
+    const tdStatus = el('td', {
+      children: [createBadge(wallet.is_active ? 'active' : 'revoked', wallet.is_active ? 'Activa' : 'Archivada')],
+    });
+
+    // 8. Acciones
+    const tdActions = el('td', { className: 'text-right' });
+    const actionsWrapper = el('div', { className: 'table-actions' });
+
+    // Subir / Bajar (solo activas)
+    if (wallet.is_active) {
+      const activeIdx = activeWallets.findIndex((w) => w.id === wallet.id);
+
+      const btnUp = el('button', {
+        className: 'btn btn-xs btn-outline',
+        text: 'Subir',
+        attrs: { type: 'button' },
+      });
+      if (activeIdx <= 0) {
+        btnUp.disabled = true;
+      } else {
+        btnUp.addEventListener('click', async () => {
+          const reordered = activeWallets.slice();
+          const temp = reordered[activeIdx];
+          reordered[activeIdx] = reordered[activeIdx - 1];
+          reordered[activeIdx - 1] = temp;
+          await reorderActiveWallets(reordered);
+        });
+      }
+      actionsWrapper.appendChild(btnUp);
+
+      const btnDown = el('button', {
+        className: 'btn btn-xs btn-outline',
+        text: 'Bajar',
+        attrs: { type: 'button' },
+      });
+      if (activeIdx < 0 || activeIdx >= activeWallets.length - 1) {
+        btnDown.disabled = true;
+      } else {
+        btnDown.addEventListener('click', async () => {
+          const reordered = activeWallets.slice();
+          const temp = reordered[activeIdx];
+          reordered[activeIdx] = reordered[activeIdx + 1];
+          reordered[activeIdx + 1] = temp;
+          await reorderActiveWallets(reordered);
+        });
+      }
+      actionsWrapper.appendChild(btnDown);
+    }
+
+    // Editar
+    const btnEdit = el('button', {
+      className: 'btn btn-xs btn-outline',
+      text: 'Editar',
+      attrs: { type: 'button' },
+    });
+    btnEdit.addEventListener('click', () => startEditWallet(wallet));
+    actionsWrapper.appendChild(btnEdit);
+
+    // Archivar / Reactivar
+    if (wallet.is_active) {
+      const btnArchive = el('button', {
+        className: 'btn btn-xs btn-outline',
+        text: 'Archivar',
+        attrs: { type: 'button' },
+      });
+      btnArchive.addEventListener('click', async () => {
+        if (!confirm(`¿Archivar la cartera "${wallet.name}"?`)) return;
+        const r = await apiFetch(`/api/v1/flowt/wallets/${wallet.id}`, {
+          method: 'PATCH',
+          body: { is_active: false },
+        });
+        if (r.ok) {
+          showAlert('info', `Cartera "${wallet.name}" archivada.`);
+          await loadFlowtWallets();
+        }
+      });
+      actionsWrapper.appendChild(btnArchive);
+    } else {
+      const btnReactivate = el('button', {
+        className: 'btn btn-xs btn-success',
+        text: 'Reactivar',
+        attrs: { type: 'button' },
+      });
+      btnReactivate.addEventListener('click', async () => {
+        const r = await apiFetch(`/api/v1/flowt/wallets/${wallet.id}`, {
+          method: 'PATCH',
+          body: { is_active: true },
+        });
+        if (r.ok) {
+          showAlert('success', `Cartera "${wallet.name}" reactivada.`);
+          await loadFlowtWallets();
+        }
+      });
+      actionsWrapper.appendChild(btnReactivate);
+    }
+
+    // Eliminar
+    const btnDelete = el('button', {
+      className: 'btn btn-xs btn-danger-outline',
+      text: 'Eliminar',
+      attrs: { type: 'button' },
+    });
+    btnDelete.addEventListener('click', async () => {
+      if (!confirm(`¿Eliminar definitivamente la cartera "${wallet.name}"? Esta acción no se puede deshacer.`)) {
+        return;
+      }
+      const r = await apiFetch(`/api/v1/flowt/wallets/${wallet.id}`, { method: 'DELETE' });
+      if (r.ok) {
+        showAlert('info', `Cartera "${wallet.name}" eliminada.`);
+        await loadFlowtWallets();
+      }
+    });
+    actionsWrapper.appendChild(btnDelete);
+
+    tdActions.appendChild(actionsWrapper);
+
+    tr.appendChild(tdOrder);
+    tr.appendChild(tdName);
+    tr.appendChild(tdType);
+    tr.appendChild(tdAllocation);
+    tr.appendChild(tdGoal);
+    tr.appendChild(tdBalance);
+    tr.appendChild(tdStatus);
+    tr.appendChild(tdActions);
+    tbody.appendChild(tr);
+  });
+}
+
+async function reorderActiveWallets(activeWallets) {
+  const walletIds = activeWallets.map((w) => w.id);
+  const res = await apiFetch('/api/v1/flowt/wallets/order', {
+    method: 'PUT',
+    body: { wallet_ids: walletIds },
+  });
+  if (res.ok) {
+    showAlert('success', 'Orden de carteras actualizado correctamente.');
+    await loadFlowtWallets();
+  }
+}
+
+function setupFlowtWalletForm() {
+  const form = document.getElementById('form-flowt-wallet');
+  const allocSelect = document.getElementById('wallet-form-allocation-type');
+  const fixedGroup = document.getElementById('group-wallet-fixed-allocation');
+  const percentGroup = document.getElementById('group-wallet-percentage-allocation');
+  const btnCancel = document.getElementById('btn-cancel-edit-wallet');
+
+  function updateAllocationFields() {
+    const val = allocSelect ? allocSelect.value : 'none';
+    if (fixedGroup) {
+      if (val === 'fixed') fixedGroup.classList.remove('hidden');
+      else fixedGroup.classList.add('hidden');
+    }
+    if (percentGroup) {
+      if (val === 'percentage') percentGroup.classList.remove('hidden');
+      else percentGroup.classList.add('hidden');
+    }
+  }
+
+  if (allocSelect) {
+    allocSelect.addEventListener('change', updateAllocationFields);
+  }
+
+  if (btnCancel) {
+    btnCancel.addEventListener('click', cancelEditWallet);
+  }
+
+  if (form) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearFormErrors(form);
+
+      const isEditing = Boolean(state.flowt.editingWalletId);
+      const name = form.name.value.trim();
+      const currency = form.currency.value;
+      const wallet_type = form.wallet_type.value;
+      const allocation_type = form.allocation_type.value;
+      const cap_at_goal = Boolean(form.cap_at_goal.checked);
+
+      let fixed_allocation_minor = null;
+      let allocation_basis_points = null;
+
+      if (allocation_type === 'fixed') {
+        const fixedText = form.fixed_allocation.value;
+        const pRes = parseMoneyToCents(fixedText, { fieldName: 'importe fijo de aportación' });
+        if (!pRes.valid) {
+          setFormErrors(form, { fixed_allocation_minor: [pRes.error] });
+          return;
+        }
+        fixed_allocation_minor = pRes.cents;
+      } else if (allocation_type === 'percentage') {
+        const percentText = form.percentage_allocation.value;
+        const pRes = parsePercentageToBasisPoints(percentText);
+        if (!pRes.valid) {
+          setFormErrors(form, { allocation_basis_points: [pRes.error] });
+          return;
+        }
+        allocation_basis_points = pRes.basisPoints;
+      }
+
+      let goal_amount_minor = null;
+      const goalText = form.goal_amount.value.trim();
+      if (goalText) {
+        const gRes = parseMoneyToCents(goalText, { fieldName: 'importe objetivo' });
+        if (!gRes.valid) {
+          setFormErrors(form, { goal_amount_minor: [gRes.error] });
+          return;
+        }
+        goal_amount_minor = gRes.cents;
+      }
+
+      let res;
+      if (isEditing) {
+        const payload = {
+          name,
+          wallet_type,
+          allocation_type,
+          fixed_allocation_minor,
+          allocation_basis_points,
+          goal_amount_minor,
+          cap_at_goal,
+        };
+        res = await apiFetch(`/api/v1/flowt/wallets/${state.flowt.editingWalletId}`, {
+          method: 'PATCH',
+          body: payload,
+        });
+      } else {
+        const payload = {
+          name,
+          currency,
+          wallet_type,
+          allocation_type,
+          fixed_allocation_minor,
+          allocation_basis_points,
+          goal_amount_minor,
+          cap_at_goal,
+        };
+        res = await apiFetch('/api/v1/flowt/wallets', {
+          method: 'POST',
+          body: payload,
+        });
+      }
+
+      if (res.ok) {
+        showAlert('success', isEditing ? 'Cartera actualizada correctamente.' : 'Cartera creada correctamente.');
+        cancelEditWallet();
+        await loadFlowtWallets();
+      } else if (res.status === 422) {
+        setFormErrors(form, res.data?.errors);
+      }
+    });
+  }
+}
+
+function startEditWallet(wallet) {
+  state.flowt.editingWalletId = wallet.id;
+  const form = document.getElementById('form-flowt-wallet');
+  if (!form) return;
+
+  clearFormErrors(form);
+
+  const titleEl = document.getElementById('title-flowt-wallet-form');
+  const btnCancel = document.getElementById('btn-cancel-edit-wallet');
+  const currencySelect = document.getElementById('wallet-form-currency');
+  const currencyHint = document.getElementById('wallet-currency-hint');
+
+  if (titleEl) titleEl.textContent = `Editar cartera: ${wallet.name}`;
+  if (btnCancel) btnCancel.classList.remove('hidden');
+
+  form.name.value = wallet.name || '';
+  if (currencySelect) {
+    currencySelect.value = wallet.currency || 'EUR';
+    currencySelect.disabled = true;
+  }
+  if (currencyHint) currencyHint.classList.remove('hidden');
+
+  form.wallet_type.value = wallet.wallet_type || 'standard';
+  form.allocation_type.value = wallet.allocation_type || 'none';
+
+  const fixedInput = document.getElementById('wallet-form-fixed-allocation');
+  const percentInput = document.getElementById('wallet-form-percentage-allocation');
+  const goalInput = document.getElementById('wallet-form-goal-amount');
+  const capCheckbox = document.getElementById('wallet-form-cap-at-goal');
+
+  if (fixedInput) {
+    fixedInput.value = wallet.fixed_allocation_minor !== null && wallet.fixed_allocation_minor !== undefined
+      ? (wallet.fixed_allocation_minor / 100).toFixed(2).replace('.', ',')
+      : '';
+  }
+  if (percentInput) {
+    percentInput.value = wallet.allocation_basis_points !== null && wallet.allocation_basis_points !== undefined
+      ? (wallet.allocation_basis_points / 100).toFixed(2).replace('.', ',')
+      : '';
+  }
+  if (goalInput) {
+    goalInput.value = wallet.goal_amount_minor !== null && wallet.goal_amount_minor !== undefined
+      ? (wallet.goal_amount_minor / 100).toFixed(2).replace('.', ',')
+      : '';
+  }
+  if (capCheckbox) {
+    capCheckbox.checked = Boolean(wallet.cap_at_goal);
+  }
+
+  const allocSelect = document.getElementById('wallet-form-allocation-type');
+  if (allocSelect) {
+    allocSelect.dispatchEvent(new Event('change'));
+  }
+
+  document.getElementById('card-flowt-wallet-form')?.scrollIntoView({ behavior: 'smooth' });
+}
+
+function cancelEditWallet() {
+  state.flowt.editingWalletId = null;
+  const form = document.getElementById('form-flowt-wallet');
+  if (form) {
+    form.reset();
+    clearFormErrors(form);
+  }
+
+  const titleEl = document.getElementById('title-flowt-wallet-form');
+  const btnCancel = document.getElementById('btn-cancel-edit-wallet');
+  const currencySelect = document.getElementById('wallet-form-currency');
+  const currencyHint = document.getElementById('wallet-currency-hint');
+
+  if (titleEl) titleEl.textContent = 'Nueva cartera';
+  if (btnCancel) btnCancel.classList.add('hidden');
+  if (currencySelect) currencySelect.disabled = false;
+  if (currencyHint) currencyHint.classList.add('hidden');
+
+  const allocSelect = document.getElementById('wallet-form-allocation-type');
+  if (allocSelect) {
+    allocSelect.dispatchEvent(new Event('change'));
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Categorías de Flowt (Fase 7.1)
+// -----------------------------------------------------------------------------
+
+async function loadFlowtCategories() {
+  const tbodySystem = document.getElementById('tbody-categories-system');
+  const tbodyCustom = document.getElementById('tbody-categories-custom');
+
+  if (tbodySystem) {
+    clearNode(tbodySystem);
+    tbodySystem.appendChild(
+      el('tr', { children: [el('td', { attrs: { colspan: '3' }, text: 'Cargando categorías...' })] })
+    );
+  }
+  if (tbodyCustom) {
+    clearNode(tbodyCustom);
+    tbodyCustom.appendChild(
+      el('tr', { children: [el('td', { attrs: { colspan: '3' }, text: 'Cargando categorías...' })] })
+    );
+  }
+
+  const res = await apiFetch('/api/v1/flowt/categories');
+
+  if (res.status === 403) {
+    const msg = 'Tu cuenta no tiene Flowt activado. Actívalo en Mis aplicaciones.';
+    if (tbodySystem) {
+      clearNode(tbodySystem);
+      tbodySystem.appendChild(el('tr', { children: [el('td', { attrs: { colspan: '3' }, className: 'text-warning', text: msg })] }));
+    }
+    if (tbodyCustom) {
+      clearNode(tbodyCustom);
+      tbodyCustom.appendChild(el('tr', { children: [el('td', { attrs: { colspan: '3' }, className: 'text-warning', text: msg })] }));
+    }
+    return;
+  }
+
+  if (!res.ok || !Array.isArray(res.data?.data)) {
+    if (tbodySystem) {
+      clearNode(tbodySystem);
+      tbodySystem.appendChild(el('tr', { children: [el('td', { attrs: { colspan: '3' }, className: 'text-danger', text: 'Error al consultar categorías.' })] }));
+    }
+    if (tbodyCustom) {
+      clearNode(tbodyCustom);
+      tbodyCustom.appendChild(el('tr', { children: [el('td', { attrs: { colspan: '3' }, className: 'text-danger', text: 'Error al consultar categorías.' })] }));
+    }
+    return;
+  }
+
+  state.flowt.categories = res.data.data;
+  renderFlowtCategories(state.flowt.categories);
+}
+
+function renderFlowtCategories(categories) {
+  const tbodySystem = document.getElementById('tbody-categories-system');
+  const tbodyCustom = document.getElementById('tbody-categories-custom');
+
+  if (tbodySystem) clearNode(tbodySystem);
+  if (tbodyCustom) clearNode(tbodyCustom);
+
+  const kindLabels = {
+    expense: 'Gasto',
+    income: 'Ingreso',
+    both: 'Ambos',
+  };
+
+  const kindBadges = {
+    expense: 'expense',
+    income: 'income',
+    both: 'secondary',
+  };
+
+  const systemCats = categories.filter((c) => Boolean(c.is_system));
+  const customCats = categories.filter((c) => !c.is_system);
+
+  if (tbodySystem) {
+    if (systemCats.length === 0) {
+      tbodySystem.appendChild(el('tr', { children: [el('td', { attrs: { colspan: '3' }, text: 'No hay categorías del sistema.' })] }));
+    } else {
+      systemCats.forEach((cat) => {
+        const tr = el('tr', {
+          children: [
+            el('td', { children: [el('strong', { text: cat.label })] }),
+            el('td', { children: [createBadge(kindBadges[cat.kind] || 'outline', kindLabels[cat.kind] || cat.kind)] }),
+            el('td', { children: [el('span', { className: 'font-mono text-xs text-muted', text: cat.code || '—' })] }),
+          ],
+        });
+        tbodySystem.appendChild(tr);
+      });
+    }
+  }
+
+  if (tbodyCustom) {
+    if (customCats.length === 0) {
+      tbodyCustom.appendChild(el('tr', { children: [el('td', { attrs: { colspan: '3' }, text: 'No has creado categorías propias.' })] }));
+    } else {
+      customCats.forEach((cat) => {
+        const tr = el('tr');
+
+        const tdLabel = el('td', { children: [el('strong', { text: cat.label })] });
+        const tdKind = el('td', { children: [createBadge(kindBadges[cat.kind] || 'outline', kindLabels[cat.kind] || cat.kind)] });
+
+        const tdActions = el('td', { className: 'text-right' });
+        const actionsWrapper = el('div', { className: 'table-actions' });
+
+        const btnRename = el('button', {
+          className: 'btn btn-xs btn-outline',
+          text: 'Renombrar',
+          attrs: { type: 'button' },
+        });
+        btnRename.addEventListener('click', () => openRenameCategoryModal(cat));
+        actionsWrapper.appendChild(btnRename);
+
+        const btnDelete = el('button', {
+          className: 'btn btn-xs btn-danger-outline',
+          text: 'Eliminar',
+          attrs: { type: 'button' },
+        });
+        btnDelete.addEventListener('click', async () => {
+          if (!confirm(`¿Eliminar la categoría "${cat.label}"? Los movimientos que la usan la seguirán mostrando.`)) {
+            return;
+          }
+          const r = await apiFetch(`/api/v1/flowt/categories/${cat.id}`, { method: 'DELETE' });
+          if (r.ok) {
+            showAlert('info', `Categoría "${cat.label}" eliminada.`);
+            await loadFlowtCategories();
+          }
+        });
+        actionsWrapper.appendChild(btnDelete);
+
+        tdActions.appendChild(actionsWrapper);
+
+        tr.appendChild(tdLabel);
+        tr.appendChild(tdKind);
+        tr.appendChild(tdActions);
+        tbodyCustom.appendChild(tr);
+      });
+    }
+  }
+}
+
+function setupFlowtCategoryForm() {
+  const form = document.getElementById('form-flowt-category');
+  if (form) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearFormErrors(form);
+
+      const label = form.label.value.trim();
+      const kind = form.kind.value;
+
+      const res = await apiFetch('/api/v1/flowt/categories', {
+        method: 'POST',
+        body: { label, kind },
+      });
+
+      if (res.ok) {
+        showAlert('success', `Categoría "${label}" creada correctamente.`);
+        form.reset();
+        await loadFlowtCategories();
+      } else if (res.status === 422) {
+        setFormErrors(form, res.data?.errors);
+      }
+    });
+  }
+
+  const renameForm = document.getElementById('form-rename-category');
+  if (renameForm) {
+    renameForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearFormErrors(renameForm);
+
+      const catId = document.getElementById('rename-cat-id')?.value;
+      const label = document.getElementById('rename-cat-label')?.value.trim();
+
+      if (!catId || !label) return;
+
+      const res = await apiFetch(`/api/v1/flowt/categories/${catId}`, {
+        method: 'PATCH',
+        body: { label },
+      });
+
+      if (res.ok) {
+        showAlert('success', 'Categoría renombrada correctamente.');
+        document.getElementById('modal-rename-category')?.classList.add('hidden');
+        await loadFlowtCategories();
+      } else if (res.status === 422) {
+        setFormErrors(renameForm, res.data?.errors);
+      }
+    });
+  }
+}
+
+function openRenameCategoryModal(cat) {
+  const modal = document.getElementById('modal-rename-category');
+  const idInput = document.getElementById('rename-cat-id');
+  const labelInput = document.getElementById('rename-cat-label');
+  const form = document.getElementById('form-rename-category');
+
+  if (!modal || !idInput || !labelInput) return;
+
+  if (form) clearFormErrors(form);
+  idInput.value = cat.id;
+  labelInput.value = cat.label;
+
+  modal.classList.remove('hidden');
+  labelInput.focus();
+}
+
+// -----------------------------------------------------------------------------
+// Pantalla Flowt: Movimientos (Fase 7.1)
+// -----------------------------------------------------------------------------
+
+async function loadFlowtTransactionsView() {
+  await Promise.all([
+    (async () => {
+      const r = await apiFetch('/api/v1/flowt/wallets?include_inactive=false');
+      if (r.ok && Array.isArray(r.data?.data)) {
+        state.flowt.wallets = r.data.data;
+      }
+    })(),
+    (async () => {
+      const r = await apiFetch('/api/v1/flowt/categories');
+      if (r.ok && Array.isArray(r.data?.data)) {
+        state.flowt.categories = r.data.data;
+      }
+    })(),
+  ]);
+
+  initTransactionFormDropdowns();
+  initTransactionFilterDropdowns();
+  await loadFlowtTransactions(1);
+}
+
+function initTransactionFormDropdowns() {
+  const kindSelect = document.getElementById('tx-form-kind');
+  const singleWalletSelect = document.getElementById('tx-form-wallet');
+  const fromWalletSelect = document.getElementById('tx-form-from-wallet');
+  const toWalletSelect = document.getElementById('tx-form-to-wallet');
+  const occurredAtInput = document.getElementById('tx-form-occurred-at');
+
+  if (occurredAtInput && !occurredAtInput.value) {
+    occurredAtInput.value = toLocalDatetimeInputValue();
+  }
+
+  const activeWallets = state.flowt.wallets.filter((w) => w.is_active);
+
+  [singleWalletSelect, fromWalletSelect, toWalletSelect].forEach((sel) => {
+    if (!sel) return;
+    const currentVal = sel.value;
+    clearNode(sel);
+    sel.appendChild(el('option', { text: '-- Selecciona una cartera activa --', attrs: { value: '' } }));
+    activeWallets.forEach((w) => {
+      const opt = el('option', {
+        text: `${w.name} (${formatCurrency(w.balance_minor, w.currency)})`,
+        attrs: { value: w.id, 'data-currency': w.currency },
+      });
+      if (w.id === currentVal) opt.selected = true;
+      sel.appendChild(opt);
+    });
+  });
+
+  updateTransactionCategoryOptions();
+
+  const splitSelects = document.querySelectorAll('#tx-split-rows .split-wallet-select');
+  splitSelects.forEach((sel) => {
+    const cur = sel.value;
+    clearNode(sel);
+    sel.appendChild(el('option', { text: '-- Selecciona cartera activa --', attrs: { value: '' } }));
+    activeWallets.forEach((w) => {
+      const opt = el('option', {
+        text: `${w.name} (${formatCurrency(w.balance_minor, w.currency)})`,
+        attrs: { value: w.id, 'data-currency': w.currency },
+      });
+      if (w.id === cur) opt.selected = true;
+      sel.appendChild(opt);
+    });
+  });
+}
+
+function updateTransactionCategoryOptions() {
+  const kindSelect = document.getElementById('tx-form-kind');
+  const catSelect = document.getElementById('tx-form-category');
+  if (!kindSelect || !catSelect) return;
+
+  const currentVal = catSelect.value;
+  const currentKind = kindSelect.value;
+
+  clearNode(catSelect);
+  catSelect.appendChild(el('option', { text: 'Sin categoría', attrs: { value: '' } }));
+
+  const categories = state.flowt.categories || [];
+  const filtered = categories.filter((c) => {
+    if (currentKind === 'expense') return c.kind === 'expense' || c.kind === 'both';
+    if (currentKind === 'income') return c.kind === 'income' || c.kind === 'both';
+    return false;
+  });
+
+  filtered.forEach((c) => {
+    const opt = el('option', {
+      text: `${c.label}${c.is_system ? ' (sistema)' : ''}`,
+      attrs: { value: c.id },
+    });
+    if (c.id === currentVal) opt.selected = true;
+    catSelect.appendChild(opt);
+  });
+}
+
+function initTransactionFilterDropdowns() {
+  const walletSelect = document.getElementById('filter-tx-wallet');
+  const catSelect = document.getElementById('filter-tx-category');
+
+  if (walletSelect) {
+    const currentVal = walletSelect.value;
+    clearNode(walletSelect);
+    walletSelect.appendChild(el('option', { text: 'Todas las carteras', attrs: { value: '' } }));
+    state.flowt.wallets.forEach((w) => {
+      const opt = el('option', { text: w.name, attrs: { value: w.id } });
+      if (w.id === currentVal) opt.selected = true;
+      walletSelect.appendChild(opt);
+    });
+  }
+
+  if (catSelect) {
+    const currentVal = catSelect.value;
+    clearNode(catSelect);
+    catSelect.appendChild(el('option', { text: 'Todas las categorías', attrs: { value: '' } }));
+    catSelect.appendChild(el('option', { text: 'Sin categoría', attrs: { value: 'none' } }));
+    state.flowt.categories.forEach((c) => {
+      const opt = el('option', { text: c.label, attrs: { value: c.id } });
+      if (c.id === currentVal) opt.selected = true;
+      catSelect.appendChild(opt);
+    });
+  }
+}
+
+function addSplitRow(walletId = '', amountText = '') {
+  const container = document.getElementById('tx-split-rows');
+  if (!container) return;
+
+  const row = el('div', { className: 'split-row' });
+
+  // Selector de cartera activa
+  const walletGroup = el('div', { className: 'form-group flex-grow' });
+  const select = el('select', {
+    className: 'form-control form-control-sm split-wallet-select',
+    attrs: { 'aria-label': 'Cartera de reparto' },
+  });
+  select.appendChild(el('option', { text: '-- Selecciona cartera activa --', attrs: { value: '' } }));
+
+  const activeWallets = state.flowt.wallets.filter((w) => w.is_active);
+  activeWallets.forEach((w) => {
+    const opt = el('option', {
+      text: `${w.name} (${formatCurrency(w.balance_minor, w.currency)})`,
+      attrs: { value: w.id, 'data-currency': w.currency },
+    });
+    if (w.id === walletId) opt.selected = true;
+    select.appendChild(opt);
+  });
+  select.addEventListener('change', updateSplitStatus);
+  walletGroup.appendChild(select);
+
+  // Input de importe
+  const amountGroup = el('div', { className: 'form-group w-140' });
+  const input = el('input', {
+    className: 'form-control form-control-sm split-amount-input',
+    attrs: {
+      type: 'text',
+      placeholder: '0,00',
+      'aria-label': 'Importe para esta cartera',
+      value: amountText,
+    },
+  });
+  input.addEventListener('input', updateSplitStatus);
+  amountGroup.appendChild(input);
+
+  // Botón eliminar fila
+  const btnRemove = el('button', {
+    className: 'btn btn-xs btn-danger-outline',
+    text: '×',
+    attrs: { type: 'button', 'aria-label': 'Eliminar fila de reparto' },
+  });
+  btnRemove.addEventListener('click', () => {
+    row.remove();
+    updateSplitStatus();
+  });
+
+  row.appendChild(walletGroup);
+  row.appendChild(amountGroup);
+  row.appendChild(btnRemove);
+
+  container.appendChild(row);
+  updateSplitStatus();
+}
+
+function updateSplitStatus() {
+  const statusEl = document.getElementById('tx-split-status');
+  const totalInput = document.getElementById('tx-form-amount');
+  const rows = document.querySelectorAll('#tx-split-rows .split-row');
+
+  if (!statusEl) return false;
+
+  const totalRaw = totalInput ? totalInput.value : '';
+  const targetParse = parseMoneyToCents(totalRaw, { allowEmpty: true, fieldName: 'importe total' });
+
+  if (!targetParse.valid || targetParse.cents === null) {
+    statusEl.textContent = 'Introduce primero un importe total válido para verificar el reparto.';
+    statusEl.className = 'split-balance-indicator text-muted';
+    return false;
+  }
+
+  const targetCents = targetParse.cents;
+
+  let sum = 0;
+  let hasEmptyAmount = false;
+  let hasInvalidAmount = false;
+  const selectedCurrencies = new Set();
+  const selectedWallets = new Set();
+  let duplicateWallet = false;
+
+  rows.forEach((row) => {
+    const sel = row.querySelector('.split-wallet-select');
+    const inp = row.querySelector('.split-amount-input');
+
+    if (sel && sel.value) {
+      if (selectedWallets.has(sel.value)) duplicateWallet = true;
+      selectedWallets.add(sel.value);
+      const opt = sel.options[sel.selectedIndex];
+      const cur = opt?.getAttribute('data-currency');
+      if (cur) selectedCurrencies.add(cur);
+    }
+
+    const val = inp ? inp.value.trim() : '';
+    if (!val) {
+      hasEmptyAmount = true;
+    } else {
+      const p = parseMoneyToCents(val, { allowEmpty: true, fieldName: 'fila' });
+      if (p.valid && p.cents !== null) {
+        sum += p.cents;
+      } else {
+        hasInvalidAmount = true;
+      }
+    }
+  });
+
+  const currency = selectedCurrencies.size > 0 ? Array.from(selectedCurrencies)[0] : 'EUR';
+
+  if (selectedCurrencies.size > 1) {
+    statusEl.textContent = 'Error: Todas las carteras del reparto deben tener la misma divisa.';
+    statusEl.className = 'split-balance-indicator text-danger';
+    return false;
+  }
+
+  if (duplicateWallet) {
+    statusEl.textContent = 'Error: No puedes seleccionar la misma cartera varias veces en el reparto.';
+    statusEl.className = 'split-balance-indicator text-danger';
+    return false;
+  }
+
+  if (hasInvalidAmount) {
+    statusEl.textContent = 'Error: Hay filas con importes no válidos.';
+    statusEl.className = 'split-balance-indicator text-danger';
+    return false;
+  }
+
+  if (sum < targetCents) {
+    const diff = targetCents - sum;
+    statusEl.textContent = `Faltan ${formatCurrency(diff, currency)} por repartir (${formatCurrency(sum, currency)} de ${formatCurrency(targetCents, currency)}).`;
+    statusEl.className = 'split-balance-indicator text-warning';
+    return false;
+  } else if (sum > targetCents) {
+    const diff = sum - targetCents;
+    statusEl.textContent = `Sobran ${formatCurrency(diff, currency)} respecto al total (${formatCurrency(sum, currency)} de ${formatCurrency(targetCents, currency)}).`;
+    statusEl.className = 'split-balance-indicator text-danger';
+    return false;
+  } else if (targetCents > 0 && sum === targetCents) {
+    statusEl.textContent = `Reparto exacto (${formatCurrency(sum, currency)} cuadra con el total).`;
+    statusEl.className = 'split-balance-indicator text-success';
+    return true;
+  } else {
+    statusEl.textContent = 'Introduce los importes de cada cartera.';
+    statusEl.className = 'split-balance-indicator text-muted';
+    return false;
+  }
+}
+
+function setupFlowtTransactionForm() {
+  const form = document.getElementById('form-flowt-transaction');
+  const kindSelect = document.getElementById('tx-form-kind');
+  const groupIncomeExpense = document.getElementById('tx-group-income-expense');
+  const groupTransfer = document.getElementById('tx-group-transfer');
+  const splitCheckbox = document.getElementById('tx-form-split');
+  const splitContainer = document.getElementById('tx-split-container');
+  const singleWalletGroup = document.getElementById('group-tx-single-wallet');
+  const btnAddSplit = document.getElementById('btn-add-split-row');
+  const totalAmountInput = document.getElementById('tx-form-amount');
+
+  if (kindSelect) {
+    kindSelect.addEventListener('change', () => {
+      const k = kindSelect.value;
+      if (k === 'transfer') {
+        if (groupIncomeExpense) groupIncomeExpense.classList.add('hidden');
+        if (groupTransfer) groupTransfer.classList.remove('hidden');
+      } else {
+        if (groupIncomeExpense) groupIncomeExpense.classList.remove('hidden');
+        if (groupTransfer) groupTransfer.classList.add('hidden');
+        updateTransactionCategoryOptions();
+      }
+    });
+  }
+
+  if (splitCheckbox) {
+    splitCheckbox.addEventListener('change', () => {
+      if (splitCheckbox.checked) {
+        if (singleWalletGroup) singleWalletGroup.classList.add('hidden');
+        if (splitContainer) splitContainer.classList.remove('hidden');
+        const rows = document.querySelectorAll('#tx-split-rows .split-row');
+        if (rows.length === 0) {
+          addSplitRow();
+          addSplitRow();
+        }
+        updateSplitStatus();
+      } else {
+        if (singleWalletGroup) singleWalletGroup.classList.remove('hidden');
+        if (splitContainer) splitContainer.classList.add('hidden');
+      }
+    });
+  }
+
+  if (btnAddSplit) {
+    btnAddSplit.addEventListener('click', () => addSplitRow());
+  }
+
+  if (totalAmountInput) {
+    totalAmountInput.addEventListener('input', () => {
+      if (splitCheckbox && splitCheckbox.checked) {
+        updateSplitStatus();
+      }
+    });
+  }
+
+  if (form) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearFormErrors(form);
+
+      const kind = form.kind.value;
+      const concept = form.concept.value.trim();
+      const amountVal = form.amount.value.trim();
+      const occurredVal = form.occurred_at.value;
+      const notes = form.notes.value.trim() || null;
+
+      const pAmount = parseMoneyToCents(amountVal, { fieldName: 'importe total' });
+      if (!pAmount.valid) {
+        setFormErrors(form, { amount_minor: [pAmount.error] });
+        return;
+      }
+      const amount_minor = pAmount.cents;
+      if (amount_minor <= 0) {
+        setFormErrors(form, { amount_minor: ['El importe debe ser superior a cero.'] });
+        return;
+      }
+
+      if (!occurredVal) {
+        setFormErrors(form, { occurred_at: ['La fecha y hora son obligatorias.'] });
+        return;
+      }
+      const occurred_at = new Date(occurredVal).toISOString();
+
+      let payload = { kind, concept, amount_minor, occurred_at, notes };
+
+      if (kind === 'transfer') {
+        const from_wallet_id = form.from_wallet_id.value;
+        const to_wallet_id = form.to_wallet_id.value;
+
+        if (!from_wallet_id) {
+          setFormErrors(form, { from_wallet_id: ['Selecciona la cartera de origen.'] });
+          return;
+        }
+        if (!to_wallet_id) {
+          setFormErrors(form, { to_wallet_id: ['Selecciona la cartera de destino.'] });
+          return;
+        }
+        if (from_wallet_id === to_wallet_id) {
+          setFormErrors(form, { to_wallet_id: ['La cartera de origen y destino deben ser distintas.'] });
+          return;
+        }
+
+        const fromW = state.flowt.wallets.find((w) => w.id === from_wallet_id);
+        const toW = state.flowt.wallets.find((w) => w.id === to_wallet_id);
+        if (fromW && toW && fromW.currency !== toW.currency) {
+          setFormErrors(form, { to_wallet_id: ['Ambas carteras deben tener la misma divisa para una transferencia.'] });
+          return;
+        }
+
+        payload.from_wallet_id = from_wallet_id;
+        payload.to_wallet_id = to_wallet_id;
+      } else {
+        const category_id = form.category_id.value || null;
+        payload.category_id = category_id;
+
+        const isSplit = Boolean(splitCheckbox && splitCheckbox.checked);
+        if (isSplit) {
+          const isBalanced = updateSplitStatus();
+          if (!isBalanced) {
+            showAlert('warning', 'El reparto entre carteras debe cuadrar exactamente con el importe total.');
+            return;
+          }
+
+          const rows = document.querySelectorAll('#tx-split-rows .split-row');
+          if (rows.length === 0) {
+            setFormErrors(form, { entries: ['Debes añadir al menos una cartera de reparto.'] });
+            return;
+          }
+
+          const entries = [];
+          const seen = new Set();
+          for (const row of rows) {
+            const sel = row.querySelector('.split-wallet-select');
+            const inp = row.querySelector('.split-amount-input');
+            const wId = sel ? sel.value : '';
+            if (!wId) {
+              setFormErrors(form, { entries: ['Selecciona una cartera en cada fila de reparto.'] });
+              return;
+            }
+            if (seen.has(wId)) {
+              setFormErrors(form, { entries: ['No puedes repetir la misma cartera en el reparto.'] });
+              return;
+            }
+            seen.add(wId);
+
+            const rowP = parseMoneyToCents(inp ? inp.value : '', { fieldName: 'fila' });
+            if (!rowP.valid || rowP.cents <= 0) {
+              setFormErrors(form, { entries: ['Cada fila debe tener un importe mayor que cero.'] });
+              return;
+            }
+            entries.push({ wallet_id: wId, amount_minor: rowP.cents });
+          }
+
+          payload.entries = entries;
+        } else {
+          const wallet_id = form.wallet_id.value;
+          if (!wallet_id) {
+            setFormErrors(form, { wallet_id: ['Selecciona una cartera.'] });
+            return;
+          }
+          payload.wallet_id = wallet_id;
+        }
+      }
+
+      const res = await apiFetch('/api/v1/flowt/transactions', {
+        method: 'POST',
+        body: payload,
+      });
+
+      if (res.ok) {
+        showAlert('success', 'Movimiento contabilizado correctamente.');
+        form.reset();
+        if (groupIncomeExpense) groupIncomeExpense.classList.remove('hidden');
+        if (groupTransfer) groupTransfer.classList.add('hidden');
+        const occurredInput = document.getElementById('tx-form-occurred-at');
+        if (occurredInput) occurredInput.value = toLocalDatetimeInputValue();
+        if (splitCheckbox) splitCheckbox.checked = false;
+        if (singleWalletGroup) singleWalletGroup.classList.remove('hidden');
+        if (splitContainer) splitContainer.classList.add('hidden');
+        clearNode(document.getElementById('tx-split-rows'));
+
+        await loadFlowtTransactions(1);
+        await loadFlowtWallets();
+        initTransactionFormDropdowns();
+      } else if (res.status === 422) {
+        setFormErrors(form, res.data?.errors);
+      }
+    });
+  }
+
+  // Configurar modal de edición de movimiento
+  const editForm = document.getElementById('form-edit-transaction');
+  if (editForm) {
+    editForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearFormErrors(editForm);
+
+      const txId = document.getElementById('edit-tx-id')?.value;
+      const kind = document.getElementById('edit-tx-kind')?.value;
+      const concept = editForm.concept.value.trim();
+      const occurredVal = editForm.occurred_at.value;
+      const notes = editForm.notes.value.trim() || null;
+
+      if (!txId) return;
+
+      if (!occurredVal) {
+        setFormErrors(editForm, { occurred_at: ['La fecha y hora son obligatorias.'] });
+        return;
+      }
+      const occurred_at = new Date(occurredVal).toISOString();
+
+      const payload = { concept, occurred_at, notes };
+      if (kind !== 'transfer') {
+        payload.category_id = editForm.category_id.value || null;
+      }
+      const res = await apiFetch(`/api/v1/flowt/transactions/${txId}`, {
+        method: 'PATCH',
+        body: payload,
+      });
+
+      if (res.ok) {
+        showAlert('success', 'Movimiento actualizado correctamente.');
+        document.getElementById('modal-edit-transaction')?.classList.add('hidden');
+        await loadFlowtTransactions(state.pagination.transactions.page);
+        await loadFlowtWallets();
+        initTransactionFormDropdowns();
+      } else if (res.status === 409) {
+        showAlert('warning', res.data?.message || 'El movimiento está anulado y no se puede modificar.');
+      } else if (res.status === 422) {
+        setFormErrors(editForm, res.data?.errors);
+      }
+    });
+  }
+
+  // Configurar modal de anular movimiento
+  const btnConfirmVoid = document.getElementById('btn-confirm-void-tx');
+  if (btnConfirmVoid) {
+    btnConfirmVoid.addEventListener('click', async () => {
+      const txId = document.getElementById('void-tx-id')?.value;
+      if (!txId) return;
+
+      const res = await apiFetch(`/api/v1/flowt/transactions/${txId}/void`, {
+        method: 'POST',
+      });
+
+      if (res.ok) {
+        showAlert('info', 'Movimiento anulado correctamente.');
+        document.getElementById('modal-void-transaction')?.classList.add('hidden');
+        await loadFlowtTransactions(state.pagination.transactions.page);
+        await loadFlowtWallets();
+        initTransactionFormDropdowns();
+      }
+    });
+  }
+}
+
+async function loadFlowtTransactions(page = 1) {
+  state.pagination.transactions.page = page;
+  const tbody = document.getElementById('tbody-flowt-transactions');
+  if (!tbody) return;
+
+  clearNode(tbody);
+  tbody.appendChild(
+    el('tr', {
+      children: [el('td', { attrs: { colspan: '8' }, text: 'Cargando movimientos...' })],
+    })
+  );
+
+  const kind = document.getElementById('filter-tx-kind')?.value || '';
+  const status = document.getElementById('filter-tx-status')?.value || 'posted';
+  const wallet_id = document.getElementById('filter-tx-wallet')?.value || '';
+  const category_id = document.getElementById('filter-tx-category')?.value || '';
+  const from = document.getElementById('filter-tx-from')?.value || '';
+  const to = document.getElementById('filter-tx-to')?.value || '';
+  const search = document.getElementById('filter-tx-search')?.value.trim() || '';
+
+  const params = new URLSearchParams({ page: String(page), per_page: '25' });
+  if (kind) params.append('kind', kind);
+  if (status) params.append('status', status);
+  if (wallet_id) params.append('wallet_id', wallet_id);
+  if (category_id) params.append('category_id', category_id);
+  if (from) params.append('from', from);
+  if (to) params.append('to', to);
+  if (search) params.append('search', search);
+
+  const res = await apiFetch(`/api/v1/flowt/transactions?${params.toString()}`);
+  clearNode(tbody);
+
+  if (res.status === 403) {
+    const msg = 'Tu cuenta no tiene Flowt activado. Actívalo en Mis aplicaciones.';
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '8' }, className: 'text-warning', text: msg })],
+      })
+    );
+    return;
+  }
+
+  if (!res.ok || !Array.isArray(res.data?.data)) {
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '8' }, className: 'text-danger', text: 'Error al consultar movimientos.' })],
+      })
+    );
+    return;
+  }
+
+  const txs = res.data.data;
+  const meta = res.data.meta || { current_page: 1, last_page: 1, total: txs.length };
+  state.pagination.transactions.lastPage = meta.last_page;
+
+  const pageInfo = document.getElementById('transactions-page-info');
+  const prevBtn = document.getElementById('transactions-prev-btn');
+  const nextBtn = document.getElementById('transactions-next-btn');
+
+  if (pageInfo) pageInfo.textContent = `Página ${meta.current_page} de ${meta.last_page} (Total: ${meta.total} movimientos)`;
+  if (prevBtn) prevBtn.disabled = meta.current_page <= 1;
+  if (nextBtn) nextBtn.disabled = meta.current_page >= meta.last_page;
+
+  if (txs.length === 0) {
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '8' }, text: 'No se encontraron movimientos con los filtros seleccionados.' })],
+      })
+    );
+    return;
+  }
+
+  const kindBadges = {
+    income: { type: 'income', label: 'Ingreso' },
+    expense: { type: 'expense', label: 'Gasto' },
+    transfer: { type: 'transfer', label: 'Transferencia' },
+  };
+
+  txs.forEach((tx) => {
+    const isVoided = tx.status === 'voided';
+    const tr = el('tr', { className: isVoided ? 'tr-voided' : '' });
+
+    // 1. Fecha (en la zona horaria del navegador)
+    const tdDate = el('td', { text: formatDate(tx.occurred_at) });
+
+    // 2. Tipo (insignia)
+    const kInfo = kindBadges[tx.kind] || { type: 'outline', label: tx.kind };
+    const tdKind = el('td', { children: [createBadge(kInfo.type, kInfo.label)] });
+
+    // 3. Concepto
+    const tdConcept = el('td', {
+      children: [
+        el('strong', { text: tx.concept }),
+        el('div', { className: 'text-xs text-muted font-mono', text: `ID: ${tx.id}` }),
+        tx.notes ? el('div', { className: 'text-xs text-muted', text: tx.notes }) : null,
+      ].filter(Boolean),
+    });
+
+    // 4. Categoría
+    const catLabel = tx.category ? tx.category.label : 'Sin categoría';
+    const tdCat = el('td', {
+      children: [
+        tx.category
+          ? el('span', { text: catLabel })
+          : el('span', { className: 'text-muted', text: catLabel }),
+      ],
+    });
+
+    // 5. Importe (verde ingreso, rojo gasto, neutro transferencia)
+    let amountText = formatCurrency(tx.amount_minor, tx.currency);
+    let amountClass = '';
+    if (tx.kind === 'income') {
+      amountText = `+${amountText}`;
+      amountClass = 'text-success';
+    } else if (tx.kind === 'expense') {
+      amountText = `-${amountText}`;
+      amountClass = 'text-danger';
+    }
+    const tdAmount = el('td', {
+      className: amountClass,
+      children: [el('strong', { text: amountText })],
+    });
+
+    // 6. Carteras afectadas (con signo)
+    const tdEntries = el('td');
+    const entriesList = el('div', { className: 'text-xs' });
+    const entries = Array.isArray(tx.entries) ? tx.entries : [];
+    entries.forEach((e) => {
+      const isPositive = Number(e.amount_minor) > 0;
+      const formattedEntryAmt = formatCurrency(Math.abs(e.amount_minor), tx.currency);
+      const signStr = isPositive ? `+${formattedEntryAmt}` : `-${formattedEntryAmt}`;
+      const row = el('div', {
+        children: [
+          el('span', { text: `${e.wallet_name}: ` }),
+          el('strong', { className: isPositive ? 'text-success' : 'text-danger', text: signStr }),
+        ],
+      });
+      entriesList.appendChild(row);
+    });
+    tdEntries.appendChild(entriesList);
+
+    // 7. Estado
+    const tdStatus = el('td', {
+      children: [createBadge(isVoided ? 'voided' : 'active', isVoided ? 'Anulado' : 'Contabilizado')],
+    });
+
+    // 8. Acciones
+    const tdActions = el('td', { className: 'text-right' });
+    if (isVoided) {
+      tdActions.appendChild(el('span', { className: 'text-xs text-muted', text: '—' }));
+    } else {
+      const actionsWrapper = el('div', { className: 'table-actions' });
+
+      const btnEdit = el('button', {
+        className: 'btn btn-xs btn-outline',
+        text: 'Editar',
+        attrs: { type: 'button' },
+      });
+      btnEdit.addEventListener('click', () => openEditTransactionModal(tx));
+      actionsWrapper.appendChild(btnEdit);
+
+      const btnVoid = el('button', {
+        className: 'btn btn-xs btn-danger-outline',
+        text: 'Anular',
+        attrs: { type: 'button' },
+      });
+      btnVoid.addEventListener('click', () => openVoidTransactionModal(tx));
+      actionsWrapper.appendChild(btnVoid);
+
+      tdActions.appendChild(actionsWrapper);
+    }
+
+    tr.appendChild(tdDate);
+    tr.appendChild(tdKind);
+    tr.appendChild(tdConcept);
+    tr.appendChild(tdCat);
+    tr.appendChild(tdAmount);
+    tr.appendChild(tdEntries);
+    tr.appendChild(tdStatus);
+    tr.appendChild(tdActions);
+    tbody.appendChild(tr);
+  });
+}
+
+function openEditTransactionModal(tx) {
+  const modal = document.getElementById('modal-edit-transaction');
+  const form = document.getElementById('form-edit-transaction');
+  const idInput = document.getElementById('edit-tx-id');
+  const conceptInput = document.getElementById('edit-tx-concept');
+  const catSelect = document.getElementById('edit-tx-category');
+  const dateInput = document.getElementById('edit-tx-occurred-at');
+  const kindInput = document.getElementById('edit-tx-kind');
+  const catGroup = document.getElementById('group-edit-tx-category');
+
+  if (!modal || !form) return;
+
+  clearFormErrors(form);
+
+  if (idInput) idInput.value = tx.id;
+  if (kindInput) kindInput.value = tx.kind || '';
+  if (conceptInput) conceptInput.value = tx.concept || '';
+  if (notesInput) notesInput.value = tx.notes || '';
+  if (dateInput) {
+    dateInput.value = tx.occurred_at ? toLocalDatetimeInputValue(new Date(tx.occurred_at)) : toLocalDatetimeInputValue();
+  }
+
+  if (catGroup) {
+    if (tx.kind === 'transfer') {
+      catGroup.classList.add('hidden');
+    } else {
+      catGroup.classList.remove('hidden');
+    }
+  }
+
+  if (catSelect) {
+    const currentVal = tx.category ? tx.category.id : '';
+    clearNode(catSelect);
+    catSelect.appendChild(el('option', { text: 'Sin categoría', attrs: { value: '' } }));
+
+    const categories = state.flowt.categories || [];
+    const filtered = categories.filter((c) => {
+      if (tx.kind === 'expense') return c.kind === 'expense' || c.kind === 'both';
+      if (tx.kind === 'income') return c.kind === 'income' || c.kind === 'both';
+      return false;
+    });
+
+    filtered.forEach((c) => {
+      const opt = el('option', { text: c.label, attrs: { value: c.id } });
+      if (c.id === currentVal) opt.selected = true;
+      catSelect.appendChild(opt);
+    });
+  }
+
+  modal.classList.remove('hidden');
+}
+
+function openVoidTransactionModal(tx) {
+  const modal = document.getElementById('modal-void-transaction');
+  const idInput = document.getElementById('void-tx-id');
+  const summary = document.getElementById('void-tx-summary');
+
+  if (!modal || !idInput || !summary) return;
+
+  idInput.value = tx.id;
+  clearNode(summary);
+
+  const kindLabels = {
+    income: 'Ingreso',
+    expense: 'Gasto',
+    transfer: 'Transferencia',
+  };
+
+  const fields = [
+    { label: 'Concepto', value: tx.concept },
+    { label: 'Tipo', value: kindLabels[tx.kind] || tx.kind },
+    { label: 'Importe', value: formatCurrency(tx.amount_minor, tx.currency) },
+    { label: 'Fecha', value: formatDate(tx.occurred_at) },
+  ];
+
+  fields.forEach((item) => {
+    summary.appendChild(
+      el('div', {
+        className: 'detail-row',
+        children: [
+          el('div', { className: 'detail-label', text: item.label }),
+          el('div', { className: 'detail-value', text: item.value }),
+        ],
+      })
+    );
+  });
+
+  modal.classList.remove('hidden');
+}
+
+// -----------------------------------------------------------------------------
 // Inicialización y eventos globales
 // -----------------------------------------------------------------------------
 
@@ -3091,6 +4719,9 @@ function setupGlobalEvents() {
   setupAccountSessionsEvents();
   setupPasswordResetTokenModalEvents();
   setupTestEventForm();
+  setupFlowtWalletForm();
+  setupFlowtCategoryForm();
+  setupFlowtTransactionForm();
 
   // Filtros y paginación en Notificaciones
   document.getElementById('form-filter-notifications')?.addEventListener('submit', (e) => {
@@ -3169,6 +4800,34 @@ function setupGlobalEvents() {
 
   // Refrescar identidades en Mi cuenta
   document.getElementById('btn-refresh-identities')?.addEventListener('click', loadAccountIdentities);
+
+  // Flowt: Carteras y categorías
+  document.getElementById('btn-refresh-wallets')?.addEventListener('click', loadFlowtWallets);
+  document.getElementById('filter-wallets-show-inactive')?.addEventListener('change', loadFlowtWallets);
+  document.getElementById('btn-refresh-categories')?.addEventListener('click', loadFlowtCategories);
+
+  // Flowt: Movimientos
+  document.getElementById('btn-refresh-transactions')?.addEventListener('click', () => {
+    loadFlowtTransactions(state.pagination.transactions.page);
+  });
+  document.getElementById('form-filter-transactions')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    loadFlowtTransactions(1);
+  });
+  document.getElementById('btn-reset-transactions-filter')?.addEventListener('click', () => {
+    document.getElementById('form-filter-transactions')?.reset();
+    loadFlowtTransactions(1);
+  });
+  document.getElementById('transactions-prev-btn')?.addEventListener('click', () => {
+    if (state.pagination.transactions.page > 1) {
+      loadFlowtTransactions(state.pagination.transactions.page - 1);
+    }
+  });
+  document.getElementById('transactions-next-btn')?.addEventListener('click', () => {
+    if (state.pagination.transactions.page < state.pagination.transactions.lastPage) {
+      loadFlowtTransactions(state.pagination.transactions.page + 1);
+    }
+  });
 }
 
 // Arranque de la aplicación

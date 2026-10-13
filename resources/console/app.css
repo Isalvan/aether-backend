@@ -1279,3 +1279,72 @@ body {
   color: var(--color-text-main);
 }
 
+/* --------------------------------------------------------------------------
+   Flowt: Totales por divisa, reparto y movimientos
+   -------------------------------------------------------------------------- */
+.flowt-totals-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+
+.flowt-total-card {
+  padding: 12px 14px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 6px;
+  background-color: var(--color-surface-hover);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.flowt-total-currency {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.flowt-total-balance {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--color-text-main);
+}
+
+.split-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  margin-bottom: 8px;
+}
+
+.split-row .form-group {
+  margin-bottom: 0;
+}
+
+.split-balance-indicator {
+  font-size: 12px;
+  font-weight: 600;
+  margin-top: 6px;
+}
+
+.tr-voided td {
+  text-decoration: line-through;
+  opacity: 0.65;
+}
+
+.tr-voided td:last-child {
+  text-decoration: none;
+}
+
+.badge-income { background-color: var(--color-badge-active-bg); color: var(--color-badge-active-text); }
+.badge-expense { background-color: var(--color-badge-deleted-bg); color: var(--color-badge-deleted-text); }
+.badge-transfer { background-color: var(--color-badge-user-bg); color: var(--color-badge-user-text); }
+.badge-voided { background-color: var(--color-badge-revoked-bg); color: var(--color-badge-revoked-text); }
+
+.font-bold { font-weight: 700; }
+.w-140 { width: 140px; }
+.w-180 { width: 180px; }
+.max-w-250 { max-width: 250px; }
+
+

@@ -983,3 +983,554 @@ Requisitos: `docker compose up -d` (incluye los servicios `outbox`, `consumers` 
 4. **Notificación por un cambio real.** En **Admin · Aplicaciones**, conceder acceso a `flowt` a un usuario que no lo tenga. Ese usuario recibe la notificación "Tienes acceso a Flowt". Concederlo una segunda vez no genera otro evento ni otra notificación. Registrar una cuenta nueva con invitación genera "Te damos la bienvenida a Aether".
 5. **Bandeja del usuario.** En **Notificaciones**: "Marcar como leída" cambia el estado y baja el contador; "Solo no leídas" + "Filtrar" oculta las leídas; "Marcar todas como leídas" y "Eliminar" hacen lo que indican. Cada usuario ve solo las suyas, también si es administrador.
 6. **Caída del broker.** Ejecutar `docker compose stop rabbitmq`, enviar un evento de prueba y pulsar "Actualizar" y "Recargar": el broker aparece "sin conexión", el evento queda `retrying` con el error de conexión y los mensajes fallidos avisan de que el broker no está disponible. Tras `docker compose start rabbitmq`, el evento se publica solo en el siguiente reintento (la espera crece de 5 segundos a un máximo de 5 minutos) y llega su notificación. Nada se pierde y los procesos `outbox` y `consumers` no necesitan reiniciarse.
+
+## Flowt
+
+Endpoints de carteras, categorías y movimientos financieros de Flowt (Fase 7.1, ADR-0007). Todos los endpoints se encuentran bajo el prefijo `/api/v1/flowt`.
+
+### Requisitos de acceso
+
+- **Autenticación**: Exige sesión de primera parte autenticada (`web`, `account.session`, `auth:sanctum`). Peticiones sin sesión responden HTTP 401 Unauthorized.
+- **Acceso a la aplicación**: Protegido por el middleware `app.access:flowt`. Requiere que la aplicación `flowt` esté en estado `active` en el catálogo y que el usuario la tenga disponible y activada en su cuenta (`activated_at` no nulo). Si el usuario carece de concesión o no ha activado la aplicación, responde HTTP 403 Forbidden (`{ "message": "Esta aplicación no está disponible o no está activada en tu cuenta." }`).
+- **Aislamiento**: Toda consulta filtra por `user_id` de la cuenta autenticada. Un recurso inexistente, de otra cuenta o eliminado lógicamente responde HTTP 404 Not Found con idéntico cuerpo en los tres casos (`{ "message": "Recurso no encontrado." }`). Un identificador de otra cuenta enviado en el cuerpo de una petición (`wallet_id`, `category_id`, `from_wallet_id`, `to_wallet_id`) se trata como inexistente: responde HTTP 422 Unprocessable Entity en ese campo sin desvelar su existencia.
+- **Límite de peticiones**: Aplica `throttle:session` (120 peticiones por minuto por cuenta).
+- **Zonas horarias**: Los filtros de fecha (`from`, `to`) reciben fechas de calendario en formato `YYYY-MM-DD` locales del usuario. El backend las convierte a instantes UTC utilizando `Platform\Accounts\Models\UserPreference::forUser($userId)->timezone` (por defecto `Europe/Madrid`). Los instantes se persisten y devuelven siempre en UTC (ISO 8601).
+
+### Convención de dinero
+
+- Todo valor monetario se maneja exclusivamente en **unidades mínimas de la divisa** (`*_minor`, céntimos para EUR, USD y GBP) representado como entero estricto de 64 bits (`BIGINT`), junto al código ISO 4217 de la divisa (`CHAR(3)` en mayúsculas).
+- **Prohibido el uso de coma flotante y decimales**: Ni en PHP, ni en JSON, ni en SQL se admiten tipos `float` ni cadenas decimales.
+- **Ejemplo**: `1250` con divisa `EUR` equivale exactamente a `12,50 €`. Enviar `12.5`, `"12,50"` o notación científica como `1e3` es rechazado con error HTTP 422 Unprocessable Entity.
+
+### Formas de los recursos
+
+- **Listas paginadas**: Estructura canónica `{ "data": [...], "meta": { "current_page": 1, "per_page": 25, "total": 1, "last_page": 1 } }` mediante `Platform\System\Http\Pagination`.
+- **Listas no paginadas** (carteras y categorías): `{ "data": [...] }` (en carteras se incluye además `meta: { "totals": [ { "currency": "EUR", "balance_minor": 150000 } ] }`).
+- **Recurso individual**: `{ "data": { ... } }`.
+- **Marcas temporales**: Cadenas en formato ISO 8601 en UTC (`YYYY-MM-DDTHH:MM:SSZ`).
+- **Mensajes de error**: Textos descriptivos en español bajo la clave `message`, con detalle por campo en `errors` para respuestas HTTP 422.
+
+#### Estructura de Cartera (`Wallet`)
+
+```json
+{
+  "id": "01926b10-7000-7000-8000-000000000001",
+  "name": "Principal",
+  "currency": "EUR",
+  "wallet_type": "primary",
+  "allocation_type": "remainder",
+  "fixed_allocation_minor": null,
+  "allocation_basis_points": null,
+  "goal_amount_minor": null,
+  "cap_at_goal": false,
+  "sort_order": 0,
+  "is_active": true,
+  "balance_minor": 150000,
+  "created_at": "2026-10-13T10:00:00Z",
+  "updated_at": "2026-10-13T10:00:00Z"
+}
+```
+
+#### Estructura de Categoría (`Category`)
+
+```json
+{
+  "id": "01926b10-8000-7000-8000-000000000001",
+  "code": "alimentacion",
+  "label": "Alimentación",
+  "kind": "expense",
+  "is_system": true
+}
+```
+
+*Nota*: En las categorías propias creadas por el usuario, `code` es `null` e `is_system` es `false`.
+
+#### Estructura de Movimiento (`Transaction`)
+
+```json
+{
+  "id": "01926b10-9000-7000-8000-000000000001",
+  "kind": "expense",
+  "status": "posted",
+  "concept": "Compra semanal supermercado",
+  "amount_minor": 4550,
+  "currency": "EUR",
+  "occurred_at": "2026-10-13T14:30:00Z",
+  "category": {
+    "id": "01926b10-8000-7000-8000-000000000001",
+    "label": "Alimentación"
+  },
+  "notes": "Ticket compra alimentación",
+  "source": "manual",
+  "entries": [
+    {
+      "wallet_id": "01926b10-7000-7000-8000-000000000001",
+      "wallet_name": "Principal",
+      "amount_minor": -4550
+    }
+  ],
+  "created_at": "2026-10-13T14:30:00Z",
+  "updated_at": "2026-10-13T14:30:00Z",
+  "voided_at": null
+}
+```
+
+*Nota*: En `entries`, `amount_minor` lleva signo: positivo representa entrada de fondos en la cartera; negativo representa salida de fondos.
+
+---
+
+### Carteras (`/api/v1/flowt/wallets`)
+
+#### `GET /api/v1/flowt/wallets`
+Lista todas las carteras de la cuenta del usuario autenticado (sin paginar), ordenadas por `sort_order ASC, created_at ASC`.
+
+- **Parámetros de consulta (query string)**:
+  - `include_inactive`: booleano opcional (`true` o `false`, por defecto `false`). Si es `false`, devuelve exclusivamente las carteras activas (`is_active = true`).
+- **Respuesta HTTP 200 OK**:
+  ```json
+  {
+    "data": [
+      {
+        "id": "01926b10-7000-7000-8000-000000000001",
+        "name": "Principal",
+        "currency": "EUR",
+        "wallet_type": "primary",
+        "allocation_type": "remainder",
+        "fixed_allocation_minor": null,
+        "allocation_basis_points": null,
+        "goal_amount_minor": null,
+        "cap_at_goal": false,
+        "sort_order": 0,
+        "is_active": true,
+        "balance_minor": 150000,
+        "created_at": "2026-10-13T10:00:00Z",
+        "updated_at": "2026-10-13T10:00:00Z"
+      },
+      {
+        "id": "01926b10-7000-7000-8000-000000000002",
+        "name": "Ahorro",
+        "currency": "EUR",
+        "wallet_type": "standard",
+        "allocation_type": "percentage",
+        "fixed_allocation_minor": null,
+        "allocation_basis_points": 2000,
+        "goal_amount_minor": 500000,
+        "cap_at_goal": false,
+        "sort_order": 1,
+        "is_active": true,
+        "balance_minor": 50000,
+        "created_at": "2026-10-13T10:05:00Z",
+        "updated_at": "2026-10-13T10:05:00Z"
+      }
+    ],
+    "meta": {
+      "totals": [
+        {
+          "currency": "EUR",
+          "balance_minor": 200000
+        }
+      ]
+    }
+  }
+  ```
+- **Errores**: HTTP 401, HTTP 403 (sin aplicación Flowt activa).
+
+#### `POST /api/v1/flowt/wallets`
+Crea una nueva cartera colocándola al final del listado (`sort_order = máximo + 1`, o 0 si es la primera). Audita `flowt.wallet.created` con `target` = cartera y metadatos sin importes ni nombres.
+
+- **Cuerpo JSON**:
+  - `name`: cadena obligatoria (1 a 100 caracteres, sin caracteres de control).
+  - `currency`: cadena opcional de 3 letras mayúsculas ISO 4217 (debe pertenecer a `config('flowt.currencies')`, por defecto la primera: `EUR`).
+  - `wallet_type`: cadena opcional (`standard`, `primary`, `subscriptions`, `cash`, `internal`; por defecto `standard`). Como máximo puede existir una cartera `primary` y una `subscriptions` activas por divisa por cuenta.
+  - `allocation_type`: cadena opcional (`fixed`, `percentage`, `remainder`, `none`; por defecto `none`).
+  - `fixed_allocation_minor`: entero nullable (obligatorio y >= 0 si `allocation_type = fixed`; debe ser nulo en los demás).
+  - `allocation_basis_points`: entero nullable (obligatorio y entre 0 y 10000 si `allocation_type = percentage`; debe ser nulo en los demás).
+  - `goal_amount_minor`: entero nullable (>= 0 y <= `config('flowt.max_amount_minor')`).
+  - `cap_at_goal`: booleano opcional (por defecto `false`).
+- **Ejemplo de solicitud**:
+  ```json
+  {
+    "name": "Fondo de emergencia",
+    "currency": "EUR",
+    "wallet_type": "standard",
+    "allocation_type": "fixed",
+    "fixed_allocation_minor": 15000,
+    "goal_amount_minor": 600000,
+    "cap_at_goal": true
+  }
+  ```
+- **Respuesta HTTP 201 Created**: Devuelve `{ "data": { ... } }` con la cartera creada, `balance_minor: 0` y `sort_order` asignado.
+- **Errores**:
+  - HTTP 422: Error de validación (por ejemplo, incoherencia entre `allocation_type` y sus campos; divisa no admitida; más de una cartera `primary` o `subscriptions` activa por divisa; superación del límite máximo de carteras `config('flowt.max_wallets')` = 100).
+
+#### `GET /api/v1/flowt/wallets/{wallet}`
+Consulta el detalle de una cartera por su UUID, calculando su `balance_minor` en tiempo real.
+
+- **Respuesta HTTP 200 OK**: `{ "data": { ... } }`.
+- **Errores**: HTTP 404 Not Found si no existe, pertenece a otra cuenta o fue eliminada.
+
+#### `PATCH /api/v1/flowt/wallets/{wallet}`
+Modifica los datos de una cartera existente. Admite cambiar cualquiera de los campos configurables salvo `currency` (enviar una divisa diferente responde HTTP 422). Admite archivar la cartera (`is_active: false`) incluso si mantiene saldo. Si cambia `is_active`, audita `flowt.wallet.archived` o `flowt.wallet.restored` sin datos sensibles en metadatos.
+
+- **Cuerpo JSON**: Cualquier subconjunto no vacío de `name`, `wallet_type`, `allocation_type`, `fixed_allocation_minor`, `allocation_basis_points`, `goal_amount_minor`, `cap_at_goal` e `is_active`.
+- **Ejemplo de solicitud**:
+  ```json
+  {
+    "name": "Fondo de imprevistos",
+    "goal_amount_minor": 800000
+  }
+  ```
+- **Respuesta HTTP 200 OK**: `{ "data": { ... } }` con los datos actualizados.
+- **Errores**:
+  - HTTP 404: Cartera no encontrada o ajena.
+  - HTTP 422: Cambio de divisa no permitido; violación de unicidad de tipo `primary`/`subscriptions` activa al reactivar o editar.
+
+#### `PUT /api/v1/flowt/wallets/order`
+Reordena todas las carteras activas de la cuenta.
+
+- **Cuerpo JSON**:
+  - `wallet_ids`: array con los UUIDs de **todas** las carteras activas no eliminadas del usuario, sin omisiones ni repeticiones. Reasigna secuencialmente `sort_order` desde 0 hasta n-1.
+- **Ejemplo de solicitud**:
+  ```json
+  {
+    "wallet_ids": [
+      "01926b10-7000-7000-8000-000000000002",
+      "01926b10-7000-7000-8000-000000000001"
+    ]
+  }
+  ```
+- **Respuesta HTTP 200 OK**: Devuelve la lista completa de carteras reordenadas con su `meta.totals`.
+- **Errores**:
+  - HTTP 422: Si la lista de identificadores no coincide exactamente con el conjunto de carteras activas de la cuenta (faltan carteras, incluye IDs repetidos o incluye IDs ajenos/inexistentes).
+
+#### `DELETE /api/v1/flowt/wallets/{wallet}`
+Eliminación lógica de una cartera. Solo está permitida si la cartera no tiene ningún asiento en su historia (`WalletBalances::hasHistory = false`). Audita `flowt.wallet.deleted` con `target` = cartera y metadatos sin importes ni nombres.
+
+- **Respuesta HTTP 204 No Content**: Si no tiene historia.
+- **Errores**:
+  - HTTP 404: Si no existe, es de otra cuenta o ya fue eliminada.
+  - HTTP 409 Conflict: Si la cartera contiene algún movimiento histórico contabilizado o anulado:
+    ```json
+    {
+      "message": "La cartera tiene movimientos y no se puede eliminar. Puedes archivarla."
+    }
+    ```
+
+---
+
+### Categorías (`/api/v1/flowt/categories`)
+
+#### `GET /api/v1/flowt/categories`
+Lista todas las categorías disponibles para el usuario autenticado (categorías predeterminadas del sistema y categorías propias no eliminadas), sin paginar. Ordenadas mostrando primero las del sistema y después por etiqueta alfabéticamente.
+
+- **Parámetros de consulta (query string)**:
+  - `kind`: cadena opcional (`expense` o `income`). Si se indica, devuelve las categorías de ese tipo más las configuradas para ambos (`kind = both`).
+- **Respuesta HTTP 200 OK**:
+  ```json
+  {
+    "data": [
+      {
+        "id": "01926b10-8000-7000-8000-000000000001",
+        "code": "alimentacion",
+        "label": "Alimentación",
+        "kind": "expense",
+        "is_system": true
+      },
+      {
+        "id": "01926b10-8000-7000-8000-000000000012",
+        "code": null,
+        "label": "Cursos online",
+        "kind": "expense",
+        "is_system": false
+      }
+    ]
+  }
+  ```
+- **Errores**: HTTP 401, HTTP 403.
+
+#### `POST /api/v1/flowt/categories`
+Crea una nueva categoría personalizada propia de la cuenta.
+
+- **Cuerpo JSON**:
+  - `label`: cadena obligatoria (1 a 50 caracteres, recortada, sin caracteres de control). Debe ser única entre las categorías propias de la cuenta, insensible a mayúsculas.
+  - `kind`: cadena obligatoria (`expense`, `income` o `both`).
+- **Ejemplo de solicitud**:
+  ```json
+  {
+    "label": "Cursos online",
+    "kind": "expense"
+  }
+  ```
+- **Respuesta HTTP 201 Created**: Devuelve `{ "data": { ... } }` con la categoría creada (`code: null`, `is_system: false`).
+- **Errores**:
+  - HTTP 422: Etiqueta duplicada en la misma cuenta; formato de texto inválido; o superación del límite máximo de categorías propias (`config('flowt.max_custom_categories')` = 200).
+
+#### `PATCH /api/v1/flowt/categories/{category}`
+Modifica una categoría propia de la cuenta.
+
+- **Cuerpo JSON**:
+  - `label`: cadena opcional (1 a 50 caracteres).
+  - `kind`: cadena opcional (`expense`, `income`, `both`). Solo se permite modificar si ningún movimiento contabilizado o anulado utiliza esta categoría; en caso contrario, responde HTTP 422.
+- **Ejemplo de solicitud**:
+  ```json
+  {
+    "label": "Formación y cursos"
+  }
+  ```
+- **Respuesta HTTP 200 OK**: `{ "data": { ... } }` con los datos actualizados.
+- **Errores**:
+  - HTTP 403 Forbidden: Si se intenta modificar una categoría del sistema:
+    ```json
+    {
+      "message": "Las categorías del sistema no se pueden modificar."
+    }
+    ```
+  - HTTP 404: Si es una categoría inexistente o de otra cuenta.
+  - HTTP 422: Etiqueta duplicada o intento de cambiar `kind` cuando existen movimientos vinculados.
+
+#### `DELETE /api/v1/flowt/categories/{category}`
+Elimina de forma lógica (`softDeletes`) una categoría propia. Los movimientos existentes que la utilicen conservan su asociación histórica y la siguen mostrando.
+
+- **Respuesta HTTP 204 No Content**: En caso de éxito.
+- **Errores**:
+  - HTTP 403 Forbidden: Si se intenta eliminar una categoría del sistema:
+    ```json
+    {
+      "message": "Las categorías del sistema no se pueden modificar."
+    }
+    ```
+  - HTTP 404: Si no existe, es de otra cuenta o ya fue eliminada.
+
+---
+
+### Movimientos (`/api/v1/flowt/transactions`)
+
+#### `GET /api/v1/flowt/transactions`
+Lista paginada de movimientos de la cuenta autenticada, ordenados por `occurred_at DESC, id DESC`.
+
+- **Parámetros de consulta (query string)**:
+  - `page`: entero opcional (página actual, por defecto 1).
+  - `per_page`: entero opcional (elementos por página, por defecto 25, máx. 100).
+  - `kind`: filtro por tipo (`income`, `expense`, `transfer`, `adjustment`).
+  - `status`: filtro por estado (`posted` [por defecto], `voided`, `all`).
+  - `wallet_id`: UUID de cartera; filtra movimientos con al menos un asiento en dicha cartera.
+  - `category_id`: UUID de categoría (o la cadena literal `none` para movimientos sin categoría).
+  - `from`: fecha de inicio inclusiva (`YYYY-MM-DD` en zona local del usuario).
+  - `to`: fecha de fin inclusiva (`YYYY-MM-DD` en zona local del usuario).
+  - `search`: subcadena para búsqueda por concepto (máx. 100 caracteres, insensible a mayúsculas, escapando `%` y `_`).
+- **Respuesta HTTP 200 OK**:
+  ```json
+  {
+    "data": [
+      {
+        "id": "01926b10-9000-7000-8000-000000000001",
+        "kind": "expense",
+        "status": "posted",
+        "concept": "Compra semanal supermercado",
+        "amount_minor": 4550,
+        "currency": "EUR",
+        "occurred_at": "2026-10-13T14:30:00Z",
+        "category": {
+          "id": "01926b10-8000-7000-8000-000000000001",
+          "label": "Alimentación"
+        },
+        "notes": null,
+        "source": "manual",
+        "entries": [
+          {
+            "wallet_id": "01926b10-7000-7000-8000-000000000001",
+            "wallet_name": "Principal",
+            "amount_minor": -4550
+          }
+        ],
+        "created_at": "2026-10-13T14:30:00Z",
+        "updated_at": "2026-10-13T14:30:00Z",
+        "voided_at": null
+      }
+    ],
+    "meta": {
+      "current_page": 1,
+      "per_page": 25,
+      "total": 1,
+      "last_page": 1
+    }
+  }
+  ```
+- **Errores**: HTTP 401, HTTP 403, HTTP 422 (formatos de fecha o parámetros inválidos).
+
+#### `POST /api/v1/flowt/transactions`
+Contabiliza atómicamente un nuevo movimiento y sus correspondientes asientos financieros mediante la acción `PostTransaction`. Bloquea pesimistamente las carteras implicadas en orden ascendente de UUID, valida propiedad, estado activo y coherencia de divisa, inserta movimiento y asientos, y verifica el invariante contable antes del commit.
+
+- **Reglas del cuerpo de la petición**:
+  - **Campos comunes**:
+    - `kind`: cadena obligatoria (`income`, `expense`, `transfer`; el tipo `adjustment` está reservado y no se admite por API pública → HTTP 422).
+    - `concept`: cadena obligatoria (1 a 500 caracteres, recortada, sin caracteres de control ni saltos de línea).
+    - `amount_minor`: entero estricto positivo (1 a `config('flowt.max_amount_minor')` = 1.000.000.000.000). Valores decimales o cadenas se rechazan con HTTP 422.
+    - `occurred_at`: timestamp ISO 8601 con zona opcional (por defecto el instante actual; no puede superar más de 1 día en el futuro).
+    - `category_id`: UUID nullable de categoría (debe ser visible para la cuenta, no estar eliminada y aplicar al tipo del movimiento según `appliesTo`). No admitido en transferencias.
+    - `notes`: texto opcional nullable (hasta 2000 caracteres).
+  - **Específicos para `income` y `expense`**:
+    - Se debe enviar **o bien** `wallet_id` (para imputar el 100% del importe a una única cartera), **o bien** `entries: [ { "wallet_id": uuid, "amount_minor": entero_positivo } ]` (de 1 a 20 asientos, carteras sin repetir, con importes positivos que sumen exactamente `amount_minor`). Enviar ambos o ninguno responde HTTP 422.
+    - En gastos (`expense`), los asientos se guardan con signo negativo en base de datos.
+  - **Específicos para `transfer`**:
+    - Requiere `from_wallet_id` y `to_wallet_id` (UUIDs distintos). Genera automáticamente dos asientos: `-amount_minor` en la cartera origen y `+amount_minor` en la cartera destino.
+    - No admite `category_id`, `wallet_id` ni `entries` (responde HTTP 422 si se envían).
+  - **Reglas de cartera y divisa**:
+    - Todas las carteras involucradas deben pertenecer a la cuenta autenticada, estar activas (`is_active = true`), no estar eliminadas y compartir la misma divisa. La divisa del movimiento se adopta automáticamente de las carteras (el parámetro `currency` no se envía en la petición).
+    - Se permite que los saldos queden en negativo en esta entrega.
+- **Ejemplo de ingreso repartido (`income`)**:
+  ```json
+  {
+    "kind": "income",
+    "concept": "Nómina mensual",
+    "amount_minor": 200000,
+    "occurred_at": "2026-10-13T08:00:00Z",
+    "category_id": "01926b10-8000-7000-8000-000000000015",
+    "entries": [
+      {
+        "wallet_id": "01926b10-7000-7000-8000-000000000001",
+        "amount_minor": 160000
+      },
+      {
+        "wallet_id": "01926b10-7000-7000-8000-000000000002",
+        "amount_minor": 40000
+      }
+    ]
+  }
+  ```
+- **Ejemplo de gasto directo (`expense`)**:
+  ```json
+  {
+    "kind": "expense",
+    "concept": "Compra supermercado",
+    "amount_minor": 4550,
+    "wallet_id": "01926b10-7000-7000-8000-000000000001",
+    "category_id": "01926b10-8000-7000-8000-000000000001"
+  }
+  ```
+- **Ejemplo de transferencia entre carteras (`transfer`)**:
+  ```json
+  {
+    "kind": "transfer",
+    "concept": "Aportación mensual para ahorro",
+    "amount_minor": 10000,
+    "from_wallet_id": "01926b10-7000-7000-8000-000000000001",
+    "to_wallet_id": "01926b10-7000-7000-8000-000000000002"
+  }
+  ```
+- **Respuesta HTTP 201 Created**: Devuelve `{ "data": { ... } }` con el movimiento contabilizado, `status: "posted"` y sus asientos con signo en `entries`.
+- **Errores**:
+  - HTTP 422: Importe decimal; suma de asientos no coincide con `amount_minor`; carteras con distinta divisa; carteras inactivas; cartera origen y destino idénticas en transferencia; categoría que no aplica al tipo de movimiento; o identificador de cartera/categoría ajeno (tratado como no existente).
+
+#### `GET /api/v1/flowt/transactions/{transaction}`
+Consulta un movimiento individual por su UUID con el detalle de sus asientos.
+
+- **Respuesta HTTP 200 OK**: `{ "data": { ... } }`.
+- **Errores**: HTTP 404 Not Found si no existe o es de otra cuenta.
+
+#### `PATCH /api/v1/flowt/transactions/{transaction}`
+Modifica únicamente metadatos de un movimiento contabilizado. No permite alterar importes, divisas ni carteras (los asientos son inmutables). No audita.
+
+- **Campos admitidos en el cuerpo**: `concept`, `category_id` (o `null` para desvincular), `notes`, y `occurred_at`.
+- **Condición**: Solo se permite si el movimiento está en estado `posted`.
+- **Ejemplo de solicitud**:
+  ```json
+  {
+    "concept": "Compra alimentación y droguería",
+    "notes": "Incluye productos de limpieza"
+  }
+  ```
+- **Respuesta HTTP 200 OK**: `{ "data": { ... } }` con los datos actualizados.
+- **Errores**:
+  - HTTP 404: Movimiento inexistente o ajeno.
+  - HTTP 409 Conflict: Si el movimiento ya está anulado (`status = 'voided'`), impidiendo cualquier modificación posterior.
+  - HTTP 422: Error de validación en campos permitidos.
+
+#### `POST /api/v1/flowt/transactions/{transaction}/void`
+Anula un movimiento contabilizado. Marca `status = 'voided'` y `voided_at = now()`. Los asientos correspondientes permanecen registrados para trazabilidad pero dejan de computar en los saldos de sus carteras.
+
+- **Idempotencia**: Si el movimiento ya estaba anulado previamente, devuelve HTTP 200 OK inmediatamente sin modificar `voided_at` ni generar una nueva auditoría.
+- **Auditoría**: Audita `flowt.transaction.voided` con `target` = movimiento y sin importes ni conceptos en los metadatos.
+- **Respuesta HTTP 200 OK**: Devuelve `{ "data": { ... } }` con el movimiento en estado `voided` y su marca temporal de anulación.
+- **Errores**:
+  - HTTP 404 Not Found: Si el movimiento no existe o pertenece a otra cuenta.
+
+---
+
+## Recorrido manual de la Fase 7.1 desde la consola de pruebas
+
+Para verificar de forma interactiva en la consola de pruebas local (`http://localhost:8000/console`) el ciclo completo de carteras, categorías y libro de movimientos de Flowt:
+
+1. **Activar Flowt en "Mis aplicaciones"**:
+   - Iniciar sesión en la consola (`http://localhost:8000/console`) con una cuenta con acceso a Flowt.
+   - Navegar a la vista **Mis aplicaciones**. Si la aplicación Flowt no está activada, pulsar en su tarjeta para activarla (`POST /api/v1/applications/flowt/activation`).
+   - Comprobar que la aplicación figura como activa, habilitando los apartados de navegación **Flowt · Carteras** y **Flowt · Movimientos**.
+
+2. **Crear carteras en "Flowt · Carteras"**:
+   - Acceder a la vista **Flowt · Carteras**.
+   - Crear una cartera principal:
+     - Nombre: `Principal`
+     - Tipo de cartera: `primary`
+     - Regla de aportación: `remainder`
+     - Divisa: `EUR`
+     - Comprobar en el panel de depuración la respuesta HTTP 201 Created de `POST /api/v1/flowt/wallets`.
+   - Crear una cartera de ahorro:
+     - Nombre: `Ahorro`
+     - Tipo de cartera: `standard`
+     - Regla de aportación: `percentage`
+     - Puntos básicos: `2000` (20%)
+     - Meta: `500000` (5.000,00 €)
+     - Comprobar la respuesta HTTP 201 Created. Ambas carteras aparecen con saldo inicial de 0 céntimos (`balance_minor: 0`).
+
+3. **Crear una categoría propia**:
+   - En el formulario de categorías de la vista, registrar una categoría personalizada:
+     - Etiqueta: `Cursos online`
+     - Tipo: `expense`
+     - Comprobar la respuesta HTTP 201 Created de `POST /api/v1/flowt/categories` mostrando `is_system: false` y `code: null`.
+
+4. **Registrar un ingreso repartido en "Flowt · Movimientos"**:
+   - Navegar a la vista **Flowt · Movimientos**.
+   - Registrar un movimiento de ingreso:
+     - Tipo: `income`
+     - Concepto: `Nómina mensual`
+     - Importe total: `200000` (2.000,00 €)
+     - Reparto por asientos: `160000` (1.600,00 €) a la cartera `Principal` y `40000` (400,00 €) a la cartera `Ahorro`.
+     - Comprobar la respuesta HTTP 201 Created de `POST /api/v1/flowt/transactions`.
+
+5. **Registrar un gasto con categoría**:
+   - En la vista **Flowt · Movimientos**, registrar un gasto:
+     - Tipo: `expense`
+     - Concepto: `Suscripción curso desarrollo`
+     - Importe: `5000` (50,00 €)
+     - Cartera: `Principal`
+     - Categoría: seleccionar la categoría creada `Cursos online`
+     - Comprobar la respuesta HTTP 201 Created con el asiento reflejado en `-5000`.
+
+6. **Registrar una transferencia**:
+   - En **Flowt · Movimientos**, registrar una transferencia:
+     - Tipo: `transfer`
+     - Concepto: `Traspaso a hucha de ahorro`
+     - Importe: `10000` (100,00 €)
+     - Cartera origen: `Principal`
+     - Cartera destino: `Ahorro`
+     - Comprobar la respuesta HTTP 201 Created con dos asientos generados (`-10000` y `+10000`).
+
+7. **Comprobar los saldos resultantes**:
+   - Volver a la vista **Flowt · Carteras** (`GET /api/v1/flowt/wallets`).
+   - Comprobar que los saldos calculados coinciden exactamente:
+     - Cartera `Principal`: `145000` céntimos (1.450,00 € = 1.600,00 € ingreso - 50,00 € gasto - 100,00 € transferencia).
+     - Cartera `Ahorro`: `50000` céntimos (500,00 € = 400,00 € ingreso + 100,00 € transferencia).
+     - El total en `meta.totals` refleja `195000` céntimos (1.950,00 €).
+
+8. **Anular el gasto y verificar la restitución del saldo**:
+   - Volver a **Flowt · Movimientos**.
+   - Localizar el gasto de 50,00 € y ejecutar la acción de anulación (`POST /api/v1/flowt/transactions/{transaction}/void`).
+   - Comprobar que el movimiento cambia a estado `voided` con su fecha de anulación `voided_at`.
+   - Regresar a **Flowt · Carteras**: el saldo de la cartera `Principal` se ha recalculado automáticamente a `150000` céntimos (1.500,00 €) al quedar excluidos los asientos del movimiento anulado.
+
+9. **Intentar eliminar una cartera con movimientos y archivarla**:
+   - En **Flowt · Carteras**, intentar eliminar la cartera `Ahorro` (`DELETE /api/v1/flowt/wallets/{wallet}`).
+   - **Resultado esperado**: La API responde HTTP 409 Conflict con el mensaje `"La cartera tiene movimientos y no se puede eliminar. Puedes archivarla."`.
+   - Modificar la cartera `Ahorro` para archivarla (`PATCH /api/v1/flowt/wallets/{wallet}` con `{"is_active": false}`).
+   - Comprobar que la cartera pasa a estado inactivo y queda oculta del listado por defecto `GET /api/v1/flowt/wallets`, apareciendo únicamente cuando se especifica `include_inactive=true`.
+
