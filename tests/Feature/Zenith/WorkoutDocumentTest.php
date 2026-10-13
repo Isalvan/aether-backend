@@ -78,8 +78,9 @@ it('supports zero weight, maximum reps, zero effort, empty exercises and complet
     $this->getJson('/api/v1/zenith/personal-bests')->assertJsonCount(0, 'data');
     $body = workoutReplacement($resource);
     $body['exercises'] = [];
-    $this->putJson('/api/v1/zenith/workouts/'.$resource['id'], $body)->assertOk()->assertJsonCount(0, 'data.exercises')->assertJsonPath('data.status', 'completed');
-    $this->getJson('/api/v1/zenith/workouts')->assertJsonPath('data.0.exercises_count', 0)->assertJsonPath('data.0.completed_sets_count', 0);
+    // Una sesión terminada no puede quedarse sin series: se rechaza y no cambia nada.
+    $this->putJson('/api/v1/zenith/workouts/'.$resource['id'], $body)->assertUnprocessable()->assertJsonValidationErrors('exercises');
+    $this->getJson('/api/v1/zenith/workouts/'.$resource['id'])->assertJsonPath('data.version', $resource['version'])->assertJsonPath('data.status', 'completed');
 });
 
 it('enforces required version and structured arrays and rejects log documents with existing ids', function () {

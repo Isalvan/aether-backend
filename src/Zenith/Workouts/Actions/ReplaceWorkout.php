@@ -8,6 +8,7 @@ use Zenith\PersonalBests\Actions\RebuildPersonalBests;
 use Zenith\Shared\Exceptions\ZenithException;
 use Zenith\Workouts\Exceptions\WorkoutVersionConflict;
 use Zenith\Workouts\Models\Workout;
+use Zenith\Workouts\Models\WorkoutExercise;
 
 class ReplaceWorkout
 {
@@ -29,6 +30,11 @@ class ReplaceWorkout
             $workout->version++;
             $workout = $this->save->execute($workout, $data);
             if ($workout->status === 'completed') {
+                // Una sesión terminada es historial: corregirla no puede dejarla sin ninguna serie hecha.
+                $done = $workout->exercises->contains(fn (WorkoutExercise $exercise): bool => $exercise->completedCount() > 0);
+                if (! $done) {
+                    throw ZenithException::invalid('exercises', 'Una sesión terminada debe conservar al menos una serie completada.');
+                }
                 $this->rebuild->execute($user->id, array_values(array_unique([...$affected, ...$workout->exercises->whereNotNull('exercise_id')->pluck('exercise_id')->all()])));
             }
 
