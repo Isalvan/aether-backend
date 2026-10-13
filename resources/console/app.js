@@ -3092,7 +3092,6 @@ async function loadZenithExercises() {
   }
 
   zenithExercisesCatalog = res.data.data;
-  zenithAllExercisesCache = res.data.data;
 
   if (zenithExercisesCatalog.length === 0) {
     tbody.appendChild(
@@ -3344,9 +3343,8 @@ async function loadZenithRoutines() {
 
   const routines = res.data.data;
 
-  if (zenithAllExercisesCache.length === 0) {
-    await loadZenithExercisesCache();
-  }
+  // El editor necesita el catálogo completo y al día, no la lista filtrada de la vista de ejercicios.
+  await loadZenithExercisesCache();
 
   if (routines.length === 0) {
     tbody.appendChild(
@@ -3848,7 +3846,7 @@ function renderZenithRoutineEditor() {
           attrs: {
             type: 'number',
             min: '0',
-            max: '10',
+            max: '14',
             value: set.planned_drops !== null && set.planned_drops !== undefined ? set.planned_drops : '0',
             style: 'width: 65px;',
           },
@@ -4326,7 +4324,7 @@ function setupZenithBodyWeightForms() {
       }
 
       if (!date) {
-        setFormErrors(form, { log_date: ['Selecciona una fecha válida.'] });
+        setFormErrors(form, { date: ['Selecciona una fecha válida.'] });
         return;
       }
 

@@ -1,0 +1,70 @@
+<?php
+
+namespace Zenith\Settings\Models;
+
+use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Database\Eloquent\Model;
+
+/**
+ * @property string $user_id
+ * @property float|null $target_weight_kg
+ */
+class UserSettings extends Model
+{
+    protected $table = 'zenith_user_settings';
+
+    protected $primaryKey = 'user_id';
+
+    public $incrementing = false;
+
+    protected $keyType = 'string';
+
+    protected $fillable = ['weight_unit', 'distance_unit', 'weekly_workout_goal', 'available_days', 'height_cm', 'birth_date', 'target_weight_kg', 'goal', 'injuries', 'description', 'effort_scale', 'internal_reminders_enabled', 'reminder_time', 'reminder_days'];
+
+    protected $attributes = ['weight_unit' => 'kg', 'distance_unit' => 'km', 'weekly_workout_goal' => 4, 'effort_scale' => 'rpe', 'internal_reminders_enabled' => false];
+
+    protected function casts(): array
+    {
+        return ['weekly_workout_goal' => 'integer', 'height_cm' => 'float', 'target_weight_kg' => 'float', 'internal_reminders_enabled' => 'boolean'];
+    }
+
+    /** @return Attribute<list<int>|null, string|null> */
+    protected function availableDays(): Attribute
+    {
+        return $this->daysAttribute();
+    }
+
+    /** @return Attribute<list<int>|null, string|null> */
+    protected function reminderDays(): Attribute
+    {
+        return $this->daysAttribute();
+    }
+
+    /** @return Attribute<list<int>|null, string|null> */
+    private function daysAttribute(): Attribute
+    {
+        return Attribute::make(
+            get: static fn (?string $value): ?array => $value === null ? null : ($value === '{}' ? [] : array_map('intval', explode(',', trim($value, '{}')))),
+            set: static function (?array $value): ?string {
+                if ($value === null) {
+                    return null;
+                }
+                sort($value, SORT_NUMERIC);
+
+                return '{'.implode(',', $value).'}';
+            },
+        );
+    }
+
+    /** @return array<string, mixed> */
+    public function payload(): array
+    {
+        $values = [];
+        foreach ($this->fillable as $field) {
+            $values[$field] = $this->getAttribute($field);
+        }
+        $values['reminder_time'] = $values['reminder_time'] === null ? null : substr($values['reminder_time'], 0, 5);
+
+        return $values;
+    }
+}
