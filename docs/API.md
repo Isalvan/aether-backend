@@ -1459,78 +1459,15 @@ Anula un movimiento contabilizado. Marca `status = 'voided'` y `voided_at = now(
 
 ## Recorrido manual de la Fase 7.1 desde la consola de pruebas
 
-Para verificar de forma interactiva en la consola de pruebas local (`http://localhost:8000/console`) el ciclo completo de carteras, categorías y libro de movimientos de Flowt:
+Todo se hace en `http://localhost:8000/console` con una cuenta que tenga Flowt concedido. En la consola los importes se escriben en formato normal (`1.500,00`, `42,35` o `200`); ella los convierte a céntimos antes de llamar a la API.
 
-1. **Activar Flowt en "Mis aplicaciones"**:
-   - Iniciar sesión en la consola (`http://localhost:8000/console`) con una cuenta con acceso a Flowt.
-   - Navegar a la vista **Mis aplicaciones**. Si la aplicación Flowt no está activada, pulsar en su tarjeta para activarla (`POST /api/v1/applications/flowt/activation`).
-   - Comprobar que la aplicación figura como activa, habilitando los apartados de navegación **Flowt · Carteras** y **Flowt · Movimientos**.
-
-2. **Crear carteras en "Flowt · Carteras"**:
-   - Acceder a la vista **Flowt · Carteras**.
-   - Crear una cartera principal:
-     - Nombre: `Principal`
-     - Tipo de cartera: `primary`
-     - Regla de aportación: `remainder`
-     - Divisa: `EUR`
-     - Comprobar en el panel de depuración la respuesta HTTP 201 Created de `POST /api/v1/flowt/wallets`.
-   - Crear una cartera de ahorro:
-     - Nombre: `Ahorro`
-     - Tipo de cartera: `standard`
-     - Regla de aportación: `percentage`
-     - Puntos básicos: `2000` (20%)
-     - Meta: `500000` (5.000,00 €)
-     - Comprobar la respuesta HTTP 201 Created. Ambas carteras aparecen con saldo inicial de 0 céntimos (`balance_minor: 0`).
-
-3. **Crear una categoría propia**:
-   - En el formulario de categorías de la vista, registrar una categoría personalizada:
-     - Etiqueta: `Cursos online`
-     - Tipo: `expense`
-     - Comprobar la respuesta HTTP 201 Created de `POST /api/v1/flowt/categories` mostrando `is_system: false` y `code: null`.
-
-4. **Registrar un ingreso repartido en "Flowt · Movimientos"**:
-   - Navegar a la vista **Flowt · Movimientos**.
-   - Registrar un movimiento de ingreso:
-     - Tipo: `income`
-     - Concepto: `Nómina mensual`
-     - Importe total: `200000` (2.000,00 €)
-     - Reparto por asientos: `160000` (1.600,00 €) a la cartera `Principal` y `40000` (400,00 €) a la cartera `Ahorro`.
-     - Comprobar la respuesta HTTP 201 Created de `POST /api/v1/flowt/transactions`.
-
-5. **Registrar un gasto con categoría**:
-   - En la vista **Flowt · Movimientos**, registrar un gasto:
-     - Tipo: `expense`
-     - Concepto: `Suscripción curso desarrollo`
-     - Importe: `5000` (50,00 €)
-     - Cartera: `Principal`
-     - Categoría: seleccionar la categoría creada `Cursos online`
-     - Comprobar la respuesta HTTP 201 Created con el asiento reflejado en `-5000`.
-
-6. **Registrar una transferencia**:
-   - En **Flowt · Movimientos**, registrar una transferencia:
-     - Tipo: `transfer`
-     - Concepto: `Traspaso a hucha de ahorro`
-     - Importe: `10000` (100,00 €)
-     - Cartera origen: `Principal`
-     - Cartera destino: `Ahorro`
-     - Comprobar la respuesta HTTP 201 Created con dos asientos generados (`-10000` y `+10000`).
-
-7. **Comprobar los saldos resultantes**:
-   - Volver a la vista **Flowt · Carteras** (`GET /api/v1/flowt/wallets`).
-   - Comprobar que los saldos calculados coinciden exactamente:
-     - Cartera `Principal`: `145000` céntimos (1.450,00 € = 1.600,00 € ingreso - 50,00 € gasto - 100,00 € transferencia).
-     - Cartera `Ahorro`: `50000` céntimos (500,00 € = 400,00 € ingreso + 100,00 € transferencia).
-     - El total en `meta.totals` refleja `195000` céntimos (1.950,00 €).
-
-8. **Anular el gasto y verificar la restitución del saldo**:
-   - Volver a **Flowt · Movimientos**.
-   - Localizar el gasto de 50,00 € y ejecutar la acción de anulación (`POST /api/v1/flowt/transactions/{transaction}/void`).
-   - Comprobar que el movimiento cambia a estado `voided` con su fecha de anulación `voided_at`.
-   - Regresar a **Flowt · Carteras**: el saldo de la cartera `Principal` se ha recalculado automáticamente a `150000` céntimos (1.500,00 €) al quedar excluidos los asientos del movimiento anulado.
-
-9. **Intentar eliminar una cartera con movimientos y archivarla**:
-   - En **Flowt · Carteras**, intentar eliminar la cartera `Ahorro` (`DELETE /api/v1/flowt/wallets/{wallet}`).
-   - **Resultado esperado**: La API responde HTTP 409 Conflict con el mensaje `"La cartera tiene movimientos y no se puede eliminar. Puedes archivarla."`.
-   - Modificar la cartera `Ahorro` para archivarla (`PATCH /api/v1/flowt/wallets/{wallet}` con `{"is_active": false}`).
-   - Comprobar que la cartera pasa a estado inactivo y queda oculta del listado por defecto `GET /api/v1/flowt/wallets`, apareciendo únicamente cuando se especifica `include_inactive=true`.
-
+1. **Activar Flowt.** En **Mis aplicaciones**, activar Flowt si no lo está. Sin Flowt activado, las vistas de Flowt muestran un aviso y la API responde 403.
+2. **Carteras.** En **Flowt · Carteras**, crear "Principal" (tipo Principal, aportación Resto) y "Ahorro" (tipo Normal, aportación Porcentaje `12,5`, objetivo `1.000,00` con tope). Intentar crear una segunda cartera de tipo Principal: se rechaza con el error en el campo del tipo.
+3. **Categoría propia.** En el bloque "Categorías" de la misma vista, crear "Mascotas" de tipo Gasto. Aparece bajo las propias; las 18 del sistema no se pueden cambiar.
+4. **Ingreso repartido.** En **Flowt · Movimientos**, tipo Ingreso, concepto "Nómina", importe `1.500,00`, categoría Nómina, marcar el reparto entre varias carteras y asignar `1.000,00` a Principal y `500,00` a Ahorro. Si el reparto no suma el total, la consola indica cuánto falta y no envía.
+5. **Gasto.** Tipo Gasto, concepto "Veterinario", importe `42,35`, categoría Mascotas, cartera Principal.
+6. **Transferencia.** Tipo Transferencia, importe `200`, de Principal a Ahorro.
+7. **Saldos.** En **Flowt · Carteras**: Principal `757,65 €`, Ahorro `700,00 €`, total `1.457,65 €`.
+8. **Anular.** En **Flowt · Movimientos**, anular el gasto. Principal vuelve a `800,00 €`. El movimiento no desaparece: se ve con el filtro de estado en Anulados o Todos, y queda `flowt.transaction.voided` en **Admin · Auditoría** (sin importes).
+9. **Eliminar y archivar.** Eliminar "Ahorro" responde que tiene movimientos y no se puede eliminar. Archivarla la quita de la lista de activas y de los selectores de movimientos, conservando su saldo y su historia (casilla "Mostrar archivadas").
+10. **Aislamiento.** Iniciar sesión con otra cuenta con Flowt: no ve ninguna de estas carteras ni movimientos.

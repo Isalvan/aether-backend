@@ -58,6 +58,19 @@ class Transaction extends Model
     protected static function booted(): void
     {
         static::deleting(fn () => throw new LogicException('Un movimiento no se elimina: se anula.'));
+        // Defensa del libro frente a cualquier código que no pase por las acciones: una vez contabilizado,
+        // un movimiento solo admite editar sus campos descriptivos o pasar a anulado, y anulado ya no cambia.
+        static::updating(function (Transaction $transaction): void {
+            if ($transaction->getOriginal('status') === self::STATUS_VOIDED) {
+                throw new LogicException('Un movimiento anulado no se modifica.');
+            }
+            if ($transaction->isDirty(['user_id', 'kind', 'amount_minor', 'currency', 'source', 'posted_at'])) {
+                throw new LogicException('Los datos contables de un movimiento no se modifican: se anula y se crea otro.');
+            }
+            if ($transaction->isDirty('status') && $transaction->status !== self::STATUS_VOIDED) {
+                throw new LogicException('Un movimiento contabilizado solo puede pasar a anulado.');
+            }
+        });
     }
 
     protected function casts(): array

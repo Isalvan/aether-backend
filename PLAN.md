@@ -149,7 +149,7 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 - **Dónde se prueba**: Consola de pruebas (`http://localhost:8000/console`) y Swagger UI. El frontend de Flowt se adapta en una tarea aparte, en su repositorio.
 - **Depende de**: Platform estabilizado, auditoría, pruebas aisladas y copias de seguridad restaurables. Verificar legacy antes de fijar el diseño final.
 - **Convivencia con Firebase**: la aplicación Flowt actual sigue en uso sobre Firebase y no se apaga; Firebase es de solo lectura para este proyecto y la importación debe poder repetirse. El criterio 6 (corte) queda aplazado hasta que el propietario lo decida.
-- **Entregas**: 7.0 preferencias de usuario e inventario (verificada el 2026-10-12 en rama `feat/24/fase-7-0-preferencias-e-inventario`, issue #24); 7.1 carteras, categorías y movimientos manuales; 7.2 importador repetible de solo lectura; 7.3 compensaciones, deudas y reglas de subsanar; 7.4 suscripciones y ajustes; 7.5 correos bancarios. Detalle y diferencias con el diseño en [docs/flowt/inventario-legacy.md](docs/flowt/inventario-legacy.md).
+- **Entregas**: 7.0 preferencias de usuario e inventario (integrada en `main`, issue #24, PR #25); 7.1 carteras, categorías y movimientos manuales (verificada el 2026-10-13 en rama `feat/26/fase-7-1-flowt-carteras-y-movimientos`, issue #26; quedan fuera la revisión asistida y el servidor MCP, por decisión del propietario); 7.2 importador repetible de solo lectura; 7.3 compensaciones, deudas y reglas de subsanar; 7.4 suscripciones y ajustes; 7.5 correos bancarios. Detalle y diferencias con el diseño en [docs/flowt/inventario-legacy.md](docs/flowt/inventario-legacy.md).
 
 ### Criterios de aceptación
 
@@ -194,6 +194,6 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 
 ## Reanudar
 
-**Siguiente: Fase 7.1 — Flowt: carteras, categorías y movimientos manuales.**
+**Siguiente: Fase 7.2 — Flowt: importador repetible de solo lectura desde Firebase.**
 
-Las fases 0 a 6 están integradas en `main` (PR #11, #13, #15, #17, #19, #21 y #23). La entrega 7.0 (preferencias de usuario, perfil e inventario del Flowt actual) queda verificada localmente (2026-10-12) en la rama `feat/24/fase-7-0-preferencias-e-inventario` (issue #24), pendiente de fusión por Pull Request. Antes de fijar el alcance de la 7.1 el propietario debe resolver las decisiones pendientes de `docs/flowt/inventario-legacy.md`. No se inicia la 7.1 sin su visto bueno.
+Las fases 0 a 6 y la entrega 7.0 están integradas en `main` (PR #11, #13, #15, #17, #19, #21, #23 y #25). La entrega 7.1 (carteras, categorías y movimientos manuales) queda verificada localmente (2026-10-13) en la rama `feat/26/fase-7-1-flowt-carteras-y-movimientos` (issue #26), pendiente de fusión por Pull Request. Para la 7.2 el propietario aportará una exportación de sus datos de Firebase; antes de importar datos financieros reales debe existir una copia cifrada fuera de su equipo. No se inicia la 7.2 sin su visto bueno.

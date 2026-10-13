@@ -4,9 +4,9 @@ Revisión: 2026-10-12. Alcance: copia local, inspección estática y resultados 
 
 ## Resumen
 
-Entrega 7.0, previa a Flowt. Las fases 0 a 6 están integradas en `main` (PR #11, #13, #15, #17, #19, #21 y #23). La entrega 7.0 está implementada y verificada en la rama `feat/24/fase-7-0-preferencias-e-inventario` (issue #24), pendiente de integrar mediante Pull Request.
+Entrega 7.1: primera parte de Flowt. Las fases 0 a 6 y la entrega 7.0 están integradas en `main` (PR #11, #13, #15, #17, #19, #21, #23 y #25). La entrega 7.1 está implementada y verificada en la rama `feat/26/fase-7-1-flowt-carteras-y-movimientos` (issue #26), pendiente de integrar mediante Pull Request.
 
-Se incorporan las preferencias comunes de la cuenta (idioma, zona horaria y tema), la edición del nombre de perfil y un inventario de solo lectura de la aplicación Flowt actual con sus diferencias respecto al diseño. El backend no está desplegado públicamente: el propietario decidió ejecutarlo de momento en su equipo y contratar un VPS más adelante. La aplicación Flowt sobre Firebase sigue en uso y convivirá con este backend. Flowt y Zenith continúan con `.gitkeep`.
+Se incorporan las carteras de Flowt (tipos y reglas de aportación), las categorías (18 del sistema y las propias de cada cuenta) y el libro de movimientos: ingresos, gastos y transferencias con importes en céntimos, saldos reconstruidos desde los asientos, anulación en lugar de borrado y aislamiento estricto entre cuentas. Es la primera vez que el control de acceso por aplicación (`app.access`) protege rutas reales. No hay datos reales: la aplicación Flowt sobre Firebase sigue siendo la que usa el propietario. Zenith continúa con `.gitkeep`.
 
 ## Inventario
 
@@ -30,8 +30,9 @@ Se incorporan las preferencias comunes de la cuenta (idioma, zona horaria y tema
 | Copias | `pg_dump` cifrado con `age`, retención, `restore.sh` | Copia y restauración ensayadas, también sobre la base del entorno de ensayo |
 | Observabilidad | `SentryScrubber`, `X-Correlation-Id`, salud con versión | Verificado en pruebas; sin envío real a Sentry (no hay DSN) |
 | Cuenta | `Platform\Accounts`: perfil y preferencias (4 endpoints), `UserPreference::forUser()` | Verificado en pruebas y en navegador |
-| Calidad | Pest, Larastan nivel 5 y Pint; CI en GitHub Actions | 844 pruebas y 4455 aserciones pasan en local; Larastan sin errores; Pint correcto en 281 archivos |
-| Datos | 16 migraciones aplicadas en la base de desarrollo | Añade `user_preferences` |
+| Flowt | `src/Flowt`: carteras (6 endpoints), categorías (4), movimientos (5), `WalletBalances`, `PostTransaction` | Verificado en pruebas y accionando la consola contra el backend |
+| Calidad | Pest, Larastan nivel 5 y Pint; CI en GitHub Actions | 1098 pruebas y 5763 aserciones pasan en local; Larastan sin errores; Pint correcto en 343 archivos |
+| Datos | 20 migraciones aplicadas en la base de desarrollo | Añade `flowt_wallets`, `flowt_categories`, `flowt_transactions`, `flowt_transaction_entries` y el disparador de asientos |
 | Pruebas | Pruebas en `tests/` contra base aislada `aether_backend_testing` | 263 pruebas, 1393 aserciones; aislamiento verificado por guardia |
 | Sanctum | Sanctum v4, `statefulApi`, cookies de sesión y CSRF, CORS restrictivo | Verificado en pruebas y configuración |
 | API | Health, /up, Swagger UI, acceso (`/register`, `/login`, `/me`, `/logout`) y administración (`/api/v1/admin/*`) | Implementados y descritos en OpenAPI desde atributos PHP |
@@ -39,11 +40,10 @@ Se incorporan las preferencias comunes de la cuenta (idioma, zona horaria y tema
 
 ## Pendiente
 
-- **Entrega 7.0**: verificada localmente; pendiente de integración en `main`.
-- **Fase 6**: integrada; el despliegue público queda para cuando el propietario contrate un VPS.
-- **Fase 7 (Flowt)**: entregas 7.1 a 7.5 según `PLAN.md`. Decisiones pendientes del propietario en `docs/flowt/inventario-legacy.md`.
+- **Entrega 7.1**: verificada localmente; pendiente de integración en `main`.
+- **Fase 7 (Flowt)**: 7.2 importador repetible desde Firebase; 7.3 compensaciones, deudas y reglas de subsanar; 7.4 suscripciones y ajustes; 7.5 correos bancarios. La revisión asistida y el servidor MCP quedan fuera por ahora.
+- **Fase 6**: el despliegue público queda para cuando el propietario contrate un VPS.
 - **Fases 8 y 9**: Zenith y Ecosistema.
-- El middleware `app.access` todavía no protege rutas reales (llegará con la 7.1).
 
 ## Diferencias y riesgos vigentes
 
@@ -55,7 +55,17 @@ Se incorporan las preferencias comunes de la cuenta (idioma, zona horaria y tema
 
 ## Verificaciones
 
-### Entrega 7.0 (verificación local 2026-10-12)
+### Entrega 7.1 (verificación local 2026-10-13)
+
+Verificación en Docker desde la rama `feat/26/fase-7-1-flowt-carteras-y-movimientos` (issue #26):
+- **Pest**: 1098 pruebas y 5763 aserciones, todas pasan (254 de ellas de Flowt). **Larastan nivel 5**: sin errores. **Pint `--test`**: correcto en 343 archivos.
+- **Accionando la consola contra el backend**: dos carteras (una con aportación del 12,5 % y objetivo de 1.000,00 €), rechazo de una segunda principal, categoría propia, ingreso de 1.500,00 € repartido en dos carteras (la consola no deja enviar un reparto que no cuadra), gasto de 42,35 € y transferencia de 200,00 €; saldos resultantes 757,65 € y 700,00 € y total 1.457,65 €; al anular el gasto el saldo vuelve a 800,00 € y el movimiento sigue visible como anulado, con su entrada de auditoría sin importes; eliminar una cartera con movimientos responde 409 y archivarla la retira de los selectores conservando su saldo; reordenar carteras.
+- **Defecto encontrado al probar**: el campo de importe de la consola rechazaba el separador de miles (`1.000,00`); corregido y comprobado con una batería de formatos.
+- **Revisión independiente de seguridad y corrección financiera**: no consiguió romper por la API el aislamiento, la exactitud del dinero, el invariante del libro ni la inmutabilidad. Tres hallazgos de defensa interna, corregidos y con prueba: el modelo permitía cambiar datos contables por código ajeno a las acciones (ahora lo impiden el modelo y un disparador de PostgreSQL); un saldo fuera de rango se habría truncado (ahora falla); crear una cartera tras archivar otra dejaba un hueco en el orden.
+- **No verificado**: concurrencia con conexiones simultáneas reales (el orden de bloqueo se comprueba por el orden de las consultas); rendimiento con históricos grandes; el cálculo frente a los datos reales de la aplicación actual, que llegará con el importador.
+- **Estado de entrega**: verificada localmente; pendiente de integración en `main` mediante Pull Request.
+
+### Entrega 7.0 (verificación local 2026-10-12; integrada en `main` mediante el PR #25)
 
 Verificación en Docker desde la rama `feat/24/fase-7-0-preferencias-e-inventario` (issue #24):
 - **Pest**: 844 pruebas y 4455 aserciones, todas pasan. **Larastan nivel 5**: sin errores. **Pint `--test`**: correcto en 281 archivos.

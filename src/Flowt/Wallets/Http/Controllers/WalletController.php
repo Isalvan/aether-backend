@@ -36,7 +36,7 @@ class WalletController
         foreach ($wallets as $wallet) {
             $balance = $balances[$wallet->id] ?? 0;
             $data[] = $this->payload($wallet, $balance);
-            $totals[$wallet->currency] = ($totals[$wallet->currency] ?? 0) + $balance;
+            $totals[$wallet->currency] = WalletBalances::sum([$totals[$wallet->currency] ?? 0, $balance]);
         }
         ksort($totals);
         $currencyTotals = [];

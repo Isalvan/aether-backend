@@ -319,6 +319,10 @@ WHERE e.user_id = :userId
 2. **Campos pendientes en `flowt_transactions`**: La tabla no incluye todavía las claves foráneas `financial_account_id` (cuentas bancarias, 7.2), `subscription_id` (suscripciones, 7.4), `email_import_id` (correos bancarios, 7.5) ni `voids_transaction_id` (la anulación se gestiona mediante `status = 'voided'` y `voided_at`).
 3. **Tablas pendientes de entregas futuras**: Aún no existen en la base de datos `flowt_financial_accounts`, `flowt_wallet_support_rules`, `flowt_wallet_debts`, `flowt_transaction_compensations`, `flowt_subscriptions`, `flowt_email_imports`, `flowt_email_import_transactions` ni `flowt_user_settings`. No se edita `docs/database/database.md`, que se mantiene como diseño objetivo.
 
+### Disparador `flowt_transaction_entries_guard`
+
+Migración `2026_10_13_110000`. Antes de insertar un asiento comprueba que su `user_id` coincide con el de su movimiento y el de su cartera, y que la cartera tiene la divisa del movimiento; rechaza cualquier `UPDATE` sobre `flowt_transaction_entries`. Es una defensa en profundidad: la validación de negocio está en `Flowt\Transactions\Actions\PostTransaction`.
+
 ## Diferencias por resolver
 
 | Diseño | Implementación | Tratamiento |

@@ -22,7 +22,8 @@ class CreateWallet
             }
             $wallet = new Wallet([
                 'currency' => config('flowt.currencies')[0], ...$attributes,
-                'user_id' => $user->id, 'sort_order' => ($wallets->max('sort_order') ?? -1) + 1,
+                // Al final de las activas: una cartera archivada no deja huecos en el orden.
+                'user_id' => $user->id, 'sort_order' => ($wallets->where('is_active', true)->max('sort_order') ?? -1) + 1,
             ]);
             $this->mutation->validate($wallet, $wallets);
             $wallet->save();
