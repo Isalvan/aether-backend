@@ -1,0 +1,89 @@
+<?php
+
+namespace Flowt\Transactions\Models;
+
+use Flowt\Categories\Models\Category;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
+use LogicException;
+use Platform\System\Traits\HasUuidV7;
+
+/**
+ * Movimiento financiero: describe la operación real. Su efecto sobre las carteras está en sus asientos.
+ * Un movimiento contabilizado no se borra ni cambia de importe: se anula.
+ *
+ * @property string $id
+ * @property string $user_id
+ * @property string $kind
+ * @property string $status
+ * @property string $concept
+ * @property int $amount_minor
+ * @property string $currency
+ * @property Carbon $occurred_at
+ * @property string|null $category_id
+ * @property string $source
+ * @property string|null $notes
+ * @property Carbon $created_at
+ * @property Carbon $updated_at
+ * @property Carbon|null $posted_at
+ * @property Carbon|null $voided_at
+ */
+class Transaction extends Model
+{
+    use HasUuidV7;
+
+    public const KIND_INCOME = 'income';
+
+    public const KIND_EXPENSE = 'expense';
+
+    public const KIND_TRANSFER = 'transfer';
+
+    public const KIND_ADJUSTMENT = 'adjustment';
+
+    public const STATUS_POSTED = 'posted';
+
+    public const STATUS_VOIDED = 'voided';
+
+    public const SOURCE_MANUAL = 'manual';
+
+    protected $table = 'flowt_transactions';
+
+    protected $fillable = [
+        'user_id', 'kind', 'status', 'concept', 'amount_minor', 'currency', 'occurred_at',
+        'category_id', 'source', 'notes', 'posted_at',
+    ];
+
+    protected static function booted(): void
+    {
+        static::deleting(fn () => throw new LogicException('Un movimiento no se elimina: se anula.'));
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'amount_minor' => 'integer',
+            'occurred_at' => 'datetime',
+            'posted_at' => 'datetime',
+            'voided_at' => 'datetime',
+        ];
+    }
+
+    public function isVoided(): bool
+    {
+        return $this->status === self::STATUS_VOIDED;
+    }
+
+    /** @return HasMany<TransactionEntry, $this> */
+    public function entries(): HasMany
+    {
+        return $this->hasMany(TransactionEntry::class);
+    }
+
+    /** @return BelongsTo<Category, $this> */
+    public function category(): BelongsTo
+    {
+        return $this->belongsTo(Category::class)->withTrashed();
+    }
+}

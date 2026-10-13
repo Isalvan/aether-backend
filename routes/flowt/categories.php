@@ -1,0 +1,3 @@
+<?php
+
+// Categorías de Flowt.
