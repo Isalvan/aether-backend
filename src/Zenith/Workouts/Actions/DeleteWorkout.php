@@ -1,0 +1,29 @@
+<?php
+
+namespace Zenith\Workouts\Actions;
+
+use Illuminate\Support\Facades\DB;
+use Platform\Audit\Actions\RecordAuditEntry;
+use Platform\Identity\Models\User;
+use Zenith\PersonalBests\Actions\RebuildPersonalBests;
+use Zenith\Shared\Exceptions\ZenithException;
+
+class DeleteWorkout
+{
+    public function __construct(private GetWorkout $get, private RebuildPersonalBests $rebuild, private RecordAuditEntry $audit) {}
+
+    public function execute(User $user, string $id): void
+    {
+        DB::transaction(function () use ($user, $id): void {
+            User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $workout = $this->get->execute($user->id, $id, true);
+            if ($workout->status === 'in_progress') {
+                throw new ZenithException('El entrenamiento en curso se debe cancelar antes de borrarlo.', 409);
+            }
+            $affected = $workout->exercises()->whereNotNull('exercise_id')->pluck('exercise_id')->all();
+            $workout->delete();
+            $this->rebuild->execute($user->id, $affected);
+            $this->audit->execute('zenith.workout.deleted', $user, $workout);
+        });
+    }
+}
