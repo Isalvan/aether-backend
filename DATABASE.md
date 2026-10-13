@@ -178,6 +178,20 @@ PostgreSQL conserva los datos canónicos; Redis contiene datos temporales, cach�
 
 Las migraciones actuales usan `timestamp`/`timestamps` del framework. No asumir que cumplen de antemano todos los tipos del diseño futuro.
 
+## user_preferences
+
+Preferencias comunes de la cuenta (Fase 7.0). Una fila por usuario; si no existe, se aplican los valores por defecto sin guardarlos.
+
+| Columna | Tipo | Reglas |
+| --- | --- | --- |
+| user_id | UUID | PK y FK a `users` (`restrictOnDelete`) |
+| locale | VARCHAR(15) | Por defecto `es-ES`; valores admitidos en `config('platform.accounts.locales')` |
+| timezone | VARCHAR(80) | Identificador IANA; por defecto `Europe/Madrid` |
+| theme | VARCHAR(20) | `system`, `light` o `dark` (restricción CHECK); por defecto `system` |
+| updated_at | TIMESTAMPTZ | Obligatorio |
+
+Coincide con el diseño 5.8 de `docs/database/database.md`. Los ajustes propios de cada aplicación no van en esta tabla.
+
 ## Diferencias por resolver
 
 | Diseño | Implementación | Tratamiento |

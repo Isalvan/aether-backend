@@ -4,9 +4,9 @@ Revisión: 2026-10-12. Alcance: copia local, inspección estática y resultados 
 
 ## Resumen
 
-Cierre de la preparación de la Fase 6 (Despliegue en casa). Las fases 0 a 5 están integradas en `main` (PR #11, #13, #15, #17, #19 y #21). La Fase 6 está implementada y ensayada en local en la rama `feat/22/fase-6-despliegue-en-casa` (issue #22), pendiente de integrar mediante Pull Request.
+Entrega 7.0, previa a Flowt. Las fases 0 a 6 están integradas en `main` (PR #11, #13, #15, #17, #19, #21 y #23). La entrega 7.0 está implementada y verificada en la rama `feat/24/fase-7-0-preferencias-e-inventario` (issue #24), pendiente de integrar mediante Pull Request.
 
-Se incorporan la imagen de producción, Caddy con HTTPS como único punto de entrada, un Compose de producción con los servicios de datos privados, copias de seguridad cifradas con restauración ensayada, Sentry filtrado, identificador de correlación por petición, un endpoint de salud que no revela detalles internos y la integración continua en GitHub Actions. **El backend no está desplegado en ningún servidor**: todo se ha ensayado en este equipo con el dominio `localhost`. Faltan las decisiones del propietario sobre servidor, dominio y destino externo de las copias. Flowt y Zenith continúan con `.gitkeep`.
+Se incorporan las preferencias comunes de la cuenta (idioma, zona horaria y tema), la edición del nombre de perfil y un inventario de solo lectura de la aplicación Flowt actual con sus diferencias respecto al diseño. El backend no está desplegado públicamente: el propietario decidió ejecutarlo de momento en su equipo y contratar un VPS más adelante. La aplicación Flowt sobre Firebase sigue en uso y convivirá con este backend. Flowt y Zenith continúan con `.gitkeep`.
 
 ## Inventario
 
@@ -29,8 +29,9 @@ Se incorporan la imagen de producción, Caddy con HTTPS como único punto de ent
 | Producción | `compose.prod.yml`, `docker/prod/` (aplicación, Caddy, copias), `.env.production.example` | Ensayado en local con HTTPS de la autoridad interna de Caddy; sin desplegar |
 | Copias | `pg_dump` cifrado con `age`, retención, `restore.sh` | Copia y restauración ensayadas, también sobre la base del entorno de ensayo |
 | Observabilidad | `SentryScrubber`, `X-Correlation-Id`, salud con versión | Verificado en pruebas; sin envío real a Sentry (no hay DSN) |
-| Calidad | Pest, Larastan nivel 5 y Pint; CI en GitHub Actions | 826 pruebas y 4381 aserciones pasan en local y en GitHub; Larastan sin errores; Pint correcto en 270 archivos |
-| Datos | 15 migraciones aplicadas en la base de desarrollo | Añade `outbox_messages`, `consumed_messages` y `notifications` |
+| Cuenta | `Platform\Accounts`: perfil y preferencias (4 endpoints), `UserPreference::forUser()` | Verificado en pruebas y en navegador |
+| Calidad | Pest, Larastan nivel 5 y Pint; CI en GitHub Actions | 844 pruebas y 4455 aserciones pasan en local; Larastan sin errores; Pint correcto en 281 archivos |
+| Datos | 16 migraciones aplicadas en la base de desarrollo | Añade `user_preferences` |
 | Pruebas | Pruebas en `tests/` contra base aislada `aether_backend_testing` | 263 pruebas, 1393 aserciones; aislamiento verificado por guardia |
 | Sanctum | Sanctum v4, `statefulApi`, cookies de sesión y CSRF, CORS restrictivo | Verificado en pruebas y configuración |
 | API | Health, /up, Swagger UI, acceso (`/register`, `/login`, `/me`, `/logout`) y administración (`/api/v1/admin/*`) | Implementados y descritos en OpenAPI desde atributos PHP |
@@ -38,9 +39,11 @@ Se incorporan la imagen de producción, Caddy con HTTPS como único punto de ent
 
 ## Pendiente
 
-- **Fase 6 (Despliegue en casa)**: preparada y ensayada en local; pendiente de integración en `main` y del despliegue real, que requiere decidir servidor, dominio y destino externo de las copias (D-07).
-- **Fases 7 a 9**: Flowt (Fase 7), Zenith (Fase 8), Ecosistema (Fase 9).
-- El middleware `app.access` todavía no protege rutas reales (llegará con Flowt).
+- **Entrega 7.0**: verificada localmente; pendiente de integración en `main`.
+- **Fase 6**: integrada; el despliegue público queda para cuando el propietario contrate un VPS.
+- **Fase 7 (Flowt)**: entregas 7.1 a 7.5 según `PLAN.md`. Decisiones pendientes del propietario en `docs/flowt/inventario-legacy.md`.
+- **Fases 8 y 9**: Zenith y Ecosistema.
+- El middleware `app.access` todavía no protege rutas reales (llegará con la 7.1).
 
 ## Diferencias y riesgos vigentes
 
@@ -52,7 +55,15 @@ Se incorporan la imagen de producción, Caddy con HTTPS como único punto de ent
 
 ## Verificaciones
 
-### Fase 6 (ensayo local 2026-10-12)
+### Entrega 7.0 (verificación local 2026-10-12)
+
+Verificación en Docker desde la rama `feat/24/fase-7-0-preferencias-e-inventario` (issue #24):
+- **Pest**: 844 pruebas y 4455 aserciones, todas pasan. **Larastan nivel 5**: sin errores. **Pint `--test`**: correcto en 281 archivos.
+- **Accionando la consola** (vista "Mi cuenta"): el nombre se guarda recortado y se refleja en la cabecera; idioma, zona horaria y tema se guardan y aparecen en `/api/v1/auth/me`; la hora mostrada cambia con la zona elegida; una zona horaria inexistente recibe 422 en su campo; el tema preferido no altera el tema de la consola.
+- **Inventario del Flowt actual**: hecho leyendo solo tipos, reglas de Firestore y listados del repositorio vecino. **No se han leído datos reales ni la lógica de cálculo**; volumen, calidad de datos y reglas de cálculo siguen sin verificar.
+- **Estado de entrega**: verificada localmente; pendiente de integración en `main` mediante Pull Request.
+
+### Fase 6 (ensayo local 2026-10-12; integrada en `main` mediante el PR #23)
 
 Ensayo en Docker Desktop sobre este equipo, proyecto Compose `aether-ensayo`, dominio `localhost`, puertos 8080 y 8443, desde la rama `feat/22/fase-6-despliegue-en-casa` (issue #22):
 - **Pest**: 826 pruebas y 4381 aserciones, todas pasan. **Larastan nivel 5**: sin errores. **Pint `--test`**: correcto en 270 archivos. **CI en GitHub Actions**: el trabajo de calidad y pruebas pasa con los mismos resultados; el de imágenes construye las tres imágenes y valida el Compose.

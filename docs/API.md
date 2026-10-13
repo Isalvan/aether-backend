@@ -956,6 +956,23 @@ Para verificar de forma interactiva en la consola de pruebas (`http://localhost:
    - En la pantalla de Google, seleccionar una cuenta de Google que nunca haya sido vinculada a una cuenta de Aether y que no posea una invitación previa aceptada.
    - **Resultado esperado**: Redirección de retorno a la consola con los parámetros `?google=error&code=not_allowed`. La interfaz muestra un aviso genérico informando de que el acceso no está permitido, sin revelar si el correo existe o no en la plataforma (prevención de enumeración de cuentas).
 
+## Cuenta: perfil y preferencias
+
+Actúan siempre sobre la cuenta autenticada. Requieren sesión.
+
+| Método y ruta | Cuerpo | Respuesta |
+| --- | --- | --- |
+| `GET /api/v1/account/profile` | — | 200 `{ "data": { "id", "name", "email", "avatar_url", "created_at" } }` |
+| `PATCH /api/v1/account/profile` | `{ "name": "Nombre visible" }` (1 a 120 caracteres, sin caracteres de control; se recortan los espacios) | 200 con el perfil. Audita `identity.user.profile_updated` solo si el nombre cambia, sin guardar el nombre |
+| `GET /api/v1/account/preferences` | — | 200 `{ "data": { "locale": "es-ES", "timezone": "Europe/Madrid", "theme": "system" } }`; sin preferencias guardadas devuelve estos valores por defecto |
+| `PUT /api/v1/account/preferences` | cualquier subconjunto no vacío de `locale` (`es-ES`, `en-US`), `timezone` (identificador IANA) y `theme` (`system`, `light`, `dark`) | 200 con las preferencias resultantes; lo no enviado se conserva |
+
+Errores: 401 sin sesión; 422 con el detalle por campo. El correo no se puede cambiar por estos endpoints. `GET /api/v1/auth/me` incluye las preferencias en `user.preferences`.
+
+La zona horaria de la cuenta es la referencia para todos los cálculos de fechas locales de las aplicaciones (por ejemplo, a qué día pertenece un movimiento de Flowt). Los módulos la consultan con `Platform\Accounts\Models\UserPreference::forUser($userId)`.
+
+En la consola de pruebas: vista **Mi cuenta**, tarjetas "Perfil" y "Preferencias". El tema preferido es el que usarán los frontends; no cambia el tema de la propia consola.
+
 ## Recorrido manual de la Fase 5 desde la consola de pruebas
 
 Requisitos: `docker compose up -d` (incluye los servicios `outbox`, `consumers` y `scheduler`) y una cuenta con rol `admin`. Todo se hace en `http://localhost:8000/console`.
