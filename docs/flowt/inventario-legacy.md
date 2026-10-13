@@ -38,12 +38,12 @@ Decisión del propietario (2026-10-12): la aplicación actual sobre Firebase sig
 1. **Categorías.** Cada movimiento actual tiene categoría elegida, categoría sugerida y confianza de la sugerencia, sobre una lista fija (12 de gasto y 8 de ingreso) más categorías propias. En el diseño, `flowt_transactions` no tiene categoría y no existe tabla de categorías. Hay que añadirlas: afecta a la primera entrega de movimientos.
 2. **Importes.** Hoy son números con decimales en euros. El diseño exige enteros en la unidad mínima con divisa. La conversión es directa, pero la conciliación debe hacerse sobre los importes ya convertidos y vigilar redondeos de valores con más de dos decimales.
 3. **Saldo de las huchas.** Hoy cada hucha guarda su saldo acumulado. En el diseño el saldo es la suma de los asientos. Al importar, la diferencia entre el saldo guardado y el reconstruido es el dato principal de la conciliación: es esperable que no cuadre a la primera y hay que decidir caso por caso cómo se corrige (asiento de ajuste explícito, nunca en silencio).
-4. **Aportación extra de las huchas** (importe extra en ciertos meses). No existe en `flowt_wallets`.
+4. **Aportación extra de las huchas** (importe extra en ciertos meses). No existe en `flowt_wallets`. Resuelto en la entrega 7.3 (ADR-0008).
 5. **Bancos.** El banco actual guarda un saldo de referencia con fecha para medir desfases; `flowt_financial_accounts` no lo contempla. Además, cada movimiento guarda el banco como texto, no como referencia.
 6. **Ajustes propios de Flowt.** Horas semanales, umbral de compra pequeña, inicio de periodo (día fijo o día de nómina) y cifra destacada no están en `flowt_user_settings`. El inicio de periodo condiciona todas las estadísticas por periodo.
 7. **Procedencia y protección de campos.** Cada movimiento recuerda qué campos editó el usuario a mano para que una propuesta automática no los pise, y conserva el concepto original del banco. El diseño solo tiene `source` y `notes`.
 8. **Descartes.** Los movimientos guardan qué compensaciones y qué duplicados propuestos descartó el usuario. No hay equivalente.
-9. **Compensaciones.** Conviven un formato antiguo (uno a varios) y el actual (varios a varios con importes). El diseño cubre el actual; el importador debe normalizar el antiguo.
+9. **Compensaciones.** Conviven un formato antiguo (uno a varios) y el actual (varios a varios con importes). El diseño cubre el actual; el importador debe normalizar el antiguo. Resuelto en la entrega 7.3 (ADR-0008).
 10. **Nómina.** Existe una pantalla y cálculos de nómina y de reparto del ingreso entre huchas. El diseño recoge el resultado (asientos) y las reglas de aportación, pero no un modelo de nómina.
 11. **Revisión asistida y servidor MCP.** Son dos subsistemas completos de la aplicación actual sin diseño en este backend. No son necesarios para carteras y movimientos; hay que decidir si entran en el alcance de la fase 7 o se dejan fuera.
 

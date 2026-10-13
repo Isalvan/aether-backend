@@ -211,6 +211,10 @@ UUIDv7 generado por `HasUuidV7`. Almacena las carteras ("huchas") de cada usuari
   - `allocation_basis_points`: entero nullable (INTEGER), porcentaje en puntos básicos (0–10000).
   - `goal_amount_minor`: entero grande nullable (BIGINT), meta de ahorro en unidades mínimas.
   - `cap_at_goal`: booleano (BOOLEAN por defecto `false`), detiene asignaciones al alcanzar la meta.
+  - `top_up_source_wallet_id`: UUIDv7 nullable, clave foránea referenciando a `flowt_wallets.id` (`restrictOnDelete`), cartera prestamista designada para subsanar déficit.
+  - `top_up_target_minor`: entero grande nullable (BIGINT), saldo objetivo a alcanzar mediante préstamo.
+  - `extra_allocation_minor`: entero grande nullable (BIGINT), importe adicional a aportar en los meses de nómina configurados.
+  - `extra_allocation_months`: array JSONB nullable (`jsonb`), lista de meses del año (1 a 12) en los que aplica la aportación extra.
   - `sort_order`: entero (INTEGER por defecto 0), orden de presentación. Restricción CHECK (`sort_order >= 0`).
   - `is_active`: booleano (BOOLEAN por defecto `true`), estado activo o archivado.
   - `created_at`, `updated_at`: timestamps con zona horaria (`timestampsTz`).
@@ -221,6 +225,8 @@ UUIDv7 generado por `HasUuidV7`. Almacena las carteras ("huchas") de cada usuari
   - `flowt_wallets_currency_check`: `CHECK (currency ~ '^[A-Z]{3}$')`.
   - `flowt_wallets_sort_order_check`: `CHECK (sort_order >= 0)`.
   - `flowt_wallets_goal_check`: `CHECK (goal_amount_minor IS NULL OR goal_amount_minor >= 0)`.
+  - `flowt_wallets_top_up_check`: `CHECK ((top_up_target_minor IS NULL OR top_up_target_minor >= 0) AND (top_up_source_wallet_id IS NULL OR top_up_source_wallet_id <> id))`.
+  - `flowt_wallets_extra_check`: `CHECK ((extra_allocation_minor IS NULL OR extra_allocation_minor >= 0) AND (extra_allocation_months IS NULL OR jsonb_typeof(extra_allocation_months) = 'array'))`.
   - `flowt_wallets_allocation_check`:
     `CHECK ((allocation_type = 'fixed' AND fixed_allocation_minor IS NOT NULL AND fixed_allocation_minor >= 0 AND allocation_basis_points IS NULL) OR (allocation_type = 'percentage' AND allocation_basis_points IS NOT NULL AND allocation_basis_points BETWEEN 0 AND 10000 AND fixed_allocation_minor IS NULL) OR (allocation_type IN ('remainder', 'none') AND fixed_allocation_minor IS NULL AND allocation_basis_points IS NULL))`.
 - **Índices**:
@@ -313,11 +319,75 @@ WHERE e.user_id = :userId
 - Las carteras sin asientos no devuelven registros en la agregación y su saldo es `0`.
 - Una cartera tiene historial (`WalletBalances::hasHistory`) si existe cualquier asiento vinculado en `flowt_transaction_entries`, impidiendo su borrado lógico (HTTP 409).
 
+### flowt_wallet_debt_entries
+
+UUIDv7 generado por `HasUuidV7`. Libro de apuntes de deuda entre carteras (Fase 7.3, ADR-0008). Cada fila refleja un préstamo originado por subsanar déficit (`amount_minor > 0`) o una devolución de deuda amortizada (`amount_minor < 0`) ligada a un movimiento de transferencia o ingreso.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `borrower_wallet_id`: UUIDv7, clave foránea referenciando a `flowt_wallets.id` con restricción de borrado (`restrictOnDelete`). Cartera que recibe el préstamo y asume la deuda.
+  - `lender_wallet_id`: UUIDv7, clave foránea referenciando a `flowt_wallets.id` con restricción de borrado (`restrictOnDelete`). Cartera que aportó los fondos y ostenta el derecho de cobro.
+  - `transaction_id`: UUIDv7, clave foránea referenciando a `flowt_transactions.id` con restricción de borrado (`restrictOnDelete`). Movimiento financiero que produjo el préstamo o la devolución.
+  - `amount_minor`: entero grande con signo (BIGINT), importe en unidades mínimas de la divisa (positivo representa préstamo, negativo representa devolución). Restricción CHECK (`amount_minor <> 0`).
+  - `created_at`: timestamp con zona horaria (TIMESTAMPTZ), instante de creación del apunte. Inmutable.
+- **Restricciones CHECK**:
+  - `flowt_wallet_debt_entries_check`: `CHECK (amount_minor <> 0 AND borrower_wallet_id <> lender_wallet_id)`.
+- **Índices**:
+  - Índice compuesto por cuenta y deudora: `(user_id, borrower_wallet_id)`.
+  - Índice por movimiento: `(transaction_id)`.
+
+### flowt_wallet_extra_applications
+
+UUIDv7 generado por `HasUuidV7`. Registro de aportaciones extra de nómina aplicadas por cartera y mes (Fase 7.3, ADR-0008). Indica qué movimiento de nómina activó la aportación extra en un mes de calendario local (`AAAA-MM`).
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `wallet_id`: UUIDv7, clave foránea referenciando a `flowt_wallets.id` con restricción de borrado (`restrictOnDelete`). Cartera receptora de la aportación extra.
+  - `month`: cadena de 7 caracteres (CHAR 7), mes de aplicación en formato `YYYY-MM` según la zona horaria de la cuenta del usuario.
+  - `transaction_id`: UUIDv7, clave foránea referenciando a `flowt_transactions.id` con restricción de borrado (`restrictOnDelete`). Movimiento de ingreso que aplicó la extra.
+  - `created_at`: timestamp con zona horaria (TIMESTAMPTZ), instante de inserción.
+- **Restricciones CHECK**:
+  - `flowt_wallet_extra_applications_month_check`: `CHECK (month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$')`.
+- **Índices**:
+  - Índice de unicidad compuesto: `UNIQUE (wallet_id, month, transaction_id)`.
+  - Índice por movimiento: `(transaction_id)`.
+
+### flowt_transaction_compensations
+
+UUIDv7 generado por `HasUuidV7`. Enlace normalizado entre un ingreso y un gasto de la misma divisa y cuenta para reflejar compensaciones de gastos compartidos o reembolsos (Fase 7.3, ADR-0008). No genera asientos contables ni desplaza dinero entre carteras: únicamente minora el gasto neto disponible del movimiento.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `income_transaction_id`: UUIDv7, clave foránea referenciando a `flowt_transactions.id` (`restrictOnDelete`). Movimiento de tipo ingreso que cubre o compensa.
+  - `expense_transaction_id`: UUIDv7, clave foránea referenciando a `flowt_transactions.id` (`restrictOnDelete`). Movimiento de tipo gasto que resulta compensado.
+  - `amount_minor`: entero grande positivo (BIGINT), importe compensado en unidades mínimas de la divisa (mayor que 0).
+  - `created_at`, `updated_at`: timestamps con zona horaria (`timestampsTz`).
+- **Restricciones CHECK**:
+  - `flowt_transaction_compensations_check`: `CHECK (amount_minor > 0 AND income_transaction_id <> expense_transaction_id)`.
+- **Índices**:
+  - Índice de unicidad compuesto: `UNIQUE (income_transaction_id, expense_transaction_id)`.
+  - Índice por gasto: `(expense_transaction_id)`.
+  - Índice por usuario: `(user_id)`.
+
+### Derivación de deudas, extras y compensaciones
+
+Ninguna de estas tres magnitudes financieras se almacena como saldo o estado mutable en las tablas principales:
+- **Deuda pendiente (`WalletDebts`)**: El saldo pendiente de una deuda se calcula exclusivamente agregando los apuntes en `flowt_wallet_debt_entries` cuyos movimientos asociados continúen contabilizados (`flowt_transactions.status = 'posted'`). Si un movimiento de préstamo o devolución se anula (`status = 'voided'`), su efecto sobre la deuda se revierte de forma automática en la consulta de agregación sin borrar ni alterar filas en `flowt_wallet_debt_entries`.
+- **Aportación extra aplicada**: Una cartera se considera que ya ha recibido su aportación extra en un mes determinado si existe un registro en `flowt_wallet_extra_applications` para dicho mes cuyo movimiento permanezca con `status = 'posted'`. Si la nómina que aplicó la extra es anulada, la extra vuelve a estar disponible para ese mes inmediatamente.
+- **Compensación vigente (`TransactionCompensations`)**: Un enlace en `flowt_transaction_compensations` solo computa en `compensated_minor` y en `net_amount_minor` mientras **ambos** movimientos (el ingreso y el gasto) permanezcan con estado `posted`. Al anular cualquiera de los dos movimientos, el enlace deja de contar y el otro movimiento recupera automáticamente su disponible sin borrar la fila relacional. Quitar explícitamente un enlace (`DELETE /compensations/{other}`) elimina físicamente la fila en `flowt_transaction_compensations`.
+
 ### Diferencias respecto al diseño de docs/database/database.md
 
-1. **Categorías añadidas**: Se incorpora la tabla `flowt_categories` y la columna `flowt_transactions.category_id`. El diseño preliminar de `docs/database/database.md` no contemplaba categorías en las transacciones (6.7); el inventario de la aplicación real (`docs/flowt/inventario-legacy.md`, colección `categorias`) acreditó su necesidad.
-2. **Campos pendientes en `flowt_transactions`**: La tabla no incluye todavía las claves foráneas `financial_account_id` (cuentas bancarias, 7.2), `subscription_id` (suscripciones, 7.4), `email_import_id` (correos bancarios, 7.5) ni `voids_transaction_id` (la anulación se gestiona mediante `status = 'voided'` y `voided_at`).
-3. **Tablas pendientes de entregas futuras**: Aún no existen en la base de datos `flowt_financial_accounts`, `flowt_wallet_support_rules`, `flowt_wallet_debts`, `flowt_transaction_compensations`, `flowt_subscriptions`, `flowt_email_imports`, `flowt_email_import_transactions` ni `flowt_user_settings`. No se edita `docs/database/database.md`, que se mantiene como diseño objetivo.
+1. **Categorías añadidas**: Se incorpora la tabla `flowt_categories` y la columna `flowt_transactions.category_id`. El diseño preliminar de `docs/database/database.md` no contemplaba categorías en las transacciones (6.7); el inventario de la aplicación real (`docs/flowt/inventario-legacy.md`, colección `categorias`) acreditó su necesidad. Resuelto en Fase 7.1 (ADR-0007).
+2. **Deuda como libro derivado**: En lugar de la tabla de deudas con columna de saldo pendiente mutable y estados (`flowt_wallet_debts`, diseño 6.6), la deuda se implementa como un libro de apuntes inmutable (`flowt_wallet_debt_entries`), derivando lo pendiente de la suma de movimientos contabilizados. Resuelto en Fase 7.3 (ADR-0008).
+3. **Reglas de subsanar integradas en carteras**: En lugar de la tabla independiente `flowt_wallet_support_rules` (diseño 6.5), la configuración de subsanar se modela directamente como columnas en `flowt_wallets` (`top_up_source_wallet_id`, `top_up_target_minor`). Resuelto en Fase 7.3 (ADR-0008).
+4. **Aportaciones extra por nómina**: Se añaden las columnas `extra_allocation_minor` y `extra_allocation_months` en `flowt_wallets` y la tabla relacional `flowt_wallet_extra_applications`, que no existían en el diseño preliminar de `docs/database/database.md`. Resuelto en Fase 7.3 (ADR-0008).
+5. **Compensaciones implementadas**: La tabla `flowt_transaction_compensations` (diseño 6.9) se encuentra ya implementada y operativa con soporte de agregación derivada y anulación no destructiva. Resuelto en Fase 7.3 (ADR-0008).
+6. **Campos pendientes en `flowt_transactions`**: La tabla no incluye todavía las claves foráneas `financial_account_id` (cuentas bancarias, 7.2), `subscription_id` (suscripciones, 7.4), `email_import_id` (correos bancarios, 7.5) ni `voids_transaction_id` (la anulación se gestiona mediante `status = 'voided'` y `voided_at`).
+7. **Tablas pendientes de entregas futuras**: Aún no existen en la base de datos `flowt_financial_accounts`, `flowt_subscriptions`, `flowt_email_imports`, `flowt_email_import_transactions` ni `flowt_user_settings`. No se edita `docs/database/database.md`, que se mantiene como diseño objetivo.
 
 ### Disparador `flowt_transaction_entries_guard`
 
@@ -334,6 +404,6 @@ Migración `2026_10_13_110000`. Antes de insertar un asiento comprueba que su `u
 | Tablas Platform/Flowt/Zenith | Núcleo, invitaciones, auditoría y aplicaciones | Construcción incremental por fases |
 | outbox_messages (diseño 5.12) | producer, correlation_id, available_at | `outbox_messages` añade `producer`, `correlation_id` y `available_at` respecto al diseño preliminar de `docs/database/database.md` (5.12), permitiendo trazabilidad distribuida, módulo emisor explícito y reintentos de publicación con backoff. Resuelto en Fase 5 (ADR-0005) |
 | flowt_categories (diseño 6.7) | Tabla flowt_categories y category_id en flowt_transactions | Añadidas en Fase 7.1 (ADR-0007) para reflejar las categorías fijas y propias de la aplicación legacy |
-| Dependencias de Flowt (diseño 6.3, 6.5, 6.6, 6.9, 6.10, 6.11) | Cuentas bancarias, deudas, reglas de subsanar, compensaciones, suscripciones y correos | Construcción incremental desacoplada en las entregas 7.2 a 7.5 de Flowt |
+| Dependencias de Flowt (diseño 6.3, 6.5, 6.6, 6.9, 6.10, 6.11) | Cuentas bancarias, suscripciones y correos bancarios pendientes | Deudas, reglas de subsanar, aportaciones extra y compensaciones resueltas en Fase 7.3 (ADR-0008). Cuentas bancarias (7.2), suscripciones (7.4) y correos bancarios (7.5) en entregas sucesivas |
 
 Consultar [decisiones](docs/decisions/README.md). El aislamiento de pruebas está implementado y verificado en la base `aether_backend_testing` con guardia en `tests/bootstrap.php`; nunca ejecutar `RefreshDatabase` contra la base de desarrollo.
