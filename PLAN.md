@@ -167,7 +167,7 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 - **Resultado**: Ejercicios, rutinas, entrenamientos, importación.
 - **Dónde se prueba**: Swagger UI y frontend de Zenith.
 - **Depende de**: Platform y Flowt estabilizados según el orden del producto.
-- **Entregas**: 8.1 ajustes, catálogo de ejercicios, rutinas y peso corporal (verificada el 2026-10-13 en rama `feat/33/fase-8-1-zenith-catalogo-rutinas-y-peso`, issue #33); 8.2 entrenamientos, series descendentes, marcas personales y estadísticas (en curso, issue #34, apilada sobre la 8.1); 8.3 planificación semanal y plantillas, racha y justificantes, logros; 8.4 importador repetible. Las penalizaciones entre Zenith y Flowt pasan a la fase 9. Stack de ramas separado del de Flowt. Detalle en [docs/zenith/inventario-legacy.md](docs/zenith/inventario-legacy.md) y ADR-0010.
+- **Entregas**: 8.1 ajustes, catálogo de ejercicios, rutinas y peso corporal (verificada el 2026-10-13 en rama `feat/33/fase-8-1-zenith-catalogo-rutinas-y-peso`, issue #33); 8.2 entrenamientos, series descendentes, marcas personales y estadísticas (verificada el 2026-10-13 en rama `feat/34/fase-8-2-zenith-entrenamientos-y-marcas`, issue #34, apilada sobre la 8.1); 8.3 planificación semanal y plantillas, racha y justificantes, logros; 8.4 importador repetible. Las penalizaciones entre Zenith y Flowt pasan a la fase 9. Stack de ramas separado del de Flowt. Detalle en [docs/zenith/inventario-legacy.md](docs/zenith/inventario-legacy.md) y ADR-0010.
 
 ### Criterios de aceptación
 

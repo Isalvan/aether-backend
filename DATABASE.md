@@ -325,6 +325,134 @@ UUIDv7 generado por `HasUuidV7`. Registro diario de peso corporal del usuario en
   - Restricción de unicidad compuesta: `UNIQUE (user_id, log_date)` que garantiza una única entrada por día local del usuario.
   - Restricción CHECK: `zenith_body_weight_entries_weight_check` (`weight_kg > 0 AND weight_kg <= 1000`).
 
+### zenith_workouts
+
+UUIDv7 generado por `HasUuidV7`. Sesión de entrenamiento de fuerza o de cardio del usuario (Fase 8.2). Las sesiones con estado `completed` constituyen el registro canónico a partir del cual se derivan volumen, marcas y estadísticas.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `routine_id`: UUIDv7 nullable, clave foránea referenciando a `zenith_routines.id` con puesta a nulo ante borrado (`nullOnDelete`).
+  - `session_type`: cadena (VARCHAR 20) con el tipo de sesión (`'strength'` o `'cardio'`). Por defecto `'strength'`. Restricción CHECK.
+  - `status`: cadena (VARCHAR 20) con el estado de la sesión (`'in_progress'`, `'completed'`, `'cancelled'`). Por defecto `'in_progress'`. Restricción CHECK.
+  - `name`: cadena (VARCHAR 200) con el nombre de la sesión.
+  - `notes`: texto nullable (TEXT) con notas u observaciones generales.
+  - `effort_scale`: cadena (VARCHAR 20) con la escala de esfuerzo utilizada al registrar la sesión (`'rpe'` o `'rir'`). Por defecto `'rpe'`. Restricción CHECK.
+  - `started_at`: TIMESTAMPTZ (`timestampTz`) con el instante de inicio de la sesión.
+  - `completed_at`: TIMESTAMPTZ nullable (`timestampTz`) con el instante de finalización.
+  - `cancelled_at`: TIMESTAMPTZ nullable (`timestampTz`) con el instante de cancelación.
+  - `local_date`: fecha (DATE) del entrenamiento en la zona horaria del usuario al iniciar la sesión. Inmutable ante cambios posteriores de zona horaria; rige para agregaciones semanales, rachas y calendario.
+  - `version`: entero (INTEGER) para control de concurrencia optimista del documento completo. Por defecto 1.
+  - `created_at`, `updated_at`: TIMESTAMPTZ (`timestampsTz`).
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Clave foráneas: `user_id` con `restrictOnDelete` y `routine_id` con `nullOnDelete`.
+  - Restricciones CHECK en base de datos:
+    - `zenith_workouts_type_check`: `session_type IN ('strength', 'cardio')`.
+    - `zenith_workouts_status_check`: `status IN ('in_progress', 'completed', 'cancelled')`.
+    - `zenith_workouts_effort_scale_check`: `effort_scale IN ('rpe', 'rir')`.
+    - `zenith_workouts_completed_check`: `(status = 'completed') = (completed_at IS NOT NULL) AND (completed_at IS NULL OR completed_at >= started_at)`.
+    - `zenith_workouts_cancelled_check`: `(status = 'cancelled') = (cancelled_at IS NOT NULL)`.
+  - Índices:
+    - Índice compuesto sobre `(user_id, status, updated_at)`.
+    - Índice compuesto sobre `(user_id, session_type, completed_at)`.
+    - Índice compuesto sobre `(user_id, local_date)`.
+    - `zenith_workouts_history_index`: índice compuesto `(user_id, completed_at DESC, id DESC)` para el orden canónico del historial.
+    - `zenith_workouts_one_in_progress_index`: índice único parcial `CREATE UNIQUE INDEX zenith_workouts_one_in_progress_index ON zenith_workouts (user_id) WHERE status = 'in_progress'` que garantiza una sola sesión en curso simultánea por cuenta.
+
+### zenith_workout_exercises
+
+UUIDv7 generado por `HasUuidV7`. Ejercicio ejecutado dentro de una sesión de entrenamiento (Fase 8.2). Almacena una instantánea inmutable del catálogo (`exercise_name_snapshot`, `muscle_code_snapshot`, `equipment_code_snapshot`) para garantizar que renombrar o archivar un ejercicio no reescriba el historial.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `workout_id`: UUIDv7, clave foránea referenciando a `zenith_workouts.id` con borrado en cascada (`cascadeOnDelete`).
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `routine_slot_id`: UUIDv7 nullable, clave foránea referenciando al hueco de rutina de origen (`zenith_routine_slots.id`) con puesta a nulo ante borrado (`nullOnDelete`).
+  - `exercise_id`: UUIDv7 nullable, clave foránea referenciando al catálogo (`zenith_exercises.id`) con puesta a nulo ante borrado (`nullOnDelete`).
+  - `position`: entero corto (SMALLINT) con la posición ordinal del ejercicio dentro de la sesión (0-indexada).
+  - `exercise_name_snapshot`: cadena (VARCHAR 160) con la instantánea del nombre del ejercicio en el momento de realizarlo.
+  - `muscle_code_snapshot`: cadena (VARCHAR 50) con la instantánea del grupo muscular en el momento de realizarlo.
+  - `equipment_code_snapshot`: cadena (VARCHAR 50) con la instantánea del equipamiento en el momento de realizarlo.
+  - `notes`: texto nullable (TEXT) con notas específicas sobre la ejecución del ejercicio.
+  - `created_at`, `updated_at`: TIMESTAMPTZ (`timestampsTz`).
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Claves foráneas: `workout_id` (`cascadeOnDelete`), `user_id` (`restrictOnDelete`), `routine_slot_id` (`nullOnDelete`) y `exercise_id` (`nullOnDelete`).
+  - Restricción de unicidad compuesta: `UNIQUE (workout_id, position)` (una única posición ordinal por sesión).
+  - Índice compuesto sobre `(user_id, exercise_id)` para acelerar consultas de historial de un ejercicio.
+
+### zenith_workout_sets
+
+UUIDv7 generado por `HasUuidV7`. Serie realizada dentro de un ejercicio de entrenamiento (Fase 8.2). Admite series principales y descensos asociados a una serie descendente mediante autorreferencia jerárquica (`parent_set_id`).
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `workout_exercise_id`: UUIDv7, clave foránea referenciando a `zenith_workout_exercises.id` con borrado en cascada (`cascadeOnDelete`).
+  - `parent_set_id`: UUIDv7 nullable, clave foránea autorreferencial a `zenith_workout_sets.id` con borrado en cascada (`cascadeOnDelete`). Nulo para series principales; referencia a la serie padre en descensos de una serie descendente.
+  - `routine_set_id`: UUIDv7 nullable, clave foránea referenciando a la serie planificada de origen (`zenith_routine_sets.id`) con puesta a nulo ante borrado (`nullOnDelete`).
+  - `position`: entero corto (SMALLINT) con la posición ordinal dentro del ejercicio (en series principales) o dentro de la serie padre (en descensos), 0-indexada.
+  - `set_type`: carácter (CHAR 1) con el tipo de serie: `'W'` (calentamiento), `'R'` (trabajo regular) o `'F'` (al fallo). Por defecto `'R'`. Restricción CHECK.
+  - `set_kind`: cadena (VARCHAR 10) con la clase de serie: `'normal'` o `'dropset'` (serie descendente). Por defecto `'normal'`. Restricción CHECK.
+  - `weight_kg`: decimal (DECIMAL 7,2) nullable con el peso levantado en kilogramos. Restricción CHECK (`weight_kg IS NULL OR weight_kg >= 0`).
+  - `reps`: entero corto (SMALLINT) nullable con las repeticiones completadas. Restricción CHECK (`reps IS NULL OR reps >= 0`).
+  - `rpe`: decimal (DECIMAL 3,1) nullable con la percepción de esfuerzo RPE realizada (0.0 a 10.0). Restricción CHECK.
+  - `target_rpe`: decimal (DECIMAL 3,1) nullable con la percepción de esfuerzo objetivo planificada (0.0 a 10.0). Restricción CHECK.
+  - `completed_at`: TIMESTAMPTZ nullable (`timestampTz`) con el instante exacto en que se completó la serie (solo en series principales con repeticiones mayores que cero).
+  - `created_at`, `updated_at`: TIMESTAMPTZ (`timestampsTz`).
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Claves foráneas: `workout_exercise_id` (`cascadeOnDelete`), `parent_set_id` (`cascadeOnDelete`) y `routine_set_id` (`nullOnDelete`).
+  - Restricciones CHECK en base de datos:
+    - `zenith_workout_sets_type_check`: `set_type IN ('W', 'R', 'F')`.
+    - `zenith_workout_sets_kind_check`: `set_kind IN ('normal', 'dropset') AND (set_kind = 'normal' OR set_type <> 'W')`.
+    - `zenith_workout_sets_weight_check`: `weight_kg IS NULL OR weight_kg >= 0`.
+    - `zenith_workout_sets_reps_check`: `reps IS NULL OR reps >= 0`.
+    - `zenith_workout_sets_rpe_check`: `(rpe IS NULL OR (rpe >= 0 AND rpe <= 10)) AND (target_rpe IS NULL OR (target_rpe >= 0 AND target_rpe <= 10))`.
+  - Índices:
+    - Índice compuesto sobre `(workout_exercise_id, position)`.
+    - Índice sobre `parent_set_id`.
+    - `zenith_workout_sets_main_position_index`: índice único parcial `CREATE UNIQUE INDEX zenith_workout_sets_main_position_index ON zenith_workout_sets (workout_exercise_id, position) WHERE parent_set_id IS NULL`.
+    - `zenith_workout_sets_drop_position_index`: índice único parcial `CREATE UNIQUE INDEX zenith_workout_sets_drop_position_index ON zenith_workout_sets (parent_set_id, position) WHERE parent_set_id IS NOT NULL`.
+
+### zenith_cardio_details
+
+Detalle técnico de una sesión de ejercicio cardiovascular (Fase 8.2). Relación 1:1 con `zenith_workouts` (`session_type = 'cardio'`).
+
+- **Campos**:
+  - `workout_id`: UUIDv7, clave primaria y foránea referenciando a `zenith_workouts.id` con borrado en cascada (`cascadeOnDelete`).
+  - `activity_type`: cadena (VARCHAR 80) con el código de la actividad deportiva (`treadmill`, `running`, `cycling`, `stationary_bike`, `rowing`, `elliptical`, `walking`, `other`).
+  - `duration_seconds`: entero (INTEGER) con la duración total de la actividad en segundos (entre 1 y 172800). Restricción CHECK.
+  - `distance_meters`: entero (INTEGER) nullable con la distancia recorrida en metros. Restricción CHECK (`distance_meters IS NULL OR distance_meters >= 0`).
+  - `calories`: entero (INTEGER) nullable con el gasto calórico estimado en kilocalorías. Restricción CHECK (`calories IS NULL OR calories >= 0`).
+  - `average_heart_rate`: entero corto (SMALLINT) nullable con la frecuencia cardíaca media en pulsaciones por minuto (20 a 260 ppm). Restricción CHECK.
+  - `steps`: entero (INTEGER) nullable con el recuento de pasos. Restricción CHECK (`steps IS NULL OR steps >= 0`).
+- **Restricciones e índices**:
+  - Clave primaria `workout_id` (UUIDv7) y foránea hacia `zenith_workouts.id` con `cascadeOnDelete`.
+  - Restricciones CHECK en base de datos:
+    - `zenith_cardio_details_duration_check`: `duration_seconds > 0 AND duration_seconds <= 172800`.
+    - `zenith_cardio_details_values_check`: `(distance_meters IS NULL OR distance_meters >= 0) AND (calories IS NULL OR calories >= 0) AND (steps IS NULL OR steps >= 0) AND (average_heart_rate IS NULL OR average_heart_rate BETWEEN 20 AND 260)`.
+
+### zenith_personal_best_projections
+
+UUIDv7 generado por `HasUuidV7`. Proyección materializada y completamente reconstruible de las mejores marcas personales por ejercicio y usuario (Fase 8.2). Nunca es la única copia de un dato: se deriva íntegramente de las series completadas en `zenith_workout_sets` y puede ser regenerada de forma idempotente en cualquier momento.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con borrado en cascada (`cascadeOnDelete`).
+  - `exercise_id`: UUIDv7, clave foránea referenciando a `zenith_exercises.id` con borrado en cascada (`cascadeOnDelete`).
+  - `max_weight_kg`: decimal (DECIMAL 7,2) nullable con el mayor peso levantado en una serie efectiva de trabajo o fallo.
+  - `max_weight_reps`: entero corto (SMALLINT) nullable con las repeticiones ejecutadas en la serie de máximo peso.
+  - `max_weight_set_id`: UUIDv7 nullable, clave foránea referenciando a `zenith_workout_sets.id` con puesta a nulo ante borrado (`nullOnDelete`).
+  - `max_estimated_1rm_kg`: decimal (DECIMAL 7,2) nullable con la mayor repetición máxima estimada (1RM según fórmula de Brzycki acotada a 30 repeticiones).
+  - `max_estimated_1rm_set_id`: UUIDv7 nullable, clave foránea referenciando a `zenith_workout_sets.id` con puesta a nulo ante borrado (`nullOnDelete`).
+  - `last_workout_exercise_id`: UUIDv7 nullable, clave foránea referenciando al último ejercicio completado (`zenith_workout_exercises.id`) con puesta a nulo ante borrado (`nullOnDelete`).
+  - `calculated_at`: TIMESTAMPTZ (`timestampTz`) con el instante de cálculo o actualización de la proyección.
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Claves foráneas: `user_id` (`cascadeOnDelete`), `exercise_id` (`cascadeOnDelete`), `max_weight_set_id` (`nullOnDelete`), `max_estimated_1rm_set_id` (`nullOnDelete`) y `last_workout_exercise_id` (`nullOnDelete`).
+  - Restricción de unicidad compuesta: `UNIQUE (user_id, exercise_id)` (una única proyección vigente por ejercicio y usuario).
+
 ### Tablas del framework
 
 - `sessions`: `user_id` es UUID nullable e indexado, sin clave foránea declarada. En desarrollo, `.env.example` selecciona Redis para sesiones, aunque exista la tabla SQL.

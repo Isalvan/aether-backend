@@ -42,7 +42,7 @@ Se incorporan las preferencias comunes de la cuenta (idioma, zona horaria y tema
 - **Entrega 7.0**: verificada localmente; pendiente de integración en `main`.
 - **Fase 6**: integrada; el despliegue público queda para cuando el propietario contrate un VPS.
 - **Fase 7 (Flowt)**: entregas 7.1 a 7.5 según `PLAN.md`. Decisiones pendientes del propietario en `docs/flowt/inventario-legacy.md`.
-- **Fase 8 (Zenith)**: en un stack de ramas separado del de Flowt, desde `main`. 8.1 verificada (issue #33); 8.2 entrenamientos y marcas (en curso, issue #34); 8.3 planificación, racha y logros; 8.4 importador.
+- **Fase 8 (Zenith)**: en un stack de ramas separado del de Flowt, desde `main`. 8.1 verificada (issue #33, PR #35); 8.2 entrenamientos, marcas y estadísticas verificada (issue #34), apilada sobre la 8.1; pendientes 8.3 planificación, racha y logros y 8.4 importador.
 - **Fase 9**: Ecosistema (incluye las penalizaciones entre Zenith y Flowt).
 - El middleware `app.access` todavía no protege rutas reales (llegará con la 7.1).
 
@@ -55,6 +55,16 @@ Se incorporan las preferencias comunes de la cuenta (idioma, zona horaria y tema
 4. **Trampa de `REDIS_HOST` en entorno local**: Si `.env` define `REDIS_HOST` dos veces (por ejemplo, manteniendo el bloque por defecto de Laravel con `127.0.0.1` al final), el health devuelve 503 y las sesiones fallan en el contenedor. Debe mantenerse un único `REDIS_HOST=redis`.
 
 ## Verificaciones
+
+### Entrega 8.2 de Zenith (verificación local 2026-10-13)
+
+Verificación en Docker desde la rama `feat/34/fase-8-2-zenith-entrenamientos-y-marcas` (issue #34), apilada sobre la 8.1:
+- **Pest**: 1205 pruebas y 6689 aserciones, todas pasan (361 de Zenith). **Larastan nivel 5**: sin errores. **Pint**: correcto en 418 archivos.
+- **Accionando la consola contra el backend**: sesión empezada desde una rutina con sus ejercicios y series precargados; cinco series anotadas (una de calentamiento y una descendente de 82,5 kg × 6 con un descenso de 60 kg × 5), guardado (versión 2) y terminado; volumen 2.035 kg, comprobado a mano; marcas batidas mostradas al terminar (peso máximo 82,5 kg y 1RM estimada 99,31 kg, que sale de la serie de 80 kg × 8); las dominadas sin peso no generan marca; la sesión aparece en el historial con su detalle; cardio de 32 minutos y 5,2 km registrado; el resumen cuenta 2 sesiones, 1 día entrenado, 4 series efectivas y el desglose por músculo y semana.
+- **Corregido al integrar**: una prueba esperaba microsegundos que la base no guarda; dos avisos de análisis estático.
+- **Revisión independiente de seguridad** (acotada a unos 15 minutos): no consiguió romper el aislamiento, la sesión única en curso, el control de versión, la exclusión de calentamientos y descensos de las marcas ni las instantáneas del catálogo. Tres hallazgos: dos de gravedad media corregidos (una sesión terminada podía quedarse sin series al editarla; el documento podía leerse a medias durante un guardado simultáneo) y uno de gravedad baja aceptado (la hora de una serie no se valida contra el intervalo de la sesión, y al registrar una sesión pasada sin horas de serie se les pone la hora actual).
+- **No verificado**: concurrencia con conexiones simultáneas reales; edición de una sesión ya terminada, registro de una sesión pasada completa y "Reconstruir marcas" desde la consola (cubiertos por pruebas automáticas, no accionados a mano); la consola no tiene pantalla para editar una sesión terminada.
+- **Estado de entrega**: verificada localmente; rama apilada pendiente de revisión.
 
 ### Entrega 8.1 de Zenith (verificación local 2026-10-13)
 
