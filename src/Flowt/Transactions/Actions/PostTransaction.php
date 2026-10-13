@@ -2,6 +2,7 @@
 
 namespace Flowt\Transactions\Actions;
 
+use Flowt\Subscriptions\TransactionSubscription;
 use Flowt\Transactions\Exceptions\CurrencyMismatch;
 use Flowt\Transactions\Exceptions\EntriesDoNotBalance;
 use Flowt\Transactions\Exceptions\WalletNotUsable;
@@ -18,11 +19,12 @@ class PostTransaction
      * Datos validados en forma; los asientos ya llevan signo. Sin dependencia HTTP.
      * wallet_field solo permite atribuir un rechazo al campo original del consumidor.
      *
-     * @param  array{kind: string, concept: string, amount_minor: int, occurred_at?: string, category_id?: string|null, notes?: string|null, entries: list<array{wallet_id: string, amount_minor: int, wallet_field?: string}>}  $data
+     * @param  array{kind: string, concept: string, amount_minor: int, occurred_at?: string, category_id?: string|null, subscription_id?: string|null, notes?: string|null, entries: list<array{wallet_id: string, amount_minor: int, wallet_field?: string}>}  $data
      */
     public function execute(string $userId, array $data, string $source = Transaction::SOURCE_MANUAL): Transaction
     {
         return DB::transaction(function () use ($userId, $data, $source): Transaction {
+            $subscriptionId = TransactionSubscription::validate($userId, $data['kind'], $data['subscription_id'] ?? null);
             $entries = $data['entries'];
             $ids = array_map(fn (array $entry): string => strtolower($entry['wallet_id']), $entries);
             // El límite de 20 asientos indicados a mano lo aplica la validación HTTP. Aquí el tope es el número
@@ -56,6 +58,7 @@ class PostTransaction
                 'concept' => $data['concept'], 'amount_minor' => $data['amount_minor'], 'currency' => $currency,
                 'occurred_at' => isset($data['occurred_at']) ? Carbon::parse($data['occurred_at'])->utc() : now()->utc(),
                 'category_id' => $data['category_id'] ?? null, 'notes' => $data['notes'] ?? null,
+                'subscription_id' => $subscriptionId,
                 'source' => $source, 'posted_at' => now()->utc(),
             ]);
             foreach ($entries as $entry) {
@@ -71,7 +74,7 @@ class PostTransaction
                 array_values($transaction->entries()->pluck('amount_minor')->map(fn (mixed $amount): int => (int) $amount)->all()),
             );
 
-            return $transaction->load(['entries.wallet', 'category']);
+            return $transaction->load(['entries.wallet', 'category', 'subscription']);
         });
     }
 

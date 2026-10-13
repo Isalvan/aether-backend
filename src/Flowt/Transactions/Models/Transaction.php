@@ -3,6 +3,7 @@
 namespace Flowt\Transactions\Models;
 
 use Flowt\Categories\Models\Category;
+use Flowt\Subscriptions\Models\Subscription;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -93,6 +94,12 @@ class Transaction extends Model
     public function entries(): HasMany
     {
         return $this->hasMany(TransactionEntry::class);
+    }
+
+    /** @return BelongsTo<Subscription, $this> */
+    public function subscription(): BelongsTo
+    {
+        return $this->belongsTo(Subscription::class)->withTrashed();
     }
 
     /** @return BelongsTo<Category, $this> */

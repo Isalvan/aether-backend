@@ -2,12 +2,13 @@
 
 namespace Flowt\Transactions\Http;
 
+use Flowt\Subscriptions\Models\Subscription;
 use Flowt\Transactions\Models\Transaction;
 use Flowt\Transactions\Models\TransactionEntry;
 use Flowt\Transactions\TransactionCompensations;
 
 /**
- * Forma pública de un movimiento. Requiere las relaciones `entries.wallet` y `category` ya cargadas.
+ * Forma pública de un movimiento. En listados se cargan `entries.wallet`, `category` y `subscription` en lote.
  */
 class TransactionResource
 {
@@ -20,6 +21,9 @@ class TransactionResource
         $compensations ??= app(TransactionCompensations::class)->forTransactions($transaction->user_id, [$transaction]);
         $compensation = $compensations[$transaction->id] ?? ['compensated_minor' => 0, 'available_minor' => $transaction->amount_minor, 'compensations' => []];
         $category = $transaction->category;
+        $transaction->loadMissing('subscription');
+        /** @var Subscription|null $subscription */
+        $subscription = $transaction->getRelation('subscription');
 
         return [
             'id' => $transaction->id, 'kind' => $transaction->kind, 'status' => $transaction->status,
@@ -28,6 +32,7 @@ class TransactionResource
             'net_amount_minor' => $compensation['available_minor'], 'compensations' => $compensation['compensations'],
             'occurred_at' => $transaction->occurred_at->copy()->utc()->toISOString(),
             'category' => $category === null ? null : ['id' => $category->id, 'label' => $category->label],
+            'subscription' => $subscription === null ? null : ['id' => $subscription->id, 'name' => $subscription->name],
             'notes' => $transaction->notes, 'source' => $transaction->source,
             'entries' => $transaction->entries->map(fn (TransactionEntry $entry): array => [
                 'wallet_id' => $entry->wallet_id, 'wallet_name' => $entry->wallet?->name, 'amount_minor' => $entry->amount_minor,

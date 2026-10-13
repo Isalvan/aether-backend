@@ -6,7 +6,7 @@ use OpenApi\Attributes as OA;
 
 #[OA\Schema(
     schema: 'FlowtTransaction', type: 'object',
-    required: ['id', 'kind', 'status', 'concept', 'amount_minor', 'compensated_minor', 'net_amount_minor', 'compensations', 'currency', 'occurred_at', 'category', 'notes', 'source', 'entries', 'created_at', 'updated_at', 'voided_at'],
+    required: ['id', 'kind', 'status', 'concept', 'amount_minor', 'compensated_minor', 'net_amount_minor', 'compensations', 'currency', 'occurred_at', 'category', 'subscription', 'notes', 'source', 'entries', 'created_at', 'updated_at', 'voided_at'],
     properties: [
         new OA\Property(property: 'id', type: 'string', format: 'uuid'),
         new OA\Property(property: 'kind', type: 'string', enum: ['income', 'expense', 'transfer', 'adjustment']),
@@ -27,6 +27,9 @@ use OpenApi\Attributes as OA;
             new OA\Property(property: 'id', type: 'string', format: 'uuid'), new OA\Property(property: 'label', type: 'string'),
         ]),
         new OA\Property(property: 'notes', type: 'string', nullable: true),
+        new OA\Property(property: 'subscription', type: 'object', nullable: true, required: ['id', 'name'], properties: [
+            new OA\Property(property: 'id', type: 'string', format: 'uuid'), new OA\Property(property: 'name', type: 'string'),
+        ]),
         new OA\Property(property: 'source', type: 'string', enum: ['manual', 'email', 'import', 'automation', 'migration']),
         new OA\Property(property: 'entries', type: 'array', items: new OA\Items(type: 'object', required: ['wallet_id', 'wallet_name', 'amount_minor'], properties: [
             new OA\Property(property: 'wallet_id', type: 'string', format: 'uuid'),

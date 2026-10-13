@@ -63,6 +63,7 @@ class TransactionInput
     {
         return [
             'concept' => ['sometimes', 'required', ...self::conceptRules($request)],
+            'subscription_id' => ['sometimes', 'nullable', 'uuid'],
             'category_id' => ['sometimes', 'nullable', 'uuid'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'occurred_at' => ['sometimes', 'required', 'string', function (string $attribute, mixed $value, Closure $fail): void {

@@ -32,6 +32,7 @@ class TransactionController
             new OA\Parameter(name: 'kind', in: 'query', schema: new OA\Schema(type: 'string', enum: ['income', 'expense', 'transfer', 'adjustment'])),
             new OA\Parameter(name: 'status', in: 'query', schema: new OA\Schema(type: 'string', enum: ['posted', 'voided', 'all'], default: 'posted')),
             new OA\Parameter(name: 'wallet_id', in: 'query', schema: new OA\Schema(type: 'string', format: 'uuid')),
+            new OA\Parameter(name: 'subscription_id', in: 'query', schema: new OA\Schema(type: 'string', format: 'uuid')),
             new OA\Parameter(name: 'category_id', in: 'query', description: 'UUID o none (sin categoría)', schema: new OA\Schema(type: 'string')),
             new OA\Parameter(name: 'compensable_with', in: 'query', description: 'Ingreso o gasto propio contabilizado: solo tipo contrario, misma divisa y disponible mayor que cero. Se combina con los demás filtros.', schema: new OA\Schema(type: 'string', format: 'uuid')),
             new OA\Parameter(name: 'from', in: 'query', description: 'Inicio del día local, inclusive, según la zona horaria de la cuenta', schema: new OA\Schema(type: 'string', format: 'date')),
@@ -53,6 +54,7 @@ class TransactionController
             'kind' => ['sometimes', 'string', 'in:income,expense,transfer,adjustment'],
             'status' => ['sometimes', 'string', 'in:posted,voided,all'],
             'wallet_id' => ['sometimes', 'uuid'],
+            'subscription_id' => ['sometimes', 'uuid'],
             'compensable_with' => ['sometimes', 'uuid'],
             'category_id' => ['sometimes', 'string', 'regex:/^(?:none|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/D'],
             'from' => ['sometimes', 'date_format:Y-m-d'],
@@ -61,7 +63,10 @@ class TransactionController
             'page' => ['sometimes', 'integer', 'min:1'], 'per_page' => Pagination::perPageRules(),
         ]);
         $userId = (string) $request->user()->getAuthIdentifier();
-        $query = Transaction::query()->where('user_id', $userId)->with(['entries.wallet', 'category']);
+        $query = Transaction::query()->where('user_id', $userId)->with(['entries.wallet', 'category', 'subscription']);
+        if (isset($data['subscription_id'])) {
+            $query->where('subscription_id', strtolower($data['subscription_id']));
+        }
         if (isset($data['compensable_with'])) {
             $base = Transaction::query()->where('user_id', $userId)->whereKey($data['compensable_with'])
                 ->where('status', Transaction::STATUS_POSTED)->whereIn('kind', [Transaction::KIND_INCOME, Transaction::KIND_EXPENSE])->first();
@@ -119,7 +124,7 @@ class TransactionController
     )]
     public function store(Request $request, RecordTransaction $record): JsonResponse
     {
-        /** @var array{kind: string, concept: string, amount_minor: int, occurred_at?: string, category_id?: string|null, notes?: string|null, entries?: list<array{wallet_id: string, amount_minor: int}>, wallet_id?: string, from_wallet_id?: string, to_wallet_id?: string} $data */
+        /** @var array{kind: string, concept: string, amount_minor: int, occurred_at?: string, category_id?: string|null, subscription_id?: string|null, notes?: string|null, entries?: list<array{wallet_id: string, amount_minor: int}>, wallet_id?: string, from_wallet_id?: string, to_wallet_id?: string} $data */
         $data = $request->validate(TransactionInput::storeRules($request));
         $entries = TransactionInput::signedEntries($data);
         $data['concept'] = trim($data['concept']);
@@ -146,14 +151,14 @@ class TransactionController
     public function show(Request $request, string $transaction): JsonResponse
     {
         $model = Transaction::query()->where('user_id', $request->user()->getAuthIdentifier())
-            ->whereKey($transaction)->with(['entries.wallet', 'category'])->first();
+            ->whereKey($transaction)->with(['entries.wallet', 'category', 'subscription'])->first();
 
         return $model === null ? $this->notFound() : response()->json(['data' => TransactionResource::make($model)]);
     }
 
     #[OA\Patch(
         path: '/api/v1/flowt/transactions/{transaction}', operationId: 'flowtTransactionUpdate',
-        summary: 'Editar únicamente concepto, categoría, notas y fecha de un movimiento contabilizado',
+        summary: 'Editar concepto, categoría, suscripción, notas y fecha de un movimiento contabilizado',
         description: 'Enviar amount_minor, kind, entries, wallet_id, from_wallet_id, to_wallet_id, currency, source, status o campos internos produce 422 incluso si el valor no cambia. Los asientos y el saldo no cambian.',
         security: [['sessionCookie' => []]], tags: ['Flowt · Movimientos'],
         parameters: [new OA\Parameter(name: 'transaction', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
@@ -173,7 +178,7 @@ class TransactionController
         if (! Transaction::query()->where('user_id', $userId)->whereKey($transaction)->exists()) {
             return $this->notFound();
         }
-        /** @var array{concept?: string, category_id?: string|null, notes?: string|null, occurred_at?: string} $data */
+        /** @var array{concept?: string, category_id?: string|null, subscription_id?: string|null, notes?: string|null, occurred_at?: string} $data */
         $data = $request->validate(TransactionInput::updateRules($request));
         if (isset($data['concept'])) {
             $data['concept'] = trim($data['concept']);
