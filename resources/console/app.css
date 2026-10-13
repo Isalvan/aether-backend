@@ -1279,3 +1279,58 @@ body {
   color: var(--color-text-main);
 }
 
+/* --------------------------------------------------------------------------
+   Zenith: Estilos para huecos, opciones, series y casillas
+   -------------------------------------------------------------------------- */
+.slot-card {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 6px;
+  padding: 16px;
+  background-color: var(--color-surface-hover);
+  margin-bottom: 14px;
+}
+
+.slot-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.slot-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text-main);
+}
+
+.slot-options-container {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.slot-option-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.days-checkbox-group {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.checkbox-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--color-text-main);
+}
+
