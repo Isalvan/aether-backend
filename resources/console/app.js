@@ -3823,7 +3823,12 @@ function initTransactionFormDropdowns() {
     if (!sel) return;
     const currentVal = sel.value;
     clearNode(sel);
-    sel.appendChild(el('option', { text: '-- Selecciona una cartera activa --', attrs: { value: '' } }));
+    // En ingresos y gastos la cartera es opcional: sin ella, el backend aplica las reglas de aportación
+    // (ingreso) o usa la cartera principal (gasto). En transferencias hay que elegir las dos.
+    const placeholder = sel === singleWalletSelect
+      ? 'Automático: reparto según tus reglas (ingreso) o cartera principal (gasto)'
+      : '-- Selecciona una cartera activa --';
+    sel.appendChild(el('option', { text: placeholder, attrs: { value: '' } }));
     activeWallets.forEach((w) => {
       const opt = el('option', {
         text: `${w.name} (${formatCurrency(w.balance_minor, w.currency)})`,
@@ -4213,12 +4218,11 @@ function setupFlowtTransactionForm() {
 
           payload.entries = entries;
         } else {
+          // Sin cartera elegida no se envía wallet_id: el backend asigna el movimiento automáticamente.
           const wallet_id = form.wallet_id.value;
-          if (!wallet_id) {
-            setFormErrors(form, { wallet_id: ['Selecciona una cartera.'] });
-            return;
+          if (wallet_id) {
+            payload.wallet_id = wallet_id;
           }
-          payload.wallet_id = wallet_id;
         }
       }
 

@@ -22,8 +22,9 @@ class TransactionInput
             'kind' => ['required', 'string', 'in:income,expense,transfer'],
             'amount_minor' => ['required', self::amount()],
             'category_id' => $transfer ? ['missing'] : ['sometimes', 'nullable', 'uuid'],
-            'wallet_id' => $transfer || $hasEntries ? ['missing'] : ['required', 'uuid'],
-            'entries' => $transfer || $hasWallet ? ['missing'] : ['required', 'array', 'min:1', 'max:20', 'list'],
+            // Sin wallet_id ni entries el movimiento se asigna solo (ver AllocateAutomatically).
+            'wallet_id' => $transfer || $hasEntries ? ['missing'] : ['sometimes', 'required', 'uuid'],
+            'entries' => $transfer || $hasWallet ? ['missing'] : ['sometimes', 'required', 'array', 'min:1', 'max:20', 'list'],
             'entries.*' => ['required', 'array:wallet_id,amount_minor'],
             'entries.*.wallet_id' => ['required', 'uuid', 'distinct:ignore_case'],
             'entries.*.amount_minor' => ['required', self::amount()],
@@ -111,9 +112,9 @@ class TransactionInput
 
     /**
      * @param  array<string, mixed>  $data
-     * @return list<array{wallet_id: string, amount_minor: int, wallet_field: string}>
+     * @return list<array{wallet_id: string, amount_minor: int, wallet_field: string}>|null Null si hay que asignar las carteras automáticamente.
      */
-    public static function signedEntries(array $data): array
+    public static function signedEntries(array $data): ?array
     {
         if ($data['kind'] === Transaction::KIND_TRANSFER) {
             return [
@@ -125,6 +126,10 @@ class TransactionInput
         $sign = $data['kind'] === Transaction::KIND_EXPENSE ? -1 : 1;
         if (isset($data['wallet_id'])) {
             return [['wallet_id' => $data['wallet_id'], 'amount_minor' => $sign * $data['amount_minor'], 'wallet_field' => 'wallet_id']];
+        }
+
+        if (! isset($data['entries'])) {
+            return null;
         }
 
         $entries = [];

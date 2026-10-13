@@ -31,7 +31,7 @@ Se incorporan las carteras de Flowt (tipos y reglas de aportación), las categor
 | Observabilidad | `SentryScrubber`, `X-Correlation-Id`, salud con versión | Verificado en pruebas; sin envío real a Sentry (no hay DSN) |
 | Cuenta | `Platform\Accounts`: perfil y preferencias (4 endpoints), `UserPreference::forUser()` | Verificado en pruebas y en navegador |
 | Flowt | `src/Flowt`: carteras (6 endpoints), categorías (4), movimientos (5), `WalletBalances`, `PostTransaction` | Verificado en pruebas y accionando la consola contra el backend |
-| Calidad | Pest, Larastan nivel 5 y Pint; CI en GitHub Actions | 1098 pruebas y 5763 aserciones pasan en local; Larastan sin errores; Pint correcto en 343 archivos |
+| Calidad | Pest, Larastan nivel 5 y Pint; CI en GitHub Actions | 1113 pruebas y 5798 aserciones pasan en local; Larastan sin errores; Pint correcto en 347 archivos |
 | Datos | 20 migraciones aplicadas en la base de desarrollo | Añade `flowt_wallets`, `flowt_categories`, `flowt_transactions`, `flowt_transaction_entries` y el disparador de asientos |
 | Pruebas | Pruebas en `tests/` contra base aislada `aether_backend_testing` | 263 pruebas, 1393 aserciones; aislamiento verificado por guardia |
 | Sanctum | Sanctum v4, `statefulApi`, cookies de sesión y CSRF, CORS restrictivo | Verificado en pruebas y configuración |
@@ -58,8 +58,10 @@ Se incorporan las carteras de Flowt (tipos y reglas de aportación), las categor
 ### Entrega 7.1 (verificación local 2026-10-13)
 
 Verificación en Docker desde la rama `feat/26/fase-7-1-flowt-carteras-y-movimientos` (issue #26):
-- **Pest**: 1098 pruebas y 5763 aserciones, todas pasan (254 de ellas de Flowt). **Larastan nivel 5**: sin errores. **Pint `--test`**: correcto en 343 archivos.
+- **Pest**: 1113 pruebas y 5798 aserciones, todas pasan (269 de ellas de Flowt). **Larastan nivel 5**: sin errores. **Pint `--test`**: correcto en 347 archivos.
 - **Accionando la consola contra el backend**: dos carteras (una con aportación del 12,5 % y objetivo de 1.000,00 €), rechazo de una segunda principal, categoría propia, ingreso de 1.500,00 € repartido en dos carteras (la consola no deja enviar un reparto que no cuadra), gasto de 42,35 € y transferencia de 200,00 €; saldos resultantes 757,65 € y 700,00 € y total 1.457,65 €; al anular el gasto el saldo vuelve a 800,00 € y el movimiento sigue visible como anulado, con su entrada de auditoría sin importes; eliminar una cartera con movimientos responde 409 y archivarla la retira de los selectores conservando su saldo; reordenar carteras.
+- **Asignación automática** (añadida el mismo día a petición del propietario): un ingreso sin cartera se reparte por las reglas de aportación y un gasto sin cartera va a la principal, igual que en la aplicación actual. Comprobado en la consola (1.500,00 € → 187,50 € a la cartera del 12,5 % y 1.312,50 € a la principal) y con el redondeo de porcentajes comparado contra el código original en 200.000 casos sin diferencias. No incluye todavía devolución de deudas ni aportaciones extra.
+- **Consola por la red local**: se puede abrir desde otro dispositivo por la IP del equipo; requirió enviar el token CSRF. Probado desde el propio equipo por su IP local, no desde otro dispositivo.
 - **Defecto encontrado al probar**: el campo de importe de la consola rechazaba el separador de miles (`1.000,00`); corregido y comprobado con una batería de formatos.
 - **Revisión independiente de seguridad y corrección financiera**: no consiguió romper por la API el aislamiento, la exactitud del dinero, el invariante del libro ni la inmutabilidad. Tres hallazgos de defensa interna, corregidos y con prueba: el modelo permitía cambiar datos contables por código ajeno a las acciones (ahora lo impiden el modelo y un disparador de PostgreSQL); un saldo fuera de rango se habría truncado (ahora falla); crear una cartera tras archivar otra dejaba un hueco en el orden.
 - **No verificado**: concurrencia con conexiones simultáneas reales (el orden de bloqueo se comprueba por el orden de las consultas); rendimiento con históricos grandes; el cálculo frente a los datos reales de la aplicación actual, que llegará con el importador.

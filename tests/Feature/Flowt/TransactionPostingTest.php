@@ -172,7 +172,7 @@ it('rechaza cada forma de contabilización inválida sin dejar filas', function 
     expect(Transaction::query()->count())->toBe(0)->and(TransactionEntry::query()->count())->toBe(0);
 })->with([
     'suma inexacta' => ['sum', 'entries'], 'cartera repetida' => ['duplicate', 'entries.0.wallet_id'],
-    'ambas formas' => ['both', 'wallet_id'], 'ninguna forma' => ['neither', 'wallet_id'],
+    'ambas formas' => ['both', 'wallet_id'],
     '21 asientos' => ['too-many', 'entries'], 'misma cartera' => ['transfer-same', 'to_wallet_id'],
     'categoría en transferencia' => ['transfer-category', 'category_id'],
     'wallet_id en transferencia' => ['transfer-wallet', 'wallet_id'], 'entries en transferencia' => ['transfer-entries', 'entries'],

@@ -3,6 +3,7 @@
 namespace Flowt\Transactions\Http\Controllers;
 
 use Carbon\CarbonImmutable;
+use Flowt\Transactions\Actions\AllocateAutomatically;
 use Flowt\Transactions\Actions\PostTransaction;
 use Flowt\Transactions\Actions\UpdateTransaction;
 use Flowt\Transactions\Actions\VoidTransaction;
@@ -13,6 +14,7 @@ use Flowt\Transactions\Models\TransactionEntry;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use OpenApi\Attributes as OA;
 use Platform\Accounts\Models\UserPreference;
 use Platform\Identity\Models\User;
@@ -100,14 +102,22 @@ class TransactionController
             new OA\Response(response: 429, description: 'Demasiadas solicitudes'),
         ]
     )]
-    public function store(Request $request, PostTransaction $post): JsonResponse
+    public function store(Request $request, PostTransaction $post, AllocateAutomatically $allocate): JsonResponse
     {
         /** @var array{kind: string, concept: string, amount_minor: int, occurred_at?: string, category_id?: string|null, notes?: string|null, entries?: list<array{wallet_id: string, amount_minor: int}>, wallet_id?: string, from_wallet_id?: string, to_wallet_id?: string} $data */
         $data = $request->validate(TransactionInput::storeRules($request));
-        $data['entries'] = TransactionInput::signedEntries($data);
+        $entries = TransactionInput::signedEntries($data);
         $data['concept'] = trim($data['concept']);
+        $userId = (string) $request->user()->getAuthIdentifier();
         try {
-            $transaction = $post->execute((string) $request->user()->getAuthIdentifier(), $data);
+            // El reparto automático y la contabilización comparten transacción: los saldos usados para los topes no cambian entre medias.
+            $transaction = DB::transaction(function () use ($post, $allocate, $userId, $data, $entries): Transaction {
+                $data['entries'] = $entries ?? ($data['kind'] === Transaction::KIND_INCOME
+                    ? $allocate->income($userId, $data['amount_minor'])
+                    : $allocate->expense($userId, $data['amount_minor']));
+
+                return $post->execute($userId, $data);
+            });
         } catch (TransactionRejected $exception) {
             return $this->rejected($exception);
         }

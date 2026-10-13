@@ -71,3 +71,7 @@ Resulta indispensable definir las decisiones fundamentales sobre cómo modelar e
 - Documentación de API en [docs/API.md](../API.md) reflejando todos los endpoints, esquemas y el recorrido manual en consola.
 - Documentación de esquema en [DATABASE.md](../../DATABASE.md) detallando las cuatro tablas involucradas y sus restricciones.
 - Políticas de seguridad en [docs/SECURITY.md](../SECURITY.md) con el apartado específico de Flowt 7.1.
+
+## Adenda (2026-10-13): asignación automática
+
+Al probar la entrega, el propietario señaló que su aplicación actual no obliga a elegir cartera. Se incorporó `Flowt\Transactions\Actions\AllocateAutomatically`, que reproduce `distributeIncome`, `fallbackHucha` y `expenseHucha` del dominio de la aplicación actual (`mcp-worker/src/financeDomain.js`): un ingreso sin cartera se reparte por las reglas de aportación y un gasto sin cartera va a la principal. El redondeo de porcentajes se comparó con el original en 200.000 casos aleatorios sin diferencias. Quedan fuera, hasta sus entregas, la devolución de deudas entre carteras y las aportaciones extra por meses que el original también aplica.
