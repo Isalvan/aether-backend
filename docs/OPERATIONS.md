@@ -352,3 +352,14 @@ La introducción de la mensajería asíncrona y el Transactional Outbox (Fase 5,
 ## Corte desde Firebase
 
 Importación dry-run, conciliación aceptada, respaldo, ventana de corte, prevención de doble escritura, recorrido frontend y plan de vuelta. Conservar fuente inmutable. Flowt antes de Zenith. El desarrollo y corte de cada frontend requieren una tarea propia.
+
+### Importador de Flowt (`flowt:import`)
+
+Comando Artisan para importar y conciliar los datos de Flowt a partir de un fichero JSON exportado previamente desde Firestore mediante `tools/flowt-export/export.mjs`, sin conexión directa del backend a Firebase:
+
+```sh
+docker compose -f compose.prod.yml --env-file .env.production exec app \
+  php artisan flowt:import <fichero.json> --user=<correo> [--dry-run] [--prune] [--adjust] [--report=<informe.json>]
+```
+
+El comando es repetible e idempotente, admite simulación reversible (`--dry-run`), depuración de entidades eliminadas (`--prune`), ajustes contables automáticos (`--adjust`) y generación de informes JSON (`--report`). El procedimiento operativo paso a paso, la sintaxis detallada de opciones, códigos de salida y resolución de incidencias se detallan en la [Guía de importación de Flowt](flowt/importacion.md).

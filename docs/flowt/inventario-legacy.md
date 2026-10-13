@@ -25,7 +25,7 @@ Decisión del propietario (2026-10-12): la aplicación actual sobre Firebase sig
 | `huchas` | Carteras: nombre, saldo acumulado, objetivo, tipo de aportación (fija, porcentaje, resto), orden, marcas de principal, suscripciones, metálico e interna, deuda con otra hucha, regla de subsanar, aportación extra por meses | `flowt_wallets`, `flowt_wallet_debts`, `flowt_wallet_support_rules` |
 | `movimientos` | Gastos e ingresos: concepto, importe, fecha, hucha, banco y cuenta de origen, categoría, suscripción, transferencia interna, compensaciones, reparto aplicado, procedencia de cada campo | `flowt_transactions`, `flowt_transaction_entries`, `flowt_transaction_compensations` |
 | `suscripciones` | Nombre, importe, frecuencia, día de pago, categoría, color, parte propia si es compartida, baja programada | `flowt_subscriptions` (cubierto en la entrega 7.4) |
-| `bancos/{usuario}/items` | Nombre del banco y un saldo de referencia con su fecha y último desfase | `flowt_financial_accounts` (parcial) |
+| `bancos/{usuario}/items` | Nombre del banco y un saldo de referencia con su fecha y último desfase | `flowt_financial_accounts` (parcial; cubierto en la entrega 7.2) |
 | `categorias/{usuario}/items` | Categorías propias (etiqueta y tipo), además de una lista fija de categorías | **Sin tabla en el diseño** |
 | `settings/{usuario}` | Tema, notificaciones, divisa, PIN, horas semanales, umbral de compra pequeña, inicio de periodo, cifra destacada | `flowt_user_settings` y `user_preferences` de Platform (cubierto en la entrega 7.4) |
 | `stats/{usuario}` | Totales de ingresos y gastos | Dato derivado: no se importa |
@@ -58,9 +58,9 @@ Carteras con sus tipos (principal, suscripciones, metálico, interna) y reglas d
 
 Cada entrega termina en su Pull Request, con pantalla en la consola de pruebas, y no toca Firebase.
 
-1. **Carteras, categorías y movimientos manuales**: tablas, saldos reconstruidos desde asientos, ingresos, gastos y transferencias, anulación en lugar de borrado, aislamiento entre usuarios.
-2. **Importador de solo lectura desde Firebase, repetible**: usuarios, carteras, categorías y movimientos, con informe de conciliación (recuentos y saldos por cartera). Adelantarlo permite validar todo lo demás con datos reales.
-3. **Compensaciones, deudas y reglas de subsanar.**
+1. **Carteras, categorías y movimientos manuales**: tablas, saldos reconstruidos desde asientos, ingresos, gastos y transferencias, anulación en lugar de borrado, aislamiento entre usuarios. Cubierto en la entrega 7.1 (ADR-0007).
+2. **Importador de solo lectura desde Firebase, repetible**: usuarios, carteras, categorías, bancos, suscripciones, movimientos, compensaciones y deudas, con informe de conciliación (recuentos, incidencias y saldos por cartera). Cubierto en la entrega 7.2 (ADR-0011; ver [guía de importación](importacion.md)).
+3. **Compensaciones, deudas y reglas de subsanar.** Cubierto en la entrega 7.3 (ADR-0008).
 4. **Suscripciones** y ajustes propios de Flowt (periodo, umbrales). Cubierto en la entrega 7.4 (ADR-0009).
 5. **Correos bancarios**, con las credenciales de integración de Platform.
 6. **Revisión asistida y acceso MCP**, solo si se decide incluirlos.
@@ -68,5 +68,5 @@ Cada entrega termina en su Pull Request, con pantalla en la consola de pruebas, 
 ## Decisiones pendientes del propietario
 
 - Si la revisión asistida y el servidor MCP forman parte de la fase 7.
-- Cómo leerá el importador los datos de Firebase: una exportación que haga el propietario, o una credencial de solo lectura que él mismo configure. En ningún caso se usarán las credenciales existentes de `tracker-backend` sin su indicación.
+- Cómo leerá el importador los datos de Firebase: resuelto en la entrega 7.2 (ADR-0011) mediante exportación previa en local del propietario con `tools/flowt-export/export.mjs`, sin credenciales de Firebase en el backend.
 - Dónde vivirán los datos reales importados mientras no haya copias fuera de su equipo.
