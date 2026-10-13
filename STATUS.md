@@ -42,7 +42,8 @@ Se incorporan las preferencias comunes de la cuenta (idioma, zona horaria y tema
 - **Entrega 7.0**: verificada localmente; pendiente de integración en `main`.
 - **Fase 6**: integrada; el despliegue público queda para cuando el propietario contrate un VPS.
 - **Fase 7 (Flowt)**: entregas 7.1 a 7.5 según `PLAN.md`. Decisiones pendientes del propietario en `docs/flowt/inventario-legacy.md`.
-- **Fases 8 y 9**: Zenith y Ecosistema.
+- **Fase 8 (Zenith)**: en un stack de ramas separado del de Flowt, desde `main`. 8.1 verificada (issue #33); 8.2 entrenamientos y marcas (en curso, issue #34); 8.3 planificación, racha y logros; 8.4 importador.
+- **Fase 9**: Ecosistema (incluye las penalizaciones entre Zenith y Flowt).
 - El middleware `app.access` todavía no protege rutas reales (llegará con la 7.1).
 
 ## Diferencias y riesgos vigentes
@@ -54,6 +55,17 @@ Se incorporan las preferencias comunes de la cuenta (idioma, zona horaria y tema
 4. **Trampa de `REDIS_HOST` en entorno local**: Si `.env` define `REDIS_HOST` dos veces (por ejemplo, manteniendo el bloque por defecto de Laravel con `127.0.0.1` al final), el health devuelve 503 y las sesiones fallan en el contenedor. Debe mantenerse un único `REDIS_HOST=redis`.
 
 ## Verificaciones
+
+### Entrega 8.1 de Zenith (verificación local 2026-10-13)
+
+Verificación en Docker desde la rama `feat/33/fase-8-1-zenith-catalogo-rutinas-y-peso` (issue #33), que parte de `main` y no contiene Flowt (stack separado):
+- **Pest**: 1054 pruebas y 5845 aserciones, todas pasan (210 de Zenith). **Larastan nivel 5**: sin errores. **Pint**: correcto.
+- **Accionando la consola contra el backend**: catálogo del sistema con 35 ejercicios; alta de un ejercicio propio y rechazo de su duplicado aunque cambien mayúsculas y espacios; rutina con dos huecos, una alternativa y una serie descendente de dos descensos, guardada y releída igual; mover un hueco conserva los identificadores y sube la versión; un guardado con versión antigua responde 409 y la consola no pierde lo escrito; duplicar; tres pesos (80,40, 79,90 y 79,55 kg) con resumen correcto (diferencia −0,35, media de 7 días 79,95, diferencia del mes −0,85); una fecha futura se rechaza en el campo; ajustes guardados; eliminar un ejercicio en uso lo archiva.
+- **Corregido al integrar**: una serie enviada como objeto vacío provocaba un error 500; un argumento de OpenAPI inexistente; el editor de rutinas de la consola usaba como catálogo la lista filtrada de otra vista; el tope de descensos de la consola era 10 en lugar de 14.
+- **Revisión independiente de seguridad**: no consiguió romper el aislamiento, la protección del catálogo del sistema, la atomicidad ni el control de versión. Tres hallazgos: uno de gravedad media corregido (el detalle de una rutina podía leerse a medias durante un guardado simultáneo; ahora se lee bajo bloqueo compartido) y dos de gravedad baja aceptados: un número en notación científica (`7e1`) se acepta como su valor exacto, y duplicar una rutina no vuelve a comprobar los límites de tamaño si la configuración se redujo después de crearla.
+- **No verificado**: concurrencia con conexiones simultáneas reales; el campo de altura de la consola es numérico del navegador y no acepta coma decimal.
+- **Datos de prueba**: en la base de desarrollo se creó la aplicación `zenith` en el catálogo y se concedió a la cuenta de pruebas y a la del propietario.
+- **Estado de entrega**: verificada localmente; rama pendiente de revisión.
 
 ### Entrega 7.0 (verificación local 2026-10-12)
 

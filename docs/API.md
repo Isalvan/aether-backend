@@ -983,3 +983,616 @@ Requisitos: `docker compose up -d` (incluye los servicios `outbox`, `consumers` 
 4. **Notificación por un cambio real.** En **Admin · Aplicaciones**, conceder acceso a `flowt` a un usuario que no lo tenga. Ese usuario recibe la notificación "Tienes acceso a Flowt". Concederlo una segunda vez no genera otro evento ni otra notificación. Registrar una cuenta nueva con invitación genera "Te damos la bienvenida a Aether".
 5. **Bandeja del usuario.** En **Notificaciones**: "Marcar como leída" cambia el estado y baja el contador; "Solo no leídas" + "Filtrar" oculta las leídas; "Marcar todas como leídas" y "Eliminar" hacen lo que indican. Cada usuario ve solo las suyas, también si es administrador.
 6. **Caída del broker.** Ejecutar `docker compose stop rabbitmq`, enviar un evento de prueba y pulsar "Actualizar" y "Recargar": el broker aparece "sin conexión", el evento queda `retrying` con el error de conexión y los mensajes fallidos avisan de que el broker no está disponible. Tras `docker compose start rabbitmq`, el evento se publica solo en el siguiente reintento (la espera crece de 5 segundos a un máximo de 5 minutos) y llega su notificación. Nada se pierde y los procesos `outbox` y `consumers` no necesitan reiniciarse.
+
+## Zenith
+
+Módulo de entrenamiento de fuerza, seguimiento de rutinas, catálogo de ejercicios y registro de peso corporal (Fase 8.1, ADR-0010).
+
+### Requisitos de acceso y autorización
+
+Todas las rutas bajo `/api/v1/zenith` aplican los siguientes middlewares del framework y de plataforma:
+- `web`: gestión de cookies de sesión seguras y protección CSRF.
+- `account.session`: verificación de sesión activa, cuenta activa e integridad de `session_version`.
+- `auth:sanctum`: autenticación con sesión web de primera parte.
+- `app.access:zenith`: comprueba que el usuario autenticado tiene la aplicación `zenith` disponible, concedida en `user_applications` y activada ("instalada"). Si la aplicación no está concedida o no está activada, responde HTTP 403 Forbidden.
+- `throttle:session`: límite de 120 peticiones por minuto por cuenta.
+
+El rol de administrador (`admin`) no proporciona acceso implícito ni privilegios especiales sobre Zenith: un administrador no puede acceder a las rutas de Zenith de otros usuarios ni utilizar las propias sin tener la aplicación concedida y activada.
+
+### Convención de pesos y unidades
+
+- **Unidad canónica en kilogramos**: Todos los pesos (peso corporal, peso objetivo del usuario y peso objetivo en series de entrenamiento) se almacenan, envían y devuelven obligatoriamente en **kilogramos** (`kg`).
+- **Formato numérico**: Los pesos se representan como números JSON (`numeric` / `float`), con un máximo de dos decimales (por ejemplo `75.5` o `80.0`). No se admiten cadenas de texto para valores numéricos.
+- **Preferencia de presentación**: El campo `weight_unit` (`kg` o `lb`) en los ajustes del usuario (`zenith_user_settings`) es estrictamente una preferencia de visualización para las interfaces clientes; la API no realiza conversiones automáticas ni almacena valores en libras.
+
+### Formas de los recursos
+
+#### Ajustes de entrenamiento (`ZenithUserSettings`)
+```json
+{
+  "weight_unit": "kg",
+  "distance_unit": "km",
+  "weekly_workout_goal": 4,
+  "available_days": [1, 2, 4, 5],
+  "height_cm": 178.5,
+  "birth_date": "1995-06-15",
+  "target_weight_kg": 75.0,
+  "goal": "Fuerza e hipertrofia",
+  "injuries": null,
+  "description": null,
+  "effort_scale": "rpe",
+  "internal_reminders_enabled": false,
+  "reminder_time": null,
+  "reminder_days": null
+}
+```
+
+#### Ejercicio (`ZenithExercise`)
+```json
+{
+  "id": "01928df7-7000-7000-8000-000000000001",
+  "name": "PRESS DE BANCA",
+  "muscle_code": "chest",
+  "equipment_code": "barbell",
+  "is_system": true,
+  "is_active": true,
+  "system_key": "bench-press",
+  "created_at": "2026-10-14T10:00:00Z",
+  "updated_at": "2026-10-14T10:00:00Z"
+}
+```
+En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicamente `id`, `name`, `muscle_code`, `equipment_code`, `is_system` e `is_active`.
+
+#### Resumen de rutina (`ZenithRoutineSummary`)
+```json
+{
+  "id": "01928df7-8000-7000-8000-000000000001",
+  "name": "Torso Hipertrofia",
+  "notes": "Énfasis en empujes y retracción escapular",
+  "is_active": true,
+  "version": 1,
+  "created_at": "2026-10-14T10:00:00Z",
+  "updated_at": "2026-10-14T10:00:00Z",
+  "slots_count": 2,
+  "sets_count": 3
+}
+```
+
+#### Detalle completo de rutina (`ZenithRoutineDetail`)
+```json
+{
+  "id": "01928df7-8000-7000-8000-000000000001",
+  "name": "Torso Hipertrofia",
+  "notes": "Énfasis en empujes y retracción escapular",
+  "is_active": true,
+  "version": 1,
+  "slots": [
+    {
+      "id": "01928df7-8100-7000-8000-000000000001",
+      "position": 0,
+      "notes": "Pausa de 1 segundo en el pecho",
+      "options": [
+        {
+          "id": "01928df7-8200-7000-8000-000000000001",
+          "position": 0,
+          "exercise": {
+            "id": "01928df7-7000-7000-8000-000000000001",
+            "name": "PRESS DE BANCA",
+            "muscle_code": "chest",
+            "equipment_code": "barbell",
+            "is_system": true,
+            "is_active": true
+          }
+        },
+        {
+          "id": "01928df7-8200-7000-8000-000000000002",
+          "position": 1,
+          "exercise": {
+            "id": "01928df7-7000-7000-8000-000000000002",
+            "name": "PRESS INCLINADO MANCUERNAS",
+            "muscle_code": "chest",
+            "equipment_code": "dumbbell",
+            "is_system": true,
+            "is_active": true
+          }
+        }
+      ],
+      "sets": [
+        {
+          "id": "01928df7-8300-7000-8000-000000000001",
+          "position": 0,
+          "set_type": "W",
+          "set_kind": "normal",
+          "planned_drops": 0,
+          "target_weight_kg": 50.0,
+          "target_reps": 10,
+          "target_rpe": 5.0,
+          "rest_seconds": 90
+        },
+        {
+          "id": "01928df7-8300-7000-8000-000000000002",
+          "position": 1,
+          "set_type": "R",
+          "set_kind": "normal",
+          "planned_drops": 0,
+          "target_weight_kg": 80.0,
+          "target_reps": 8,
+          "target_rpe": 8.0,
+          "rest_seconds": 180
+        }
+      ]
+    }
+  ],
+  "created_at": "2026-10-14T10:00:00Z",
+  "updated_at": "2026-10-14T10:00:00Z"
+}
+```
+
+#### Entrada de peso corporal (`ZenithBodyWeightEntry`)
+```json
+{
+  "id": "01928df7-9000-7000-8000-000000000001",
+  "log_date": "2026-10-14",
+  "weight_kg": 78.0,
+  "note": "En ayunas tras levantarse",
+  "measured_at": "2026-10-14T07:15:00Z",
+  "created_at": "2026-10-14T07:15:00Z",
+  "updated_at": "2026-10-14T07:15:00Z"
+}
+```
+
+#### Resumen de peso corporal (`ZenithBodyWeightSummary`)
+```json
+{
+  "latest": {
+    "id": "01928df7-9000-7000-8000-000000000001",
+    "log_date": "2026-10-14",
+    "weight_kg": 78.0,
+    "note": "En ayunas tras levantarse",
+    "measured_at": "2026-10-14T07:15:00Z",
+    "created_at": "2026-10-14T07:15:00Z",
+    "updated_at": "2026-10-14T07:15:00Z"
+  },
+  "delta_kg": -0.2,
+  "days_since_latest": 0,
+  "average_7d_kg": 78.23,
+  "month_delta_kg": -0.5,
+  "min_kg": 77.8,
+  "max_kg": 79.1,
+  "target_weight_kg": 75.0,
+  "entries_count": 14
+}
+```
+
+---
+
+### Endpoints de ajustes (`/api/v1/zenith/settings`)
+
+- `GET /api/v1/zenith/settings`: obtiene los ajustes y perfil de entrenamiento del usuario autenticado. Si aún no existe fila en base de datos, devuelve los valores predeterminados sin crear el registro.
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": {
+        "weight_unit": "kg",
+        "distance_unit": "km",
+        "weekly_workout_goal": 4,
+        "available_days": [1, 2, 4, 5],
+        "height_cm": 178.5,
+        "birth_date": "1995-06-15",
+        "target_weight_kg": 75.0,
+        "goal": "Fuerza e hipertrofia",
+        "injuries": null,
+        "description": null,
+        "effort_scale": "rpe",
+        "internal_reminders_enabled": false,
+        "reminder_time": null,
+        "reminder_days": null
+      }
+    }
+    ```
+  - Errores: HTTP 401 (sin sesión), HTTP 403 (sin aplicación activada).
+
+- `PUT /api/v1/zenith/settings`: actualización parcial o completa de los ajustes de entrenamiento. Si la fila no existía previamente, se inserta. No genera auditoría.
+  - Cuerpo JSON: cualquier subconjunto no vacío de:
+    - `weight_unit`: opcional, `"kg"` o `"lb"`.
+    - `distance_unit`: opcional, `"km"` o `"mi"`.
+    - `weekly_workout_goal`: opcional, entero entre 1 y 7.
+    - `height_cm`: opcional, número decimal entre 0 y 300 (máximo 1 decimal), o `null`.
+    - `birth_date`: opcional, fecha `"YYYY-MM-DD"` (posterior o igual a `1900-01-01` y anterior a la fecha local de hoy), o `null`.
+    - `target_weight_kg`: opcional, número decimal entre 0 y 1000 (máximo 2 decimales), o `null`.
+    - `goal`: opcional, cadena de hasta 200 caracteres, o `null`.
+    - `injuries`: opcional, texto de hasta 2000 caracteres, o `null`.
+    - `description`: opcional, texto de hasta 2000 caracteres, o `null`.
+    - `effort_scale`: opcional, `"rpe"` o `"rir"`.
+    - `internal_reminders_enabled`: opcional, booleano.
+    - `reminder_time`: opcional, hora `"HH:mm"`, o `null`.
+    - `available_days`: opcional, array de enteros únicos entre 0 y 6 (0 domingo a 6 sábado), máximo 7 elementos, o `null`.
+    - `reminder_days`: opcional, array de enteros únicos entre 0 y 6, máximo 7 elementos, o `null`.
+  - Ejemplo de petición:
+    ```json
+    {
+      "weight_unit": "kg",
+      "distance_unit": "km",
+      "weekly_workout_goal": 5,
+      "available_days": [1, 2, 3, 5, 6],
+      "height_cm": 178.5,
+      "birth_date": "1995-06-15",
+      "target_weight_kg": 75.0,
+      "goal": "Ganancia de masa muscular y fuerza",
+      "effort_scale": "rpe",
+      "internal_reminders_enabled": false
+    }
+    ```
+  - Respuesta HTTP 200 OK con los ajustes actualizados.
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (validación).
+
+---
+
+### Endpoints de ejercicios (`/api/v1/zenith/exercises`)
+
+- `GET /api/v1/zenith/exercises`: catálogo de ejercicios visibles para el usuario autenticado (los 35 ejercicios predefinidos globales y los ejercicios propios no eliminados).
+  - Parámetros de consulta:
+    - `scope`: `"all"` (por defecto), `"system"`, `"custom"`.
+    - `status`: `"active"` (por defecto), `"archived"`, `"all"`.
+    - `muscle`: `"chest"`, `"back"`, `"legs"`, `"shoulders"`, `"arms"`, `"core"`, `"other"`.
+    - `equipment`: `"barbell"`, `"dumbbell"`, `"cable"`, `"machine"`, `"bodyweight"`, `"other"`.
+    - `search`: cadena de búsqueda de hasta 100 caracteres.
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": [
+        {
+          "id": "01928df7-7000-7000-8000-000000000001",
+          "name": "PRESS DE BANCA",
+          "muscle_code": "chest",
+          "equipment_code": "barbell",
+          "is_system": true,
+          "is_active": true,
+          "system_key": "bench-press",
+          "created_at": "2026-10-14T10:00:00Z",
+          "updated_at": "2026-10-14T10:00:00Z"
+        }
+      ]
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (parámetros inválidos).
+
+- `POST /api/v1/zenith/exercises`: crea un nuevo ejercicio propio. Límite de 500 ejercicios propios por cuenta (`max_custom_exercises`). Audita `zenith.exercise.created`.
+  - Cuerpo JSON:
+    - `name`: cadena obligatoria entre 1 y 100 caracteres.
+    - `muscle_code`: código obligatorio (`chest`, `back`, `legs`, `shoulders`, `arms`, `core`, `other`).
+    - `equipment_code`: código obligatorio (`barbell`, `dumbbell`, `cable`, `machine`, `bodyweight`, `other`).
+  - Ejemplo de petición:
+    ```json
+    {
+      "name": "Press declinado con mancuernas",
+      "muscle_code": "chest",
+      "equipment_code": "dumbbell"
+    }
+    ```
+  - Respuesta HTTP 201 Created con el recurso creado (`is_system: false`, `is_active: true`, `system_key: null`).
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (nombre duplicado para el mismo músculo y equipamiento, o límite superado).
+
+- `GET /api/v1/zenith/exercises/{exercise}`: obtiene el detalle de un ejercicio.
+  - Parámetros de ruta: `exercise` (UUIDv7).
+  - Respuesta HTTP 200 OK con el recurso.
+  - Errores: HTTP 401, HTTP 403, HTTP 404 (si no existe o si es un ejercicio propio de otro usuario).
+
+- `PATCH /api/v1/zenith/exercises/{exercise}`: actualiza un ejercicio propio.
+  - Parámetros de ruta: `exercise` (UUIDv7).
+  - Cuerpo JSON: cualquier subconjunto no vacío de `name` (1..100), `muscle_code`, `equipment_code`, `is_active` (booleano).
+  - Ejemplo de petición:
+    ```json
+    {
+      "name": "Press declinado con mancuernas pesadas",
+      "is_active": true
+    }
+    ```
+  - Comportamiento de seguridad: si el ejercicio es del sistema (`owner_user_id IS NULL`), responde HTTP 403 Forbidden (`"Los ejercicios del sistema no se pueden modificar."`).
+  - Respuesta HTTP 200 OK con el recurso actualizado.
+  - Errores: HTTP 401, HTTP 403, HTTP 404 (si es ajeno o inexistente), HTTP 422 (duplicado).
+
+- `DELETE /api/v1/zenith/exercises/{exercise}`: elimina o archiva un ejercicio propio.
+  - Parámetros de ruta: `exercise` (UUIDv7).
+  - Comportamiento:
+    - Si es un ejercicio del sistema: responde HTTP 403 Forbidden (`"Los ejercicios del sistema no se pueden modificar."`).
+    - Si el ejercicio está referenciado en huecos de rutinas (`zenith_routine_slot_options`): no se elimina; se archiva estableciendo `is_active = false`, audita `zenith.exercise.archived` y devuelve **HTTP 200 OK** con el recurso actualizado.
+    - Si el ejercicio no está en uso: se aplica borrado lógico (`soft delete` con `deleted_at`), audita `zenith.exercise.deleted` y responde **HTTP 204 No Content**.
+  - Errores: HTTP 401, HTTP 403, HTTP 404 (si es ajeno o inexistente).
+
+---
+
+### Endpoints de rutinas (`/api/v1/zenith/routines`)
+
+- `GET /api/v1/zenith/routines`: lista resumida de rutinas del usuario autenticado ordenadas por nombre e id.
+  - Parámetros de consulta: `status` (`"active"` [por defecto], `"archived"`, `"all"`).
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": [
+        {
+          "id": "01928df7-8000-7000-8000-000000000001",
+          "name": "Torso Hipertrofia",
+          "notes": "Énfasis en empujes y retracción escapular",
+          "is_active": true,
+          "version": 1,
+          "created_at": "2026-10-14T10:00:00Z",
+          "updated_at": "2026-10-14T10:00:00Z",
+          "slots_count": 2,
+          "sets_count": 3
+        }
+      ]
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 422.
+
+- `POST /api/v1/zenith/routines`: crea una nueva rutina de entrenamiento. Límite de 200 rutinas por cuenta (`max_routines`). Audita `zenith.routine.created`.
+  - Límites de validación: hasta 50 huecos (`max_slots_per_routine`), entre 1 y 5 opciones de ejercicios por hueco (`max_options_per_slot`), hasta 30 series por hueco (`max_sets_per_slot`), hasta 14 descensos en series descendentes (`max_drops_per_set`).
+  - Restricciones: las opciones de ejercicio deben pertenecer a ejercicios visibles para el usuario (sistema o propios no eliminados; IDs ajenos devuelven 422). Series normales no pueden tener descensos (`planned_drops = 0`); series descendentes no pueden ser de calentamiento (`set_type <> 'W'`).
+  - Cuerpo JSON:
+    ```json
+    {
+      "name": "Torso Fuerza e Hipertrofia",
+      "notes": "Foco en empujes y tracción pesada",
+      "slots": [
+        {
+          "notes": "Pausa controlada abajo",
+          "options": [
+            "01928df7-7000-7000-8000-000000000001",
+            "01928df7-7000-7000-8000-000000000002"
+          ],
+          "sets": [
+            {
+              "set_type": "R",
+              "set_kind": "normal",
+              "planned_drops": 0,
+              "target_weight_kg": 80.0,
+              "target_reps": 8,
+              "target_rpe": 8.0,
+              "rest_seconds": 180
+            }
+          ]
+        },
+        {
+          "notes": "Tracción pesada",
+          "options": [
+            "01928df7-7000-7000-8000-000000000011"
+          ],
+          "sets": [
+            {
+              "set_type": "F",
+              "set_kind": "dropset",
+              "planned_drops": 2,
+              "target_weight_kg": 70.0,
+              "target_reps": 10,
+              "target_rpe": 10.0,
+              "rest_seconds": 120
+            }
+          ]
+        }
+      ]
+    }
+    ```
+  - Respuesta HTTP 201 Created con el detalle completo de la rutina (`version: 1`).
+  - Errores: HTTP 401, HTTP 403, HTTP 422.
+
+- `GET /api/v1/zenith/routines/{routine}`: detalle completo de una rutina con sus huecos, opciones y series.
+  - Parámetros de ruta: `routine` (UUIDv7).
+  - Respuesta HTTP 200 OK con el recurso `ZenithRoutineDetail`.
+  - Errores: HTTP 401, HTTP 403, HTTP 404 (si es ajena o inexistente).
+
+- `PUT /api/v1/zenith/routines/{routine}`: reemplazo integral de la rutina con control de concurrencia optimista.
+  - Parámetros de ruta: `routine` (UUIDv7).
+  - Requisito de versión (`version`): el cliente debe enviar el campo obligatorio `version` coincidente con la versión actual de la rutina en base de datos. Si difiere, la operación se cancela y responde HTTP 409 Conflict.
+  - Conservación de identificadores:
+    - En `slots.*.id` y `slots.*.sets.*.id`, el cliente puede enviar los UUIDs previamente existentes de los huecos y series.
+    - El backend verifica que pertenezcan a esa rutina y los conserva actualizando sus posiciones y atributos, en lugar de destruirlos y recrearlos.
+    - Si se envía un identificador ajeno, inválido o perteneciente a otra rutina, la petición se rechaza con HTTP 422 Unprocessable Entity.
+    - Los huecos o series que existían previamente en base de datos pero se omiten en el payload enviado son eliminados automáticamente.
+  - Incremento atómico: cada guardado exitoso incrementa `version` en 1. No genera auditoría.
+  - Ejemplo de petición con versión y UUIDs existentes:
+    ```json
+    {
+      "version": 1,
+      "name": "Torso Fuerza e Hipertrofia",
+      "notes": "Foco en empujes y tracción pesada (reordenado)",
+      "slots": [
+        {
+          "id": "01928df7-8100-7000-8000-000000000002",
+          "notes": "Tracción pesada en primera posición",
+          "options": [
+            "01928df7-7000-7000-8000-000000000011"
+          ],
+          "sets": [
+            {
+              "id": "01928df7-8300-7000-8000-000000000003",
+              "set_type": "F",
+              "set_kind": "dropset",
+              "planned_drops": 2,
+              "target_weight_kg": 70.0,
+              "target_reps": 10,
+              "target_rpe": 10.0,
+              "rest_seconds": 120
+            }
+          ]
+        },
+        {
+          "id": "01928df7-8100-7000-8000-000000000001",
+          "notes": "Pausa controlada abajo",
+          "options": [
+            "01928df7-7000-7000-8000-000000000001"
+          ],
+          "sets": [
+            {
+              "id": "01928df7-8300-7000-8000-000000000001",
+              "set_type": "R",
+              "set_kind": "normal",
+              "planned_drops": 0,
+              "target_weight_kg": 80.0,
+              "target_reps": 8,
+              "target_rpe": 8.0,
+              "rest_seconds": 180
+            }
+          ]
+        }
+      ]
+    }
+    ```
+  - Respuesta HTTP 200 OK con la rutina actualizada y `version: 2`.
+  - Respuesta HTTP 409 Conflict ante desincronización de versión:
+    ```json
+    {
+      "message": "La rutina fue modificada por otra sesión. Recarga los cambios antes de guardar.",
+      "data": {
+        "current_version": 2
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 409, HTTP 422.
+
+- `PATCH /api/v1/zenith/routines/{routine}`: archiva o recupera una rutina alternando `is_active`.
+  - Parámetros de ruta: `routine` (UUIDv7).
+  - Cuerpo JSON: `{"is_active": false}` (archivar) o `{"is_active": true}` (recuperar).
+  - No altera el número de versión (`version`) ni genera auditoría.
+  - Respuesta HTTP 200 OK con el recurso de la rutina.
+  - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 422.
+
+- `POST /api/v1/zenith/routines/{routine}/duplicate`: clona una rutina existente.
+  - Parámetros de ruta: `routine` (UUIDv7).
+  - Comportamiento: genera una nueva rutina activa (`is_active: true`) con sufijo `" (copia)"` añadido al nombre, reinicia la versión a `version: 1`, y crea copias completas de todos los huecos, opciones y series con nuevos UUIDs independientes.
+  - Valida el límite máximo de 200 rutinas. Audita `zenith.routine.created`.
+  - Respuesta HTTP 201 Created con el detalle de la nueva rutina clonada.
+  - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 422 (si se supera el límite de 200 rutinas).
+
+- `DELETE /api/v1/zenith/routines/{routine}`: eliminación lógica de una rutina.
+  - Parámetros de ruta: `routine` (UUIDv7).
+  - Aplica borrado lógico (`deleted_at`) sobre la rutina. Audita `zenith.routine.deleted`.
+  - Respuesta HTTP 204 No Content.
+  - Errores: HTTP 401, HTTP 403, HTTP 404.
+
+---
+
+### Endpoints de peso corporal (`/api/v1/zenith/body-weight`)
+
+- `GET /api/v1/zenith/body-weight`: lista paginada del historial de peso por fecha descendente.
+  - Parámetros de consulta:
+    - `from`: fecha inicial en formato `YYYY-MM-DD`.
+    - `to`: fecha final en formato `YYYY-MM-DD` (posterior o igual a `from`).
+    - `per_page`: entero entre 1 y 200 (por defecto 50).
+    - `page`: número de página (por defecto 1).
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": [
+        {
+          "id": "01928df7-9000-7000-8000-000000000001",
+          "log_date": "2026-10-14",
+          "weight_kg": 78.0,
+          "note": "En ayunas",
+          "measured_at": "2026-10-14T07:15:00Z",
+          "created_at": "2026-10-14T07:15:00Z",
+          "updated_at": "2026-10-14T07:15:00Z"
+        }
+      ],
+      "meta": {
+        "current_page": 1,
+        "per_page": 50,
+        "total": 1,
+        "last_page": 1
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 422.
+
+- `GET /api/v1/zenith/body-weight/summary`: resumen estadístico del peso calculado por días naturales locales.
+  - Calcula la última entrada (`latest`), cambio contra la anterior (`delta_kg`), días transcurridos (`days_since_latest`), media móvil de 7 días (`average_7d_kg`), cambio contra el inicio de mes natural (`month_delta_kg`), mínimo histórico (`min_kg`), máximo histórico (`max_kg`), peso objetivo configurado (`target_weight_kg`) y recuento total de registros (`entries_count`).
+  - Respuesta HTTP 200 OK con el objeto `ZenithBodyWeightSummary`.
+  - Errores: HTTP 401, HTTP 403.
+
+- `PUT /api/v1/zenith/body-weight/{date}`: registra o actualiza el peso para un día concreto.
+  - Parámetros de ruta: `date` (`YYYY-MM-DD`). Debe ser una fecha entre `1900-01-01` y hoy (evaluado según la zona horaria del usuario). Si es una fecha futura, devuelve HTTP 422 con `"La fecha no puede ser posterior a hoy."`.
+  - Cuerpo JSON:
+    - `weight_kg`: número decimal obligatorio entre 0.01 y 1000.00 (máximo 2 decimales).
+    - `note`: texto opcional de hasta 1000 caracteres, o `null`.
+    - `measured_at`: timestamp ISO 8601 opcional, o `null`.
+  - Ejemplo de petición:
+    ```json
+    {
+      "weight_kg": 78.0,
+      "note": "En ayunas tras levantarse",
+      "measured_at": "2026-10-14T07:15:00Z"
+    }
+    ```
+  - Respuestas:
+    - HTTP 201 Created si es una entrada nueva para ese día.
+    - HTTP 200 OK si ya existía una entrada para ese día y se actualizó.
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (fecha futura, peso fuera de rango o fecha malformada).
+
+- `DELETE /api/v1/zenith/body-weight/{date}`: elimina el pesaje de la fecha especificada.
+  - Parámetros de ruta: `date` (`YYYY-MM-DD`).
+  - Respuesta HTTP 204 No Content.
+  - Errores: HTTP 401, HTTP 403, HTTP 404 (si no existe pesaje para ese día), HTTP 422 (fecha malformada).
+
+---
+
+## Recorrido manual de la Fase 8.1 desde la consola de pruebas
+
+Para verificar de forma interactiva en la consola de pruebas (`http://localhost:8000/console`) el funcionamiento de ajustes, catálogo de ejercicios, rutinas con alternativas y series descendentes, concurrencia y registro de peso corporal:
+
+1. **Crear un ejercicio propio y ver el rechazo del duplicado**:
+   - Iniciar sesión en la consola con un usuario que tenga concedida y activada la aplicación `zenith`.
+   - Navegar a la vista **Zenith · Ejercicios**.
+   - En el formulario "Nuevo ejercicio propio", introducir como nombre `Press declinado con mancuernas`, seleccionar el grupo muscular `Pecho` y el equipamiento `Mancuernas`.
+   - Enviar el formulario pulsando el botón de creación.
+   - **Resultado esperado**: Notificación de éxito HTTP 201 Created. El ejercicio aparece en la tabla con distintivo "Propio" y estado "Activo".
+   - Sin recargar la página, volver a introducir en el formulario exactamente los mismos valores: nombre `Press declinado con mancuernas`, grupo muscular `Pecho` y equipamiento `Mancuernas`.
+   - Enviar de nuevo el formulario.
+   - **Resultado esperado**: La interfaz muestra el error de validación HTTP 422 Unprocessable Entity indicando que ya existe un ejercicio con ese nombre para el mismo grupo muscular y equipamiento. La inserción duplicada queda rechazada.
+
+2. **Crear una rutina con dos huecos, una alternativa y una serie descendente**:
+   - Navegar a la vista **Zenith · Rutinas**.
+   - En el formulario del editor de rutina, escribir en nombre `Torso fuerza e hipertrofia` y en notas `Foco en empujes y tracción pesada`.
+   - Pulsar "Añadir hueco" para crear el primer bloque. En ejercicio principal seleccionar `PRESS DE BANCA`. Pulsar "Añadir alternativa" para habilitar un ejercicio de sustitución y seleccionar `Press inclinado con mancuernas`.
+   - En la sección de series de ese primer hueco, pulsar "Añadir serie" para configurar una serie de trabajo: tipo `R` (Trabajo), clase `Normal`, peso `80 kg`, 8 repeticiones, RPE 8 y descanso de 180 segundos.
+   - Pulsar "Añadir hueco" para crear el segundo bloque de ejercicio. En ejercicio principal seleccionar `REMO CON BARRA`.
+   - En la sección de series del segundo hueco, pulsar "Añadir serie" para configurar una serie descendente: tipo `F` (Al fallo), clase `Descendente`, 2 descensos planificados, peso `70 kg`, 10 repeticiones, RPE 10 y descanso de 120 segundos.
+   - Pulsar "Guardar rutina".
+   - **Resultado esperado**: Notificación de éxito HTTP 201 Created. La rutina aparece en la tabla de rutinas con 2 huecos, 2 series, estado "Activa" y versión `v1`.
+
+3. **Editar la rutina moviendo un hueco**:
+   - En la fila de la rutina `Torso fuerza e hipertrofia` recién creada, pulsar "Editar".
+   - El editor se despliega cargando el documento completo con los dos huecos, opciones y series.
+   - En la tarjeta del segundo hueco (`REMO CON BARRA`), usar el botón para subir el hueco, de modo que pase a colocarse en la primera posición por delante de `PRESS DE BANCA`.
+   - Pulsar "Guardar rutina".
+   - **Resultado esperado**: Notificación de éxito HTTP 200 OK. La llamada `PUT /api/v1/zenith/routines/{routine}` conserva los identificadores existentes de los huecos y de las series en la base de datos reordenando sus posiciones ordinales, e incrementa el contador de versión a `v2`.
+
+4. **Duplicar la rutina**:
+   - En la tabla de rutinas, localizar `Torso fuerza e hipertrofia` y pulsar "Duplicar".
+   - **Resultado esperado**: Notificación de éxito HTTP 201 Created. Aparece en la tabla una nueva rutina con el nombre `Torso fuerza e hipertrofia (copia)`, versión inicial `v1`, conservando la estructura de huecos, alternativas y series con nuevos identificadores generados.
+
+5. **Registrar tres pesos y ver el resumen**:
+   - Navegar a la vista **Zenith · Peso**.
+   - Registrar la primera entrada: seleccionar la fecha de hace dos días (`2026-10-12`), escribir como peso `78,5 kg` y en notas `En ayunas`. Enviar el formulario.
+   - Registrar la segunda entrada: seleccionar la fecha de ayer (`2026-10-13`), escribir como peso `78,2 kg` y en notas `Tras descanso`. Enviar el formulario.
+   - Registrar la tercera entrada: seleccionar la fecha de hoy (`2026-10-14`), escribir como peso `78,0 kg` y en notas `Buen descanso`. Enviar el formulario.
+   - **Resultado esperado**: Cada una de las tres operaciones responde HTTP 201 Created. La tabla muestra los tres registros ordenados descendentemente por fecha. El bloque superior de resumen refleja el último peso (`78,0 kg`), la diferencia respecto a la medición anterior (`-0,2 kg`), la media móvil de 7 días y el recuento total de registros.
+
+6. **Rechazo de una fecha futura**:
+   - En el formulario de la vista **Zenith · Peso**, introducir una fecha posterior al día de hoy (por ejemplo, el día de mañana `2026-10-15`), un peso de `78,0 kg` y enviar el formulario.
+   - **Resultado esperado**: Respuesta HTTP 422 Unprocessable Entity con el mensaje de error `"La fecha no puede ser posterior a hoy."`. El registro es rechazado y no se guarda en la base de datos.
+
+7. **Guardar ajustes**:
+   - Navegar a la vista **Zenith · Ajustes**.
+   - Rellenar las preferencias de entrenamiento: unidad de peso `kg`, unidad de distancia `km`, escala de esfuerzo `RPE`, objetivo semanal de 4 entrenamientos, marcar los días disponibles lunes, martes, jueves y viernes, especificar una altura de `178,5 cm`, fecha de nacimiento `1995-06-15`, peso objetivo de `75,0 kg` y objetivo deportivo `Mejora de fuerza general y composición corporal`.
+   - Enviar el formulario para guardar los ajustes.
+   - **Resultado esperado**: Notificación de éxito HTTP 200 OK. Al recargar la página, los valores se mantienen persistidos en el formulario.
+
+8. **Eliminar un ejercicio en uso y ver que se archiva**:
+   - Volver a la vista **Zenith · Ejercicios**.
+   - Localizar el ejercicio propio `Press declinado con mancuernas` creado en el paso 1 (que no forma parte de ninguna rutina) y pulsar "Eliminar".
+   - Confirmar el diálogo en pantalla.
+   - **Resultado esperado**: Respuesta HTTP 204 No Content. Al no estar referenciado en ninguna rutina, el ejercicio se elimina lógicamente y desaparece del catálogo activo.
+   - A continuación, en la vista **Zenith · Rutinas**, pulsar "Editar" en `Torso fuerza e hipertrofia`, asociar un ejercicio propio a uno de sus huecos y pulsar "Guardar rutina".
+   - Regresar a la vista **Zenith · Ejercicios**, localizar ese ejercicio propio que ahora está en uso dentro de la rutina y pulsar "Eliminar".
+   - Confirmar el diálogo en pantalla.
+   - **Resultado esperado**: Respuesta HTTP 200 OK. El backend detecta que el ejercicio está en uso en `zenith_routine_slot_options` e impide su eliminación, archivándolo automáticamente con `is_active = false`. La consola muestra el aviso indicando que el ejercicio está en uso en rutinas y ha sido archivado en lugar de eliminarse, pasando su distintivo a "Archivado". En esa fila el usuario puede pulsar "Recuperar" o "Archivar" para alternar su estado.

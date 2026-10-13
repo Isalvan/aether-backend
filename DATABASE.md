@@ -166,6 +166,165 @@ UUIDv7 generado por `HasUuidV7`. Bandeja de entrada canónica de notificaciones 
   - Índice compuesto para la consulta paginada del buzón: `CREATE INDEX notifications_inbox_index ON notifications (user_id, read_at, created_at DESC);`.
   - Índice parcial para la limpieza y purga periódica de notificaciones expiradas: `CREATE INDEX notifications_expires_at_index ON notifications (expires_at) WHERE expires_at IS NOT NULL;`.
 
+### zenith_user_settings
+
+Ajustes y perfil deportivo de entrenamiento en Zenith (Fase 8.1, ADR-0010). Una fila por usuario vinculada a su cuenta; tema, idioma y zona horaria residen en `user_preferences` de Platform.
+
+- **Campos**:
+  - `user_id`: UUIDv7, clave primaria y foránea referenciando a `users.id` con borrado en cascada (`cascadeOnDelete`).
+  - `weight_unit`: cadena (VARCHAR 10) con la unidad preferida para presentación de pesos. Por defecto `'kg'`. Restricción CHECK (`weight_unit IN ('kg', 'lb')`). Los datos numéricos se almacenan siempre en kilogramos.
+  - `distance_unit`: cadena (VARCHAR 10) con la unidad preferida para distancias. Por defecto `'km'`. Restricción CHECK (`distance_unit IN ('km', 'mi')`).
+  - `weekly_workout_goal`: entero corto (SMALLINT) con el objetivo semanal de entrenamientos. Por defecto 4. Restricción CHECK (`weekly_workout_goal BETWEEN 1 AND 7`).
+  - `height_cm`: decimal (DECIMAL 5,1) nullable con la altura en centímetros (hasta un decimal). Restricción CHECK (`height_cm IS NULL OR (height_cm > 0 AND height_cm <= 300)`).
+  - `birth_date`: fecha (DATE) nullable con la fecha de nacimiento.
+  - `target_weight_kg`: decimal (DECIMAL 6,2) nullable con el peso objetivo en kilogramos. Restricción CHECK (`target_weight_kg IS NULL OR (target_weight_kg > 0 AND target_weight_kg <= 1000)`).
+  - `goal`: cadena nullable (VARCHAR 200) con el objetivo de entrenamiento del usuario.
+  - `injuries`: texto nullable (TEXT) con el historial o notas de lesiones.
+  - `description`: texto nullable (TEXT) con notas adicionales o descripción del perfil deportivo.
+  - `effort_scale`: cadena (VARCHAR 20) con la escala preferida de percepción del esfuerzo. Por defecto `'rpe'`. Restricción CHECK (`effort_scale IN ('rpe', 'rir')`).
+  - `internal_reminders_enabled`: booleano para habilitar recordatorios internos. Por defecto `false`.
+  - `reminder_time`: hora (TIME) nullable para recordatorios planificados.
+  - `available_days`: array de enteros cortos (SMALLINT[]) nullable en PostgreSQL con los días disponibles de la semana (0 domingo a 6 sábado). Restricción CHECK (`available_days IS NULL OR available_days <@ ARRAY[0,1,2,3,4,5,6]::smallint[]`).
+  - `reminder_days`: array de enteros cortos (SMALLINT[]) nullable en PostgreSQL con los días configurados para recordatorios (0 domingo a 6 sábado). Restricción CHECK (`reminder_days IS NULL OR reminder_days <@ ARRAY[0,1,2,3,4,5,6]::smallint[]`).
+  - `created_at`, `updated_at`: TIMESTAMPTZ (`timestampsTz`).
+- **Restricciones e índices**:
+  - Clave primaria `user_id` con clave foránea `cascadeOnDelete` sobre `users.id`.
+  - Restricciones CHECK en base de datos:
+    - `zenith_user_settings_weight_unit_check`: `weight_unit IN ('kg', 'lb')`.
+    - `zenith_user_settings_distance_unit_check`: `distance_unit IN ('km', 'mi')`.
+    - `zenith_user_settings_goal_check`: `weekly_workout_goal BETWEEN 1 AND 7`.
+    - `zenith_user_settings_effort_scale_check`: `effort_scale IN ('rpe', 'rir')`.
+    - `zenith_user_settings_height_check`: `height_cm IS NULL OR (height_cm > 0 AND height_cm <= 300)`.
+    - `zenith_user_settings_target_weight_check`: `target_weight_kg IS NULL OR (target_weight_kg > 0 AND target_weight_kg <= 1000)`.
+    - `zenith_user_settings_available_days_check`: `available_days IS NULL OR available_days <@ ARRAY[0,1,2,3,4,5,6]::smallint[]`.
+    - `zenith_user_settings_reminder_days_check`: `reminder_days IS NULL OR reminder_days <@ ARRAY[0,1,2,3,4,5,6]::smallint[]`.
+
+### zenith_exercises
+
+UUIDv7 generado por `HasUuidV7`. Catálogo unificado de ejercicios de fuerza y musculación, albergando tanto los 35 ejercicios predefinidos del sistema (sin propietario) como los ejercicios propios creados por cada usuario (Fase 8.1, ADR-0010).
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `owner_user_id`: UUIDv7 nullable, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`). Nulo para ejercicios globales del sistema.
+  - `system_key`: cadena nullable (VARCHAR 80) con el identificador alfanumérico estable e inmutable del ejercicio del sistema (por ejemplo, `bench-press`). Nulo para ejercicios propios del usuario.
+  - `name`: cadena obligatoria (VARCHAR 160) con el nombre visible del ejercicio.
+  - `normalized_name`: cadena obligatoria (VARCHAR 160) con el nombre normalizado en mayúsculas y espacios unificados para búsquedas y control de duplicados.
+  - `muscle_code`: cadena obligatoria (VARCHAR 50) con el código normalizado del grupo muscular principal (`chest`, `back`, `legs`, `shoulders`, `arms`, `core`, `other`). Restricción CHECK.
+  - `equipment_code`: cadena obligatoria (VARCHAR 50) con el código normalizado del equipamiento (`barbell`, `dumbbell`, `cable`, `machine`, `bodyweight`, `other`). Restricción CHECK.
+  - `is_active`: booleano que indica si el ejercicio está activo o archivado. Por defecto `true`.
+  - `created_at`, `updated_at`: TIMESTAMPTZ (`timestampsTz`).
+  - `deleted_at`: TIMESTAMPTZ nullable (`softDeletesTz`).
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Clave foránea `owner_user_id` con `restrictOnDelete` sobre `users.id`.
+  - Restricciones CHECK en base de datos:
+    - `zenith_exercises_muscle_check`: `muscle_code IN ('chest', 'back', 'legs', 'shoulders', 'arms', 'core', 'other')`.
+    - `zenith_exercises_equipment_check`: `equipment_code IN ('barbell', 'dumbbell', 'cable', 'machine', 'bodyweight', 'other')`.
+    - `zenith_exercises_system_key_check`: `(owner_user_id IS NULL) = (system_key IS NOT NULL)`. Exige que los ejercicios del sistema carezcan de propietario y posean clave de sistema, y que los ejercicios propios tengan propietario y carezcan de clave de sistema.
+  - Índice compuesto: `(owner_user_id, is_active, normalized_name)` para listados filtrados por usuario.
+  - Índice compuesto: `(muscle_code, equipment_code, normalized_name)` para búsquedas por grupo muscular y equipamiento.
+  - Índice único parcial: `zenith_exercises_system_key_index` sobre `(system_key) WHERE system_key IS NOT NULL`.
+  - Índice único parcial: `zenith_exercises_system_unique_index` sobre `(normalized_name, muscle_code, equipment_code) WHERE owner_user_id IS NULL AND deleted_at IS NULL`.
+  - Índice único parcial: `zenith_exercises_owner_unique_index` sobre `(owner_user_id, normalized_name, muscle_code, equipment_code) WHERE owner_user_id IS NOT NULL AND deleted_at IS NULL`.
+
+### zenith_routines
+
+UUIDv7 generado por `HasUuidV7`. Plantillas de rutinas de entrenamiento creadas por los usuarios (Fase 8.1, ADR-0010).
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `name`: cadena obligatoria (VARCHAR 160) con el nombre de la rutina.
+  - `notes`: texto nullable (TEXT) con anotaciones, recomendaciones o pautas generales de la rutina.
+  - `is_active`: booleano que indica si la rutina está activa o archivada. Por defecto `true`.
+  - `version`: entero (INTEGER) con el contador de versiones para control de concurrencia optimista. Por defecto 1. Se incrementa en 1 en cada guardado completo de la rutina.
+  - `created_at`, `updated_at`: TIMESTAMPTZ (`timestampsTz`).
+  - `deleted_at`: TIMESTAMPTZ nullable (`softDeletesTz`).
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Clave foránea `user_id` con `restrictOnDelete` sobre `users.id`.
+  - Índice compuesto sobre `(user_id, is_active, name)` para ordenación y filtrado por usuario.
+
+### zenith_routine_slots
+
+UUIDv7 generado por `HasUuidV7`. Huecos posicionales ordenados que integran una rutina de entrenamiento. Cada hueco agrupa un ejercicio principal, sus alternativas y sus series planificadas (Fase 8.1, ADR-0010).
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `routine_id`: UUIDv7, clave foránea referenciando a `zenith_routines.id` con borrado en cascada (`cascadeOnDelete`).
+  - `position`: entero corto (SMALLINT) con la posición ordinal del hueco dentro de la rutina (0-indexada).
+  - `notes`: texto nullable (TEXT) con notas o instrucciones específicas del hueco.
+  - `created_at`, `updated_at`: TIMESTAMPTZ (`timestampsTz`).
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Clave foránea `routine_id` con `cascadeOnDelete`.
+  - Restricción de unicidad compuesta: `UNIQUE (routine_id, position)` que garantiza que no existan dos huecos con la misma posición ordinal en una rutina.
+
+### zenith_routine_slot_options
+
+UUIDv7 generado por `HasUuidV7`. Opciones de ejercicio asignadas a un hueco de rutina. Define el ejercicio principal en posición 0 y hasta cuatro alternativas en posiciones 1 a 4 (Fase 8.1, ADR-0010).
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `routine_slot_id`: UUIDv7, clave foránea referenciando a `zenith_routine_slots.id` con borrado en cascada (`cascadeOnDelete`).
+  - `exercise_id`: UUIDv7, clave foránea referenciando a `zenith_exercises.id` con restricción de borrado (`restrictOnDelete`).
+  - `position`: entero corto (SMALLINT) con la posición ordinal de la opción dentro del hueco (0 para el principal, 1 a 4 para alternativas). Restricción CHECK (`position BETWEEN 0 AND 4`).
+  - `created_at`: TIMESTAMPTZ (`timestampTz`).
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Clave foráneas: `routine_slot_id` con `cascadeOnDelete` y `exercise_id` con `restrictOnDelete`.
+  - Restricción CHECK: `zenith_routine_slot_options_position_check` (`position BETWEEN 0 AND 4`).
+  - Restricción de unicidad compuesta: `UNIQUE (routine_slot_id, position)` (una única opción por posición en el hueco).
+  - Restricción de unicidad compuesta: `UNIQUE (routine_slot_id, exercise_id)` (un ejercicio no puede repetirse en el mismo hueco).
+  - Índice sobre `exercise_id` para comprobación ágil de dependencias antes de eliminar o archivar ejercicios.
+
+### zenith_routine_sets
+
+UUIDv7 generado por `HasUuidV7`. Series de entrenamiento planificadas asociadas a un hueco de rutina (Fase 8.1, ADR-0010).
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `routine_slot_id`: UUIDv7, clave foránea referenciando a `zenith_routine_slots.id` con borrado en cascada (`cascadeOnDelete`).
+  - `position`: entero corto (SMALLINT) con la posición ordinal de la serie dentro del hueco (0-indexada).
+  - `set_type`: carácter (CHAR 1) con el tipo de serie: `'W'` (calentamiento), `'R'` (trabajo regular) o `'F'` (al fallo). Por defecto `'R'`. Restricción CHECK.
+  - `set_kind`: cadena (VARCHAR 10) con la clase de serie: `'normal'` o `'dropset'` (serie descendente). Por defecto `'normal'`. Restricción CHECK.
+  - `planned_drops`: entero corto (SMALLINT) con los descensos de peso planificados (0 a 14). Por defecto 0. Restricción CHECK.
+  - `target_weight_kg`: decimal (DECIMAL 7,2) nullable con el peso objetivo en kilogramos. Restricción CHECK (`target_weight_kg IS NULL OR target_weight_kg >= 0`).
+  - `target_reps`: entero corto (SMALLINT) nullable con las repeticiones objetivo planificadas. Restricción CHECK (`target_reps IS NULL OR target_reps > 0`).
+  - `target_rpe`: decimal (DECIMAL 3,1) nullable con la percepción de esfuerzo RPE planificada (1.0 a 10.0). Restricción CHECK (`target_rpe IS NULL OR (target_rpe >= 1 AND target_rpe <= 10)`).
+  - `rest_seconds`: entero (INTEGER) nullable con el tiempo de descanso planificado en segundos tras la serie. Restricción CHECK (`rest_seconds IS NULL OR rest_seconds >= 0`).
+  - `created_at`, `updated_at`: TIMESTAMPTZ (`timestampsTz`).
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Clave foránea `routine_slot_id` con `cascadeOnDelete`.
+  - Restricción de unicidad compuesta: `UNIQUE (routine_slot_id, position)`.
+  - Restricciones CHECK en base de datos:
+    - `zenith_routine_sets_type_check`: `set_type IN ('W', 'R', 'F')`.
+    - `zenith_routine_sets_kind_check`: `set_kind IN ('normal', 'dropset')`.
+    - `zenith_routine_sets_drops_check`: `planned_drops BETWEEN 0 AND 14 AND (set_kind = 'dropset' OR planned_drops = 0) AND (set_kind = 'normal' OR set_type <> 'W')`.
+    - `zenith_routine_sets_weight_check`: `target_weight_kg IS NULL OR target_weight_kg >= 0`.
+    - `zenith_routine_sets_reps_check`: `target_reps IS NULL OR target_reps > 0`.
+    - `zenith_routine_sets_rpe_check`: `target_rpe IS NULL OR (target_rpe >= 1 AND target_rpe <= 10)`.
+    - `zenith_routine_sets_rest_check`: `rest_seconds IS NULL OR rest_seconds >= 0`.
+
+### zenith_body_weight_entries
+
+UUIDv7 generado por `HasUuidV7`. Registro diario de peso corporal del usuario en kilogramos (Fase 8.1, ADR-0010). Permite exactamente una entrada por día local del usuario según su zona horaria.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `log_date`: fecha (DATE) del pesaje en la zona horaria del usuario (`YYYY-MM-DD`).
+  - `measured_at`: TIMESTAMPTZ nullable con el instante exacto de la medición.
+  - `weight_kg`: decimal (DECIMAL 6,2) con el peso corporal en kilogramos. Restricción CHECK (`weight_kg > 0 AND weight_kg <= 1000`).
+  - `note`: texto nullable (TEXT) con notas u observaciones del pesaje.
+  - `created_at`, `updated_at`: TIMESTAMPTZ (`timestampsTz`).
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Clave foránea `user_id` con `restrictOnDelete` sobre `users.id`.
+  - Restricción de unicidad compuesta: `UNIQUE (user_id, log_date)` que garantiza una única entrada por día local del usuario.
+  - Restricción CHECK: `zenith_body_weight_entries_weight_check` (`weight_kg > 0 AND weight_kg <= 1000`).
+
 ### Tablas del framework
 
 - `sessions`: `user_id` es UUID nullable e indexado, sin clave foránea declarada. En desarrollo, `.env.example` selecciona Redis para sesiones, aunque exista la tabla SQL.
