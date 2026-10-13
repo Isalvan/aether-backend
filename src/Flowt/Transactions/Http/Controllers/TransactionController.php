@@ -3,18 +3,16 @@
 namespace Flowt\Transactions\Http\Controllers;
 
 use Carbon\CarbonImmutable;
-use Flowt\Transactions\Actions\AllocateAutomatically;
-use Flowt\Transactions\Actions\PostTransaction;
+use Flowt\Transactions\Actions\RecordTransaction;
 use Flowt\Transactions\Actions\UpdateTransaction;
 use Flowt\Transactions\Actions\VoidTransaction;
 use Flowt\Transactions\Exceptions\TransactionRejected;
 use Flowt\Transactions\Http\TransactionInput;
+use Flowt\Transactions\Http\TransactionResource;
 use Flowt\Transactions\Models\Transaction;
-use Flowt\Transactions\Models\TransactionEntry;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use OpenApi\Attributes as OA;
 use Platform\Accounts\Models\UserPreference;
 use Platform\Identity\Models\User;
@@ -86,7 +84,7 @@ class TransactionController
         $paginator = $query->orderByDesc('occurred_at')->orderByDesc('id')->paginate(Pagination::perPage($request));
 
         return response()->json([
-            'data' => $paginator->getCollection()->map(fn (Transaction $transaction): array => $this->payload($transaction))->all(),
+            'data' => $paginator->getCollection()->map(fn (Transaction $transaction): array => TransactionResource::make($transaction))->all(),
             'meta' => Pagination::meta($paginator),
         ]);
     }
@@ -102,7 +100,7 @@ class TransactionController
             new OA\Response(response: 429, description: 'Demasiadas solicitudes'),
         ]
     )]
-    public function store(Request $request, PostTransaction $post, AllocateAutomatically $allocate): JsonResponse
+    public function store(Request $request, RecordTransaction $record): JsonResponse
     {
         /** @var array{kind: string, concept: string, amount_minor: int, occurred_at?: string, category_id?: string|null, notes?: string|null, entries?: list<array{wallet_id: string, amount_minor: int}>, wallet_id?: string, from_wallet_id?: string, to_wallet_id?: string} $data */
         $data = $request->validate(TransactionInput::storeRules($request));
@@ -110,19 +108,12 @@ class TransactionController
         $data['concept'] = trim($data['concept']);
         $userId = (string) $request->user()->getAuthIdentifier();
         try {
-            // El reparto automático y la contabilización comparten transacción: los saldos usados para los topes no cambian entre medias.
-            $transaction = DB::transaction(function () use ($post, $allocate, $userId, $data, $entries): Transaction {
-                $data['entries'] = $entries ?? ($data['kind'] === Transaction::KIND_INCOME
-                    ? $allocate->income($userId, $data['amount_minor'])
-                    : $allocate->expense($userId, $data['amount_minor']));
-
-                return $post->execute($userId, $data);
-            });
+            $transaction = $record->execute($userId, $data, $entries);
         } catch (TransactionRejected $exception) {
             return $this->rejected($exception);
         }
 
-        return response()->json(['data' => $this->payload($transaction)], 201);
+        return response()->json(['data' => TransactionResource::make($transaction)], 201);
     }
 
     #[OA\Get(
@@ -140,7 +131,7 @@ class TransactionController
         $model = Transaction::query()->where('user_id', $request->user()->getAuthIdentifier())
             ->whereKey($transaction)->with(['entries.wallet', 'category'])->first();
 
-        return $model === null ? $this->notFound() : response()->json(['data' => $this->payload($model)]);
+        return $model === null ? $this->notFound() : response()->json(['data' => TransactionResource::make($model)]);
     }
 
     #[OA\Patch(
@@ -176,7 +167,7 @@ class TransactionController
             return $this->rejected($exception);
         }
 
-        return $model === null ? $this->notFound() : response()->json(['data' => $this->payload($model)]);
+        return $model === null ? $this->notFound() : response()->json(['data' => TransactionResource::make($model)]);
     }
 
     #[OA\Post(
@@ -196,7 +187,7 @@ class TransactionController
         $actor = $request->user();
         $model = $void->execute($actor, $transaction);
 
-        return $model === null ? $this->notFound() : response()->json(['data' => $this->payload($model)]);
+        return $model === null ? $this->notFound() : response()->json(['data' => TransactionResource::make($model)]);
     }
 
     private function notFound(): JsonResponse
@@ -209,25 +200,5 @@ class TransactionController
         return response()->json([
             'message' => $exception->getMessage(), 'errors' => [$exception->field => [$exception->getMessage()]],
         ], $exception->status);
-    }
-
-    /** @return array<string, mixed> */
-    private function payload(Transaction $transaction): array
-    {
-        $category = $transaction->category;
-
-        return [
-            'id' => $transaction->id, 'kind' => $transaction->kind, 'status' => $transaction->status,
-            'concept' => $transaction->concept, 'amount_minor' => $transaction->amount_minor, 'currency' => $transaction->currency,
-            'occurred_at' => $transaction->occurred_at->copy()->utc()->toISOString(),
-            'category' => $category === null ? null : ['id' => $category->id, 'label' => $category->label],
-            'notes' => $transaction->notes, 'source' => $transaction->source,
-            'entries' => $transaction->entries->map(fn (TransactionEntry $entry): array => [
-                'wallet_id' => $entry->wallet_id, 'wallet_name' => $entry->wallet?->name, 'amount_minor' => $entry->amount_minor,
-            ])->all(),
-            'created_at' => $transaction->created_at->copy()->utc()->toISOString(),
-            'updated_at' => $transaction->updated_at->copy()->utc()->toISOString(),
-            'voided_at' => $transaction->voided_at?->copy()->utc()->toISOString(),
-        ];
     }
 }
