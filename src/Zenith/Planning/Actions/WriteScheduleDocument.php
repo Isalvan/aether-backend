@@ -1,0 +1,55 @@
+<?php
+
+namespace Zenith\Planning\Actions;
+
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Zenith\Planning\Models\TrainingSchedule;
+use Zenith\Routines\Models\Routine;
+use Zenith\Shared\Exceptions\ZenithException;
+
+class WriteScheduleDocument
+{
+    /** Call inside a transaction after locking the owning user.
+     * @param  array<string, mixed>  $data
+     */
+    public function execute(TrainingSchedule $schedule, array $data): TrainingSchedule
+    {
+        $ids = [];
+        foreach ($data['weeks'] as $week) {
+            foreach ($week as $id) {
+                if ($id !== null) {
+                    $ids[] = $id;
+                }
+            }
+        }
+        $owned = Routine::query()->where('user_id', $schedule->user_id)->whereIn('id', array_unique($ids))->pluck('id')->all();
+        $rows = [];
+        foreach ($data['weeks'] as $weekIndex => $week) {
+            foreach ($week as $day => $id) {
+                if ($id === null) {
+                    continue;
+                }
+                if (! in_array($id, $owned, true)) {
+                    throw ZenithException::invalid("weeks.{$weekIndex}.{$day}", 'La rutina no existe.');
+                }
+                $rows[] = ['id' => (string) Str::uuid7(), 'week_index' => $weekIndex, 'day_of_week' => $day, 'routine_id' => $id];
+            }
+        }
+        $schedule->weeks_count = $data['weeks_count'];
+        if ($schedule->kind === 'template') {
+            $schedule->name = $data['name'];
+            $schedule->manual_active_week = null;
+        } else {
+            $schedule->start_date = $data['start_date'] ?? $schedule->start_date;
+            $schedule->manual_active_week = $data['manual_active_week'] ?? null;
+        }
+        $schedule->save();
+        $schedule->days()->delete();
+        if ($rows !== []) {
+            DB::table('zenith_training_schedule_days')->insert(array_map(fn (array $row) => $row + ['schedule_id' => $schedule->id], $rows));
+        }
+
+        return $schedule->load('days.routine');
+    }
+}
