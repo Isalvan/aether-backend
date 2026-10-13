@@ -1,6 +1,8 @@
 <?php
 
 use Flowt\Categories\Models\Category;
+use Flowt\Transactions\Actions\PostTransaction;
+use Flowt\Transactions\Exceptions\EntriesDoNotBalance;
 use Flowt\Transactions\Models\Transaction;
 use Flowt\Wallets\Models\Wallet;
 use Flowt\Wallets\WalletBalances;
@@ -100,4 +102,19 @@ it('rejects a zero entry and a negative headline amount in the database', functi
 
     expect(fn () => DB::transaction(fn () => flowtPosted($user, 'income', 100, [$wallet->id => 0])))->toThrow(QueryException::class)
         ->and(fn () => DB::transaction(fn () => flowtPosted($user, 'income', -1, [])))->toThrow(QueryException::class);
+});
+
+it('rejects a transfer whose entries cancel out but do not match the headline amount', function () {
+    $user = flowtUser();
+    $from = flowtWallet($user, ['name' => 'Origen']);
+    $to = flowtWallet($user, ['name' => 'Destino']);
+
+    $post = fn (int $amount) => app(PostTransaction::class)->execute($user->id, [
+        'kind' => 'transfer', 'concept' => 'Traspaso', 'amount_minor' => $amount,
+        'entries' => [['wallet_id' => $from->id, 'amount_minor' => -500], ['wallet_id' => $to->id, 'amount_minor' => 500]],
+    ]);
+
+    expect(fn () => $post(1_000))->toThrow(EntriesDoNotBalance::class)
+        ->and(Transaction::query()->count())->toBe(0)
+        ->and($post(500)->amount_minor)->toBe(500);
 });

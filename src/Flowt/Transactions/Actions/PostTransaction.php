@@ -1,0 +1,110 @@
+<?php
+
+namespace Flowt\Transactions\Actions;
+
+use Flowt\Transactions\Exceptions\CurrencyMismatch;
+use Flowt\Transactions\Exceptions\EntriesDoNotBalance;
+use Flowt\Transactions\Exceptions\WalletNotUsable;
+use Flowt\Transactions\Models\Transaction;
+use Flowt\Wallets\Models\Wallet;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+
+class PostTransaction
+{
+    public function __construct(private ValidateTransactionCategory $category) {}
+
+    /**
+     * Datos validados en forma; los asientos ya llevan signo. Sin dependencia HTTP.
+     * wallet_field solo permite atribuir un rechazo al campo original del consumidor.
+     *
+     * @param  array{kind: string, concept: string, amount_minor: int, occurred_at?: string, category_id?: string|null, notes?: string|null, entries: list<array{wallet_id: string, amount_minor: int, wallet_field?: string}>}  $data
+     */
+    public function execute(string $userId, array $data, string $source = Transaction::SOURCE_MANUAL): Transaction
+    {
+        return DB::transaction(function () use ($userId, $data, $source): Transaction {
+            $entries = $data['entries'];
+            $ids = array_map(fn (array $entry): string => strtolower($entry['wallet_id']), $entries);
+            if (count($ids) < 1 || count($ids) > 20 || count(array_unique($ids)) !== count($ids)) {
+                throw new EntriesDoNotBalance;
+            }
+            sort($ids, SORT_STRING);
+
+            // Una única consulta ordenada: A→B y B→A adquieren exactamente el mismo orden.
+            $wallets = Wallet::query()->where('user_id', $userId)->whereIn('id', $ids)
+                ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $currency = null;
+            foreach ($entries as $index => $entry) {
+                $field = $entry['wallet_field'] ?? "entries.{$index}.wallet_id";
+                $wallet = $wallets->get(strtolower($entry['wallet_id']));
+                if ($wallet === null || ! $wallet->is_active) {
+                    throw new WalletNotUsable($field);
+                }
+                if ($currency !== null && $currency !== $wallet->currency) {
+                    throw new CurrencyMismatch($field);
+                }
+                $currency = $wallet->currency;
+            }
+
+            $this->category->execute($userId, $data['kind'], $data['category_id'] ?? null);
+            $this->assertBalanced($data['kind'], $data['amount_minor'], array_column($entries, 'amount_minor'));
+
+            $transaction = Transaction::query()->create([
+                'user_id' => $userId, 'kind' => $data['kind'], 'status' => Transaction::STATUS_POSTED,
+                'concept' => $data['concept'], 'amount_minor' => $data['amount_minor'], 'currency' => $currency,
+                'occurred_at' => isset($data['occurred_at']) ? Carbon::parse($data['occurred_at'])->utc() : now()->utc(),
+                'category_id' => $data['category_id'] ?? null, 'notes' => $data['notes'] ?? null,
+                'source' => $source, 'posted_at' => now()->utc(),
+            ]);
+            foreach ($entries as $entry) {
+                $transaction->entries()->create([
+                    'user_id' => $userId, 'wallet_id' => strtolower($entry['wallet_id']), 'amount_minor' => $entry['amount_minor'],
+                ]);
+            }
+
+            // Verificar los asientos efectivamente persistidos antes de confirmar.
+            $this->assertBalanced(
+                $transaction->kind,
+                $transaction->amount_minor,
+                array_values($transaction->entries()->pluck('amount_minor')->map(fn (mixed $amount): int => (int) $amount)->all()),
+            );
+
+            return $transaction->load(['entries.wallet', 'category']);
+        });
+    }
+
+    /** @param list<mixed> $amounts */
+    private function assertBalanced(string $kind, int $amount, array $amounts): void
+    {
+        $maximum = (int) config('flowt.max_amount_minor');
+        if ($amount < 1 || $amount > $maximum) {
+            throw new EntriesDoNotBalance('amount_minor');
+        }
+
+        $sum = 0;
+        foreach ($amounts as $entry) {
+            if (! is_int($entry) || $entry === 0 || $entry < -$maximum || $entry > $maximum
+                || ($kind === Transaction::KIND_INCOME && $entry < 0)
+                || ($kind === Transaction::KIND_EXPENSE && $entry > 0)
+                || ($entry > 0 && $sum > PHP_INT_MAX - $entry)
+                || ($entry < 0 && $sum < PHP_INT_MIN - $entry)) {
+                throw new EntriesDoNotBalance;
+            }
+            $sum += $entry;
+        }
+
+        $expected = match ($kind) {
+            Transaction::KIND_INCOME => $amount,
+            Transaction::KIND_EXPENSE => -$amount,
+            Transaction::KIND_TRANSFER => 0,
+            default => throw new EntriesDoNotBalance('kind'),
+        };
+        if ($sum !== $expected || ($kind === Transaction::KIND_TRANSFER && count($amounts) < 2)) {
+            throw new EntriesDoNotBalance;
+        }
+        // En una transferencia la suma es cero por definición: además, lo que entra debe ser el importe de cabecera.
+        if ($kind === Transaction::KIND_TRANSFER && array_sum(array_filter($amounts, fn (int $entry): bool => $entry > 0)) !== $amount) {
+            throw new EntriesDoNotBalance;
+        }
+    }
+}
