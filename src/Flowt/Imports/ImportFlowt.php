@@ -73,7 +73,7 @@ class ImportFlowt
                 $this->transactions->execute($context);
                 $this->missing($context, $prune, ['movimientos']);
                 $this->debts->execute($context);
-                $this->compensations->execute($context);
+                $this->compensations->execute($context, $prune);
                 $this->missingCompensations($context, $prune);
                 $this->sync->execute($user->id);
                 $this->reconciler->execute($context, $adjust);

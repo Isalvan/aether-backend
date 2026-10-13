@@ -15,7 +15,7 @@ class CompensationImporter
 {
     public function __construct(private CompensateTransaction $compensate, private TransactionCompensations $totals) {}
 
-    public function execute(ImportContext $context): void
+    public function execute(ImportContext $context, bool $prune = false): void
     {
         $pairs = [];
         foreach ($context->documents['movimientos'] as $id => $document) {
@@ -78,6 +78,11 @@ class CompensationImporter
         }
         foreach ($managed as $mapping) {
             $key = $pairKeys[$mapping->getAttribute('source_id')] ?? null;
+            if ($key === null && $prune) {
+                // Un enlace desaparecido se retira antes de repartir: si no, seguiría consumiendo disponible
+                // y haría falta una segunda ejecución para llegar al resultado correcto.
+                TransactionCompensation::query()->where('user_id', $context->user->id)->whereKey($mapping->getAttribute('target_id'))->first()?->delete();
+            }
             if ($key !== null) {
                 $link = TransactionCompensation::query()->where('user_id', $context->user->id)->whereKey($mapping->getAttribute('target_id'))->first();
                 if ($link !== null) {

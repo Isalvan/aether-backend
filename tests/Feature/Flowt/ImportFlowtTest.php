@@ -533,3 +533,50 @@ it('informa un saldo ausente en lugar de suponer cero y ajustar, y lee la deuda 
         ->and($report->hasDifferences())->toBeTrue()
         ->and(Transaction::query()->where('concept', 'Ajuste de conciliación de la importación')->count())->toBe(0);
 });
+
+it('devuelve salida dos si se omite un movimiento aunque el ajuste cuadre los saldos', function () {
+    $user = flowtUser();
+    $own = ['id_propietario' => 'synthetic-owner'];
+    $export = ['format' => 'flowt-firestore-export', 'version' => 1, 'owner_uid' => 'synthetic-owner', 'exported_at' => '2026-10-13T17:00:00.000Z',
+        'collections' => ['categorias' => [], 'bancos' => [], 'suscripciones' => [], 'settings' => ['divisa' => 'EUR'],
+            'huchas' => [[...$own, 'id' => 'w', 'nombre' => 'Prueba', 'saldo_acumulado' => -150, 'tipo_aportacion' => 'resto', 'es_principal' => true, 'orden' => 0]],
+            'movimientos' => [
+                [...$own, 'id' => 'ok', 'tipo' => 'gasto', 'concepto' => 'Sintético', 'importe' => 100, 'fecha_operacion' => '2026-10-01T12:00:00.000Z', 'hucha_id' => 'w'],
+                [...$own, 'id' => 'bad', 'tipo' => 'gasto', 'concepto' => 'Sintético', 'importe' => 50, 'fecha_operacion' => 'no-es-fecha', 'hucha_id' => 'w'],
+            ]]];
+    $this->paths[] = $file = importFile($export);
+
+    $this->artisan('flowt:import', ['file' => $file, '--user' => $user->email, '--adjust' => true])->assertExitCode(2);
+
+    expect(app(WalletBalances::class)->forWallet($user->id, importedId($user->id, 'huchas', 'w')))->toBe(-15000)
+        ->and(Transaction::query()->where('user_id', $user->id)->where('kind', 'expense')->count())->toBe(1);
+});
+
+it('con prune retira una compensación desaparecida antes de repartir y no necesita una segunda ejecución', function () {
+    $user = flowtUser();
+    $own = ['id_propietario' => 'synthetic-owner'];
+    $movement = fn (string $id, string $type, array $data = []): array => [...$own, 'id' => $id, 'tipo' => $type, 'concepto' => 'Sintético',
+        'importe' => 100, 'fecha_operacion' => '2026-10-01T12:00:00.000Z', 'hucha_id' => 'w', ...$data];
+    $export = fn (string $expense): array => ['format' => 'flowt-firestore-export', 'version' => 1, 'owner_uid' => 'synthetic-owner',
+        'exported_at' => '2026-10-13T17:00:00.000Z',
+        'collections' => ['categorias' => [], 'bancos' => [], 'suscripciones' => [], 'settings' => ['divisa' => 'EUR'],
+            'huchas' => [[...$own, 'id' => 'w', 'nombre' => 'Prueba', 'saldo_acumulado' => -100, 'tipo_aportacion' => 'resto', 'es_principal' => true, 'orden' => 0]],
+            'movimientos' => [
+                $movement('income', 'ingreso', ['compensaciones_destinos' => [['gasto_id' => $expense, 'importe' => 100]]]),
+                $movement('a', 'gasto'), $movement('b', 'gasto'),
+            ]]];
+    $links = fn (): array => TransactionCompensation::query()->where('user_id', $user->id)->get()
+        ->map(fn (TransactionCompensation $link): array => [$link->expense_transaction_id, $link->amount_minor])->all();
+
+    $this->paths[] = $first = importFile($export('a'));
+    app(ImportFlowt::class)->execute($user, app(ExportReader::class)->read($first));
+    expect($links())->toBe([[importedId($user->id, 'movimientos', 'a'), 10000]]);
+
+    $this->paths[] = $second = importFile($export('b'));
+    app(ImportFlowt::class)->execute($user, app(ExportReader::class)->read($second), prune: true);
+    $after = $links();
+    expect($after)->toBe([[importedId($user->id, 'movimientos', 'b'), 10000]]);
+
+    app(ImportFlowt::class)->execute($user, app(ExportReader::class)->read($second), prune: true);
+    expect($links())->toBe($after);
+});

@@ -71,7 +71,12 @@ class ImportFlowtCommand extends Command
         }
         $this->display($report);
 
-        return $report->hasDifferences() ? 2 : 0;
+        if ($report->skippedMovements() > 0) {
+            $this->warn("Movimientos sin importar: {$report->skippedMovements()}. El historial está incompleto aunque los saldos cuadren; revisa las incidencias.");
+        }
+
+        // Un ajuste de conciliación puede cuadrar los saldos y ocultar un movimiento omitido: también es código 2.
+        return $report->hasDifferences() || $report->skippedMovements() > 0 ? 2 : 0;
     }
 
     private function display(ImportReport $report): void

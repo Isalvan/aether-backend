@@ -67,6 +67,12 @@ class ImportReport
         return false;
     }
 
+    /** Movimientos del propietario que no se han podido importar: sin ellos el historial está incompleto. */
+    public function skippedMovements(): int
+    {
+        return array_sum(array_diff_key($this->omissions['movimientos'] ?? [], ['otro_propietario' => 0]));
+    }
+
     public function toArray(): array
     {
         return ['collections' => $this->collections, 'omissions' => $this->omissions, 'incidents' => $this->incidents,
