@@ -18,18 +18,23 @@ class PostTransaction
     /**
      * Datos validados en forma; los asientos ya llevan signo. Sin dependencia HTTP.
      * wallet_field solo permite atribuir un rechazo al campo original del consumidor.
+     * historicalImport, solo para source=migration, admite carteras archivadas,
+     * ajustes explícitos y diferencias negativas en repartos de ingreso registrados.
+     * Conserva la validación de propiedad, divisa y balance.
      *
      * @param  array{kind: string, concept: string, amount_minor: int, occurred_at?: string, category_id?: string|null, subscription_id?: string|null, notes?: string|null, entries: list<array{wallet_id: string, amount_minor: int, wallet_field?: string}>}  $data
      */
-    public function execute(string $userId, array $data, string $source = Transaction::SOURCE_MANUAL): Transaction
+    public function execute(string $userId, array $data, string $source = Transaction::SOURCE_MANUAL, bool $historicalImport = false): Transaction
     {
-        return DB::transaction(function () use ($userId, $data, $source): Transaction {
+        $historicalImport = $historicalImport && $source === 'migration';
+
+        return DB::transaction(function () use ($userId, $data, $source, $historicalImport): Transaction {
             $subscriptionId = TransactionSubscription::validate($userId, $data['kind'], $data['subscription_id'] ?? null);
             $entries = $data['entries'];
             $ids = array_map(fn (array $entry): string => strtolower($entry['wallet_id']), $entries);
             // El límite de 20 asientos indicados a mano lo aplica la validación HTTP. Aquí el tope es el número
             // de carteras de una cuenta: un reparto automático puede tocar muchas, más las prestamistas a las que devuelve.
-            if (count($ids) < 1 || count($ids) > (int) config('flowt.max_wallets') || count(array_unique($ids)) !== count($ids)) {
+            if (count($ids) < 1 || (! $historicalImport && count($ids) > (int) config('flowt.max_wallets')) || count(array_unique($ids)) !== count($ids)) {
                 throw new EntriesDoNotBalance;
             }
             sort($ids, SORT_STRING);
@@ -41,7 +46,7 @@ class PostTransaction
             foreach ($entries as $index => $entry) {
                 $field = $entry['wallet_field'] ?? "entries.{$index}.wallet_id";
                 $wallet = $wallets->get(strtolower($entry['wallet_id']));
-                if ($wallet === null || ! $wallet->is_active) {
+                if ($wallet === null || (! $wallet->is_active && ! $historicalImport)) {
                     throw new WalletNotUsable($field);
                 }
                 if ($currency !== null && $currency !== $wallet->currency) {
@@ -51,7 +56,7 @@ class PostTransaction
             }
 
             $this->category->execute($userId, $data['kind'], $data['category_id'] ?? null);
-            $this->assertBalanced($data['kind'], $data['amount_minor'], array_column($entries, 'amount_minor'));
+            $this->assertBalanced($data['kind'], $data['amount_minor'], array_column($entries, 'amount_minor'), $historicalImport);
 
             $transaction = Transaction::query()->create([
                 'user_id' => $userId, 'kind' => $data['kind'], 'status' => Transaction::STATUS_POSTED,
@@ -72,6 +77,7 @@ class PostTransaction
                 $transaction->kind,
                 $transaction->amount_minor,
                 array_values($transaction->entries()->pluck('amount_minor')->map(fn (mixed $amount): int => (int) $amount)->all()),
+                $historicalImport,
             );
 
             return $transaction->load(['entries.wallet', 'category', 'subscription']);
@@ -79,7 +85,7 @@ class PostTransaction
     }
 
     /** @param list<mixed> $amounts */
-    private function assertBalanced(string $kind, int $amount, array $amounts): void
+    private function assertBalanced(string $kind, int $amount, array $amounts, bool $historicalImport = false): void
     {
         $maximum = (int) config('flowt.max_amount_minor');
         if ($amount < 1 || $amount > $maximum) {
@@ -89,7 +95,7 @@ class PostTransaction
         $sum = 0;
         foreach ($amounts as $entry) {
             if (! is_int($entry) || $entry === 0 || $entry < -$maximum || $entry > $maximum
-                || ($kind === Transaction::KIND_INCOME && $entry < 0)
+                || ($kind === Transaction::KIND_INCOME && $entry < 0 && ! $historicalImport)
                 || ($kind === Transaction::KIND_EXPENSE && $entry > 0)
                 || ($entry > 0 && $sum > PHP_INT_MAX - $entry)
                 || ($entry < 0 && $sum < PHP_INT_MIN - $entry)) {
@@ -102,9 +108,13 @@ class PostTransaction
             Transaction::KIND_INCOME => $amount,
             Transaction::KIND_EXPENSE => -$amount,
             Transaction::KIND_TRANSFER => 0,
+            Transaction::KIND_ADJUSTMENT => $historicalImport && count($amounts) === 1 ? $amounts[0] : throw new EntriesDoNotBalance('kind'),
             default => throw new EntriesDoNotBalance('kind'),
         };
         if ($sum !== $expected || ($kind === Transaction::KIND_TRANSFER && count($amounts) < 2)) {
+            throw new EntriesDoNotBalance;
+        }
+        if ($kind === Transaction::KIND_ADJUSTMENT && abs($sum) !== $amount) {
             throw new EntriesDoNotBalance;
         }
         // En una transferencia la suma es cero por definición: además, lo que entra debe ser el importe de cabecera.

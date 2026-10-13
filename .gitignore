@@ -20,3 +20,7 @@ yarn-error.log
 /.idea
 /.vscode
 /storage/api-docs
+
+# Exportaciones de datos reales para el importador: nunca al repositorio.
+*flowt-export*.json
+/storage/app/import*/
