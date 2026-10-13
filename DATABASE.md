@@ -269,6 +269,7 @@ UUIDv7 generado por `HasUuidV7`. Operaciones financieras reales. No contiene bor
   - `currency`: código ISO 4217 de 3 caracteres en mayúsculas (CHAR 3).
   - `occurred_at`: timestamp con zona horaria (TIMESTAMPTZ), instante en que ocurrió la operación en UTC.
   - `category_id`: UUIDv7 nullable, clave foránea referenciando a `flowt_categories.id` (`restrictOnDelete`).
+  - `subscription_id`: UUIDv7 nullable, clave foránea referenciando a `flowt_subscriptions.id` (`restrictOnDelete`). Vínculo opcional de un gasto a una suscripción propia.
   - `source`: cadena (VARCHAR 30, por defecto `'manual'`), procedencia del registro.
   - `notes`: texto nullable (TEXT), notas adicionales (hasta 2000 caracteres).
   - `posted_at`: timestamp nullable con zona horaria (TIMESTAMPTZ), instante de contabilización.
@@ -283,6 +284,7 @@ UUIDv7 generado por `HasUuidV7`. Operaciones financieras reales. No contiene bor
   - Índice cronológico: `(user_id, occurred_at DESC, id DESC)`.
   - Índice por tipo: `(user_id, kind, occurred_at DESC)`.
   - Índice por categoría: `(category_id)`.
+  - Índice parcial por suscripción: `CREATE INDEX flowt_transactions_subscription_index ON flowt_transactions (subscription_id, occurred_at DESC) WHERE subscription_id IS NOT NULL;`.
 
 ### flowt_transaction_entries
 
@@ -379,6 +381,60 @@ Ninguna de estas tres magnitudes financieras se almacena como saldo o estado mut
 - **Aportación extra aplicada**: Una cartera se considera que ya ha recibido su aportación extra en un mes determinado si existe un registro en `flowt_wallet_extra_applications` para dicho mes cuyo movimiento permanezca con `status = 'posted'`. Si la nómina que aplicó la extra es anulada, la extra vuelve a estar disponible para ese mes inmediatamente.
 - **Compensación vigente (`TransactionCompensations`)**: Un enlace en `flowt_transaction_compensations` solo computa en `compensated_minor` y en `net_amount_minor` mientras **ambos** movimientos (el ingreso y el gasto) permanezcan con estado `posted`. Al anular cualquiera de los dos movimientos, el enlace deja de contar y el otro movimiento recupera automáticamente su disponible sin borrar la fila relacional. Quitar explícitamente un enlace (`DELETE /compensations/{other}`) elimina físicamente la fila en `flowt_transaction_compensations`.
 
+### flowt_subscriptions
+
+UUIDv7 generado por `HasUuidV7`. Almacena las suscripciones periódicas de cada usuario (Fase 7.4, ADR-0009).
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `wallet_id`: UUIDv7 nullable, clave foránea referenciando a `flowt_wallets.id` con restricción de borrado (`restrictOnDelete`). Cartera asignada explícitamente para imputar el gasto mensual. Nulo si se imputa a la cartera de suscripciones de la divisa.
+  - `name`: cadena obligatoria (VARCHAR 100), nombre del servicio o suscripción.
+  - `total_amount_minor`: entero grande (BIGINT), precio completo de la suscripción en unidades mínimas de la divisa (mayor o igual que 0).
+  - `user_amount_minor`: entero grande nullable (BIGINT), importe que paga el usuario en unidades mínimas si el gasto es compartido (entre 0 y `total_amount_minor`). Nulo si el usuario paga el total.
+  - `currency`: código ISO 4217 de 3 caracteres en mayúsculas (CHAR 3).
+  - `frequency`: cadena (VARCHAR 20), frecuencia del ciclo de cobro (`monthly`, `quarterly`, `semiannual`, `annual`). Restricción CHECK.
+  - `start_date`: fecha (DATE), fecha que ancla el ciclo de facturación.
+  - `payment_day`: entero corto (SMALLINT), día del mes en que se procesa el cobro (1–31). Restricción CHECK.
+  - `category`: cadena (VARCHAR 30), categoría de la suscripción (`streaming`, `musica`, `software`, `gaming`, `fitness`, `noticias`, `otros`). Restricción CHECK.
+  - `color`: cadena de 7 caracteres (CHAR 7), color hexadecimal (`#rrggbb`). Restricción CHECK.
+  - `is_active`: booleano (BOOLEAN por defecto `true`), estado activo o archivado.
+  - `cancel_effective_date`: fecha nullable (DATE), fecha a partir de la cual la baja programada se hace efectiva en el huso horario del usuario. Nulo si no está programada la baja.
+  - `created_at`, `updated_at`: timestamps con zona horaria (`timestampsTz`).
+  - `deleted_at`: timestamp nullable con zona horaria (`softDeletesTz`).
+- **Restricciones CHECK**:
+  - `flowt_subscriptions_frequency_check`: `CHECK (frequency IN ('monthly', 'quarterly', 'semiannual', 'annual'))`.
+  - `flowt_subscriptions_category_check`: `CHECK (category IN ('streaming', 'musica', 'software', 'gaming', 'fitness', 'noticias', 'otros'))`.
+  - `flowt_subscriptions_amount_check`: `CHECK (total_amount_minor >= 0 AND (user_amount_minor IS NULL OR (user_amount_minor >= 0 AND user_amount_minor <= total_amount_minor)))`.
+  - `flowt_subscriptions_payment_day_check`: `CHECK (payment_day BETWEEN 1 AND 31)`.
+  - `flowt_subscriptions_currency_check`: `CHECK (currency ~ '^[A-Z]{3}$')`.
+  - `flowt_subscriptions_color_check`: `CHECK (color ~ '^#[0-9a-f]{6}$')`.
+- **Índices**:
+  - Índice compuesto por usuario y estado activo: `(user_id, is_active)`.
+  - Índice por cartera: `(wallet_id)`.
+
+### flowt_user_settings
+
+Almacena las preferencias financieras y el PIN de privacidad de la interfaz de cada cuenta en Flowt (Fase 7.4, ADR-0009). Dispone de como máximo una fila por usuario; si no existe, la aplicación expone los valores por defecto sin persistirlos.
+
+- **Campos**:
+  - `user_id`: UUIDv7, clave primaria y clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `base_currency`: código ISO 4217 de 3 caracteres en mayúsculas (CHAR 3, por defecto `'EUR'`). Restricción CHECK.
+  - `period_start`: cadena (VARCHAR 10, por defecto `'1'`), inicio del periodo contable: `'payroll'` (día del movimiento de nómina) o un día fijo del mes del 1 al 28. Restricción CHECK.
+  - `weekly_hours`: entero corto nullable (SMALLINT), horas laborales semanales (1–80) para el cálculo del valor del tiempo. Restricción CHECK.
+  - `small_purchase_threshold_minor`: entero (INTEGER por defecto 1000), umbral en unidades mínimas (100–10000) por debajo del cual un gasto se considera compra pequeña. Restricción CHECK.
+  - `highlighted_figure`: cadena nullable (VARCHAR 128), identificador de la métrica destacada en el panel principal.
+  - `privacy_pin_hash`: cadena nullable (VARCHAR 255), hash del PIN numérico de 4 a 8 dígitos para ocultar saldos en la interfaz. Nulo si no está configurado.
+  - `failed_pin_attempts`: entero corto (SMALLINT por defecto 0), contador de intentos fallidos consecutivos de verificación, modificación o retirada de PIN. Restricción CHECK (`failed_pin_attempts >= 0`).
+  - `pin_locked_until`: timestamp nullable con zona horaria (TIMESTAMPTZ), instante hasta el cual el PIN permanece bloqueado tras alcanzar 5 fallos consecutivos (bloqueo de 5 minutos).
+  - `updated_at`: timestamp con zona horaria (TIMESTAMPTZ), instante de última modificación.
+- **Restricciones CHECK**:
+  - `flowt_user_settings_period_check`: `CHECK (period_start = 'payroll' OR period_start ~ '^([1-9]|1[0-9]|2[0-8])$')`.
+  - `flowt_user_settings_values_check`: `CHECK ((weekly_hours IS NULL OR weekly_hours BETWEEN 1 AND 80) AND small_purchase_threshold_minor BETWEEN 100 AND 10000 AND failed_pin_attempts >= 0)`.
+  - `flowt_user_settings_currency_check`: `CHECK (base_currency ~ '^[A-Z]{3}$')`.
+- **Restricciones e índices**:
+  - Clave primaria sobre `user_id`.
+
 ### Diferencias respecto al diseño de docs/database/database.md
 
 1. **Categorías añadidas**: Se incorpora la tabla `flowt_categories` y la columna `flowt_transactions.category_id`. El diseño preliminar de `docs/database/database.md` no contemplaba categorías en las transacciones (6.7); el inventario de la aplicación real (`docs/flowt/inventario-legacy.md`, colección `categorias`) acreditó su necesidad. Resuelto en Fase 7.1 (ADR-0007).
@@ -386,8 +442,8 @@ Ninguna de estas tres magnitudes financieras se almacena como saldo o estado mut
 3. **Reglas de subsanar integradas en carteras**: En lugar de la tabla independiente `flowt_wallet_support_rules` (diseño 6.5), la configuración de subsanar se modela directamente como columnas en `flowt_wallets` (`top_up_source_wallet_id`, `top_up_target_minor`). Resuelto en Fase 7.3 (ADR-0008).
 4. **Aportaciones extra por nómina**: Se añaden las columnas `extra_allocation_minor` y `extra_allocation_months` en `flowt_wallets` y la tabla relacional `flowt_wallet_extra_applications`, que no existían en el diseño preliminar de `docs/database/database.md`. Resuelto en Fase 7.3 (ADR-0008).
 5. **Compensaciones implementadas**: La tabla `flowt_transaction_compensations` (diseño 6.9) se encuentra ya implementada y operativa con soporte de agregación derivada y anulación no destructiva. Resuelto en Fase 7.3 (ADR-0008).
-6. **Campos pendientes en `flowt_transactions`**: La tabla no incluye todavía las claves foráneas `financial_account_id` (cuentas bancarias, 7.2), `subscription_id` (suscripciones, 7.4), `email_import_id` (correos bancarios, 7.5) ni `voids_transaction_id` (la anulación se gestiona mediante `status = 'voided'` y `voided_at`).
-7. **Tablas pendientes de entregas futuras**: Aún no existen en la base de datos `flowt_financial_accounts`, `flowt_subscriptions`, `flowt_email_imports`, `flowt_email_import_transactions` ni `flowt_user_settings`. No se edita `docs/database/database.md`, que se mantiene como diseño objetivo.
+6. **Campos pendientes en `flowt_transactions`**: La tabla no incluye todavía las claves foráneas `financial_account_id` (cuentas bancarias, 7.2) ni `email_import_id` (correos bancarios, 7.5). `subscription_id` se incorpora en la Fase 7.4 (ADR-0009). La anulación se gestiona mediante `status = 'voided'` y `voided_at` (en lugar de `voids_transaction_id`).
+7. **Tablas pendientes de entregas futuras**: Aún no existen en la base de datos `flowt_financial_accounts`, `flowt_email_imports` ni `flowt_email_import_transactions`. Las tablas `flowt_subscriptions` y `flowt_user_settings` se incorporan en la Fase 7.4 (ADR-0009). No se edita `docs/database/database.md`, que se mantiene como diseño objetivo.
 
 ### Disparador `flowt_transaction_entries_guard`
 
@@ -404,6 +460,6 @@ Migración `2026_10_13_110000`. Antes de insertar un asiento comprueba que su `u
 | Tablas Platform/Flowt/Zenith | Núcleo, invitaciones, auditoría y aplicaciones | Construcción incremental por fases |
 | outbox_messages (diseño 5.12) | producer, correlation_id, available_at | `outbox_messages` añade `producer`, `correlation_id` y `available_at` respecto al diseño preliminar de `docs/database/database.md` (5.12), permitiendo trazabilidad distribuida, módulo emisor explícito y reintentos de publicación con backoff. Resuelto en Fase 5 (ADR-0005) |
 | flowt_categories (diseño 6.7) | Tabla flowt_categories y category_id en flowt_transactions | Añadidas en Fase 7.1 (ADR-0007) para reflejar las categorías fijas y propias de la aplicación legacy |
-| Dependencias de Flowt (diseño 6.3, 6.5, 6.6, 6.9, 6.10, 6.11) | Cuentas bancarias, suscripciones y correos bancarios pendientes | Deudas, reglas de subsanar, aportaciones extra y compensaciones resueltas en Fase 7.3 (ADR-0008). Cuentas bancarias (7.2), suscripciones (7.4) y correos bancarios (7.5) en entregas sucesivas |
+| Dependencias de Flowt (diseño 6.3, 6.5, 6.6, 6.9, 6.10, 6.11) | Cuentas bancarias y correos bancarios pendientes | Deudas, reglas de subsanar, aportaciones extra y compensaciones resueltas en Fase 7.3 (ADR-0008). Suscripciones y ajustes resueltos en Fase 7.4 (ADR-0009). Cuentas bancarias (7.2) y correos bancarios (7.5) en entregas sucesivas |
 
 Consultar [decisiones](docs/decisions/README.md). El aislamiento de pruebas está implementado y verificado en la base `aether_backend_testing` con guardia en `tests/bootstrap.php`; nunca ejecutar `RefreshDatabase` contra la base de desarrollo.
