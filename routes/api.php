@@ -57,6 +57,8 @@ Route::prefix('v1/zenith')
         require __DIR__.'/zenith/exercises.php';
         require __DIR__.'/zenith/routines.php';
         require __DIR__.'/zenith/body-weight.php';
+        require __DIR__.'/zenith/workouts.php';
+        require __DIR__.'/zenith/stats.php';
     });
 
 // Flujos de acceso sin sesión previa.
