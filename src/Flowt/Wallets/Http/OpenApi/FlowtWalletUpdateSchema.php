@@ -14,5 +14,9 @@ use OpenApi\Attributes as OA;
     new OA\Property(property: 'goal_amount_minor', type: 'integer', format: 'int64', minimum: 0, maximum: 1000000000000, nullable: true),
     new OA\Property(property: 'cap_at_goal', type: 'boolean', default: false),
     new OA\Property(property: 'is_active', type: 'boolean', default: true),
+    new OA\Property(property: 'top_up_source_wallet_id', description: 'Otra cartera propia, activa, no eliminada y de la misma divisa, o null.', type: 'string', format: 'uuid', nullable: true),
+    new OA\Property(property: 'top_up_target_minor', description: 'Mínimo de saldo al subsanar.', type: 'integer', format: 'int64', minimum: 0, maximum: 1000000000000, nullable: true),
+    new OA\Property(property: 'extra_allocation_minor', description: 'Aportación extra al repartir automáticamente una nómina.', type: 'integer', format: 'int64', minimum: 0, maximum: 1000000000000, nullable: true),
+    new OA\Property(property: 'extra_allocation_months', type: 'array', maxItems: 12, uniqueItems: true, items: new OA\Items(type: 'integer', minimum: 1, maximum: 12), nullable: true),
 ])]
 class FlowtWalletUpdateSchema {}

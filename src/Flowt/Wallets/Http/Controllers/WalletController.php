@@ -8,8 +8,10 @@ use Flowt\Wallets\Actions\DeleteWallet;
 use Flowt\Wallets\Actions\ReorderWallets;
 use Flowt\Wallets\Actions\UpdateWallet;
 use Flowt\Wallets\Exceptions\WalletException;
+use Flowt\Wallets\Http\WalletResource;
 use Flowt\Wallets\Models\Wallet;
 use Flowt\Wallets\WalletBalances;
+use Flowt\Wallets\WalletDebts;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -19,7 +21,7 @@ use Platform\Identity\Models\User;
 #[OA\Tag(name: 'Flowt · Carteras', description: 'Carteras y saldos de la cuenta')]
 class WalletController
 {
-    public function __construct(private WalletBalances $balances) {}
+    public function __construct(private WalletBalances $balances, private WalletDebts $debts) {}
 
     #[OA\Get(path: '/api/v1/flowt/wallets', operationId: 'flowtWalletsIndex', summary: 'Listar carteras y totales por divisa', tags: ['Flowt · Carteras'], security: [['sessionCookie' => []]], parameters: [new OA\Parameter(name: 'include_inactive', in: 'query', schema: new OA\Schema(type: 'boolean', default: false))], responses: [new OA\Response(response: 200, description: 'Carteras de la cuenta', content: new OA\JsonContent(ref: '#/components/schemas/FlowtWalletList')), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin acceso a Flowt'), new OA\Response(response: 422, description: 'Filtro inválido')])]
     public function index(Request $request): JsonResponse
@@ -31,11 +33,12 @@ class WalletController
             ->when(! $request->boolean('include_inactive'), fn ($query) => $query->where('is_active', true))
             ->orderBy('sort_order')->orderBy('created_at')->orderBy('id')->get();
         $balances = $this->balances->forUser($user->id);
+        $debts = $this->debts->forUser($user->id);
         $totals = [];
         $data = [];
         foreach ($wallets as $wallet) {
             $balance = $balances[$wallet->id] ?? 0;
-            $data[] = $this->payload($wallet, $balance);
+            $data[] = WalletResource::make($wallet, $balance, $debts[$wallet->id] ?? null);
             $totals[$wallet->currency] = WalletBalances::sum([$totals[$wallet->currency] ?? 0, $balance]);
         }
         ksort($totals);
@@ -70,7 +73,7 @@ class WalletController
         return response()->json(['data' => $this->payload($model, $this->balances->forWallet($user->id, $model->id))]);
     }
 
-    #[OA\Patch(path: '/api/v1/flowt/wallets/{wallet}', operationId: 'flowtWalletsUpdate', summary: 'Editar, archivar o reactivar una cartera', description: 'La divisa es inmutable. Archivar está permitido con saldo.', tags: ['Flowt · Carteras'], security: [['sessionCookie' => []]], parameters: [new OA\Parameter(name: 'wallet', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))], requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/FlowtWalletUpdate')), responses: [new OA\Response(response: 200, description: 'Cartera actualizada', content: new OA\JsonContent(ref: '#/components/schemas/FlowtWalletResponse')), new OA\Response(response: 404, description: 'Cartera no encontrada'), new OA\Response(response: 422, description: 'Datos inválidos o tipo activo duplicado'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin acceso a Flowt')])]
+    #[OA\Patch(path: '/api/v1/flowt/wallets/{wallet}', operationId: 'flowtWalletsUpdate', summary: 'Editar, archivar o reactivar una cartera', description: 'La divisa es inmutable. Archivar con saldo está permitido, pero requiere saldar antes toda deuda como deudora o prestamista.', tags: ['Flowt · Carteras'], security: [['sessionCookie' => []]], parameters: [new OA\Parameter(name: 'wallet', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))], requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/FlowtWalletUpdate')), responses: [new OA\Response(response: 200, description: 'Cartera actualizada', content: new OA\JsonContent(ref: '#/components/schemas/FlowtWalletResponse')), new OA\Response(response: 404, description: 'Cartera no encontrada'), new OA\Response(response: 422, description: 'Datos inválidos, tipo activo duplicado o deuda pendiente'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin acceso a Flowt')])]
     public function update(Request $request, string $wallet, UpdateWallet $update): JsonResponse
     {
         /** @var User $user */
@@ -133,6 +136,11 @@ class WalletController
             'allocation_basis_points' => ['sometimes', 'nullable', $integer, 'integer', 'between:0,10000'],
             'goal_amount_minor' => ['sometimes', 'nullable', $integer, 'integer', 'min:0', 'max:'.config('flowt.max_amount_minor')],
             'cap_at_goal' => ['sometimes', 'required', 'boolean'],
+            'top_up_source_wallet_id' => ['sometimes', 'nullable', 'uuid'],
+            'top_up_target_minor' => ['sometimes', 'nullable', $integer, 'integer', 'min:0', 'max:'.config('flowt.max_amount_minor')],
+            'extra_allocation_minor' => ['sometimes', 'nullable', $integer, 'integer', 'min:0', 'max:'.config('flowt.max_amount_minor')],
+            'extra_allocation_months' => ['sometimes', 'nullable', 'array', 'list', 'max:12'],
+            'extra_allocation_months.*' => ['required', $integer, 'integer', 'between:1,12', 'distinct'],
         ];
         if ($updating) {
             $rules['is_active'] = ['sometimes', 'required', 'boolean'];
@@ -142,21 +150,17 @@ class WalletController
             'required' => 'El campo es obligatorio.', 'string' => 'El campo debe ser texto.',
             'min' => 'El campo no alcanza el mínimo permitido.', 'max' => 'El campo supera el máximo permitido.',
             'in' => 'El valor no está admitido.', 'integer' => 'El campo debe ser un entero.',
-            'between' => 'Los puntos básicos deben estar entre 0 y 10000.', 'boolean' => 'El campo debe ser verdadero o falso.',
+            'allocation_basis_points.between' => 'Los puntos básicos deben estar entre 0 y 10000.',
+            'extra_allocation_months.*.between' => 'Los meses deben estar entre 1 y 12.',
+            'extra_allocation_months.*.distinct' => 'Los meses no pueden repetirse.',
+            'boolean' => 'El campo debe ser verdadero o falso.',
         ]);
     }
 
     /** @return array<string, mixed> */
     private function payload(Wallet $wallet, int $balance): array
     {
-        return [
-            'id' => $wallet->id, 'name' => $wallet->name, 'currency' => $wallet->currency,
-            'wallet_type' => $wallet->wallet_type, 'allocation_type' => $wallet->allocation_type,
-            'fixed_allocation_minor' => $wallet->fixed_allocation_minor, 'allocation_basis_points' => $wallet->allocation_basis_points,
-            'goal_amount_minor' => $wallet->goal_amount_minor, 'cap_at_goal' => $wallet->cap_at_goal,
-            'sort_order' => $wallet->sort_order, 'is_active' => $wallet->is_active, 'balance_minor' => $balance,
-            'created_at' => $wallet->created_at->toISOString(), 'updated_at' => $wallet->updated_at->toISOString(),
-        ];
+        return WalletResource::make($wallet, $balance, $this->debts->forUser($wallet->user_id)[$wallet->id] ?? null);
     }
 
     /** @param Closure(): JsonResponse $operation */
