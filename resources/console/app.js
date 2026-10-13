@@ -3081,7 +3081,7 @@ async function loadFlowtWallets() {
     clearNode(tbody);
     tbody.appendChild(
       el('tr', {
-        children: [el('td', { attrs: { colspan: '8' }, text: 'Cargando carteras...' })],
+        children: [el('td', { attrs: { colspan: '9' }, text: 'Cargando carteras...' })],
       })
     );
   }
@@ -3099,7 +3099,7 @@ async function loadFlowtWallets() {
       clearNode(tbody);
       tbody.appendChild(
         el('tr', {
-          children: [el('td', { attrs: { colspan: '8' }, className: 'text-warning', text: msg })],
+          children: [el('td', { attrs: { colspan: '9' }, className: 'text-warning', text: msg })],
         })
       );
     }
@@ -3115,7 +3115,7 @@ async function loadFlowtWallets() {
       clearNode(tbody);
       tbody.appendChild(
         el('tr', {
-          children: [el('td', { attrs: { colspan: '8' }, className: 'text-danger', text: 'Error al consultar las carteras.' })],
+          children: [el('td', { attrs: { colspan: '9' }, className: 'text-danger', text: 'Error al consultar las carteras.' })],
         })
       );
     }
@@ -3125,6 +3125,10 @@ async function loadFlowtWallets() {
   state.flowt.wallets = res.data.data;
   renderFlowtWalletsTotals(res.data.meta?.totals || []);
   renderFlowtWalletsTable(state.flowt.wallets);
+  if (!state.flowt.editingWalletId) {
+    const currencySelect = document.getElementById('wallet-form-currency');
+    updateTopUpSourceOptions(currencySelect ? currencySelect.value : 'EUR');
+  }
 }
 
 function renderFlowtWalletsTotals(totals) {
@@ -3163,7 +3167,7 @@ function renderFlowtWalletsTable(wallets) {
   if (!Array.isArray(wallets) || wallets.length === 0) {
     tbody.appendChild(
       el('tr', {
-        children: [el('td', { attrs: { colspan: '8' }, text: 'No hay carteras registradas.' })],
+        children: [el('td', { attrs: { colspan: '9' }, text: 'No hay carteras registradas.' })],
       })
     );
     return;
@@ -3237,12 +3241,26 @@ function renderFlowtWalletsTable(wallets) {
       children: [el('strong', { text: formatCurrency(wallet.balance_minor, wallet.currency) })],
     });
 
-    // 7. Estado
+    // 7. Deuda
+    let debtNode;
+    if (wallet.debt && wallet.debt.outstanding_minor !== undefined && wallet.debt.outstanding_minor !== null) {
+      const debtAmount = formatCurrency(wallet.debt.outstanding_minor, wallet.currency);
+      const lenderName = wallet.debt.lender_wallet_name || 'otra cartera';
+      debtNode = el('span', {
+        className: 'text-warning font-bold',
+        text: `Debe ${debtAmount} a ${lenderName}`,
+      });
+    } else {
+      debtNode = el('span', { className: 'text-muted', text: '—' });
+    }
+    const tdDebt = el('td', { children: [debtNode] });
+
+    // 8. Estado
     const tdStatus = el('td', {
       children: [createBadge(wallet.is_active ? 'active' : 'revoked', wallet.is_active ? 'Activa' : 'Archivada')],
     });
 
-    // 8. Acciones
+    // 9. Acciones
     const tdActions = el('td', { className: 'text-right' });
     const actionsWrapper = el('div', { className: 'table-actions' });
 
@@ -3285,6 +3303,57 @@ function renderFlowtWalletsTable(wallets) {
         });
       }
       actionsWrapper.appendChild(btnDown);
+    }
+
+    // Subsanar
+    if (wallet.top_up_target_minor !== null && wallet.top_up_target_minor !== undefined && Number(wallet.balance_minor) < Number(wallet.top_up_target_minor)) {
+      const diffCents = wallet.top_up_target_minor - wallet.balance_minor;
+      const diffFormatted = formatCurrency(diffCents, wallet.currency);
+      const btnTopUp = el('button', {
+        className: 'btn btn-xs btn-outline',
+        text: 'Subsanar',
+        attrs: { type: 'button' },
+      });
+      btnTopUp.addEventListener('click', async () => {
+        if (!confirm(`¿Subsanar la cartera "${wallet.name}"? Se traspasarán ${diffFormatted}.`)) return;
+        const res = await apiFetch(`/api/v1/flowt/wallets/${wallet.id}/top-up`, { method: 'POST' });
+        if (res.ok) {
+          showAlert('success', 'Cartera subsanada correctamente.');
+          await loadFlowtWallets();
+        } else if (res.status === 422 || res.status === 409) {
+          await loadFlowtWallets();
+          const msg = res.data?.errors?.wallet?.[0] || res.data?.message || 'No se pudo subsanar la cartera.';
+          if (res.status === 422) {
+            showAlert('warning', msg);
+          }
+        }
+      });
+      actionsWrapper.appendChild(btnTopUp);
+    }
+
+    // Saldar deuda
+    if (wallet.debt !== null && wallet.debt !== undefined) {
+      const debtAmount = formatCurrency(wallet.debt.outstanding_minor, wallet.currency);
+      const btnSettle = el('button', {
+        className: 'btn btn-xs btn-outline',
+        text: 'Saldar deuda',
+        attrs: { type: 'button' },
+      });
+      btnSettle.addEventListener('click', async () => {
+        if (!confirm(`¿Saldar la deuda de "${wallet.name}" por importe de ${debtAmount}?`)) return;
+        const res = await apiFetch(`/api/v1/flowt/wallets/${wallet.id}/debt/settle`, { method: 'POST' });
+        if (res.ok) {
+          showAlert('success', 'Deuda saldada correctamente.');
+          await loadFlowtWallets();
+        } else if (res.status === 422 || res.status === 409) {
+          await loadFlowtWallets();
+          const msg = res.data?.errors?.wallet?.[0] || res.data?.message || 'No se pudo saldar la deuda.';
+          if (res.status === 422) {
+            showAlert('warning', msg);
+          }
+        }
+      });
+      actionsWrapper.appendChild(btnSettle);
     }
 
     // Editar
@@ -3360,6 +3429,7 @@ function renderFlowtWalletsTable(wallets) {
     tr.appendChild(tdAllocation);
     tr.appendChild(tdGoal);
     tr.appendChild(tdBalance);
+    tr.appendChild(tdDebt);
     tr.appendChild(tdStatus);
     tr.appendChild(tdActions);
     tbody.appendChild(tr);
@@ -3378,12 +3448,46 @@ async function reorderActiveWallets(activeWallets) {
   }
 }
 
+function updateTopUpSourceOptions(selectedCurrency, currentSourceWalletId = null, excludeWalletId = null) {
+  const select = document.getElementById('wallet-form-top-up-source');
+  if (!select) return;
+
+  const currentVal = currentSourceWalletId !== null ? currentSourceWalletId : select.value;
+  clearNode(select);
+  select.appendChild(el('option', { text: 'Automática', attrs: { value: '' } }));
+
+  const activeWallets = (state.flowt.wallets || []).filter((w) => {
+    if (!w.is_active) return false;
+    if (excludeWalletId && w.id === excludeWalletId) return false;
+    if (selectedCurrency && w.currency !== selectedCurrency) return false;
+    return true;
+  });
+
+  activeWallets.forEach((w) => {
+    const opt = el('option', {
+      text: `${w.name} (${formatCurrency(w.balance_minor, w.currency)})`,
+      attrs: { value: w.id },
+    });
+    if (w.id === currentVal) opt.selected = true;
+    select.appendChild(opt);
+  });
+}
+
 function setupFlowtWalletForm() {
   const form = document.getElementById('form-flowt-wallet');
   const allocSelect = document.getElementById('wallet-form-allocation-type');
   const fixedGroup = document.getElementById('group-wallet-fixed-allocation');
   const percentGroup = document.getElementById('group-wallet-percentage-allocation');
   const btnCancel = document.getElementById('btn-cancel-edit-wallet');
+  const currencySelect = document.getElementById('wallet-form-currency');
+
+  if (currencySelect) {
+    currencySelect.addEventListener('change', () => {
+      if (!state.flowt.editingWalletId) {
+        updateTopUpSourceOptions(currencySelect.value);
+      }
+    });
+  }
 
   function updateAllocationFields() {
     const val = allocSelect ? allocSelect.value : 'none';
@@ -3449,6 +3553,40 @@ function setupFlowtWalletForm() {
         goal_amount_minor = gRes.cents;
       }
 
+      let top_up_target_minor = null;
+      const topUpTargetText = form.top_up_target?.value?.trim();
+      if (topUpTargetText) {
+        const tRes = parseMoneyToCents(topUpTargetText, { fieldName: 'saldo mínimo' });
+        if (!tRes.valid) {
+          setFormErrors(form, { top_up_target_minor: [tRes.error] });
+          return;
+        }
+        top_up_target_minor = tRes.cents;
+      }
+
+      const top_up_source_wallet_id = form.top_up_source_wallet_id?.value || null;
+
+      let extra_allocation_minor = null;
+      const extraAllocText = form.extra_allocation?.value?.trim();
+      if (extraAllocText) {
+        const eRes = parseMoneyToCents(extraAllocText, { fieldName: 'aportación extra' });
+        if (!eRes.valid) {
+          setFormErrors(form, { extra_allocation_minor: [eRes.error] });
+          return;
+        }
+        extra_allocation_minor = eRes.cents;
+      }
+
+      const checkedMonths = [];
+      const monthCheckboxes = document.querySelectorAll('#wallet-form-extra-months-container input[type="checkbox"]:checked');
+      monthCheckboxes.forEach((cb) => {
+        const num = parseInt(cb.value, 10);
+        if (!isNaN(num) && num >= 1 && num <= 12) {
+          checkedMonths.push(num);
+        }
+      });
+      const extra_allocation_months = checkedMonths.length > 0 ? checkedMonths : null;
+
       let res;
       if (isEditing) {
         const payload = {
@@ -3459,6 +3597,10 @@ function setupFlowtWalletForm() {
           allocation_basis_points,
           goal_amount_minor,
           cap_at_goal,
+          top_up_target_minor,
+          top_up_source_wallet_id,
+          extra_allocation_minor,
+          extra_allocation_months,
         };
         res = await apiFetch(`/api/v1/flowt/wallets/${state.flowt.editingWalletId}`, {
           method: 'PATCH',
@@ -3474,6 +3616,10 @@ function setupFlowtWalletForm() {
           allocation_basis_points,
           goal_amount_minor,
           cap_at_goal,
+          top_up_target_minor,
+          top_up_source_wallet_id,
+          extra_allocation_minor,
+          extra_allocation_months,
         };
         res = await apiFetch('/api/v1/flowt/wallets', {
           method: 'POST',
@@ -3541,6 +3687,28 @@ function startEditWallet(wallet) {
     capCheckbox.checked = Boolean(wallet.cap_at_goal);
   }
 
+  const topUpTargetInput = document.getElementById('wallet-form-top-up-target');
+  if (topUpTargetInput) {
+    topUpTargetInput.value = wallet.top_up_target_minor !== null && wallet.top_up_target_minor !== undefined
+      ? (wallet.top_up_target_minor / 100).toFixed(2).replace('.', ',')
+      : '';
+  }
+
+  updateTopUpSourceOptions(wallet.currency, wallet.top_up_source_wallet_id, wallet.id);
+
+  const extraAllocInput = document.getElementById('wallet-form-extra-allocation');
+  if (extraAllocInput) {
+    extraAllocInput.value = wallet.extra_allocation_minor !== null && wallet.extra_allocation_minor !== undefined
+      ? (wallet.extra_allocation_minor / 100).toFixed(2).replace('.', ',')
+      : '';
+  }
+
+  const months = Array.isArray(wallet.extra_allocation_months) ? wallet.extra_allocation_months : [];
+  const monthCheckboxes = document.querySelectorAll('#wallet-form-extra-months-container input[type="checkbox"]');
+  monthCheckboxes.forEach((cb) => {
+    cb.checked = months.includes(Number(cb.value));
+  });
+
   const allocSelect = document.getElementById('wallet-form-allocation-type');
   if (allocSelect) {
     allocSelect.dispatchEvent(new Event('change'));
@@ -3566,6 +3734,16 @@ function cancelEditWallet() {
   if (btnCancel) btnCancel.classList.add('hidden');
   if (currencySelect) currencySelect.disabled = false;
   if (currencyHint) currencyHint.classList.add('hidden');
+
+  const topUpTargetInput = document.getElementById('wallet-form-top-up-target');
+  if (topUpTargetInput) topUpTargetInput.value = '';
+  const extraAllocInput = document.getElementById('wallet-form-extra-allocation');
+  if (extraAllocInput) extraAllocInput.value = '';
+  const monthCheckboxes = document.querySelectorAll('#wallet-form-extra-months-container input[type="checkbox"]');
+  monthCheckboxes.forEach((cb) => {
+    cb.checked = false;
+  });
+  updateTopUpSourceOptions(currencySelect ? currencySelect.value : 'EUR', null, null);
 
   const allocSelect = document.getElementById('wallet-form-allocation-type');
   if (allocSelect) {
@@ -4440,6 +4618,10 @@ async function loadFlowtTransactions(page = 1) {
       className: amountClass,
       children: [el('strong', { text: amountText })],
     });
+    if (tx.compensated_minor && Number(tx.compensated_minor) > 0) {
+      const compStr = `Compensado ${formatCurrency(tx.compensated_minor, tx.currency)} · neto ${formatCurrency(tx.net_amount_minor, tx.currency)}`;
+      tdAmount.appendChild(el('div', { className: 'text-xs text-muted', text: compStr }));
+    }
 
     // 6. Carteras afectadas (con signo)
     const tdEntries = el('td');
@@ -4470,6 +4652,16 @@ async function loadFlowtTransactions(page = 1) {
       tdActions.appendChild(el('span', { className: 'text-xs text-muted', text: '—' }));
     } else {
       const actionsWrapper = el('div', { className: 'table-actions' });
+
+      if (tx.kind === 'income' || tx.kind === 'expense') {
+        const btnCompensate = el('button', {
+          className: 'btn btn-xs btn-outline',
+          text: 'Compensar',
+          attrs: { type: 'button' },
+        });
+        btnCompensate.addEventListener('click', () => openCompensateModal(tx));
+        actionsWrapper.appendChild(btnCompensate);
+      }
 
       const btnEdit = el('button', {
         className: 'btn btn-xs btn-outline',
@@ -4511,6 +4703,7 @@ function openEditTransactionModal(tx) {
   const dateInput = document.getElementById('edit-tx-occurred-at');
   const kindInput = document.getElementById('edit-tx-kind');
   const catGroup = document.getElementById('group-edit-tx-category');
+  const notesInput = document.getElementById('edit-tx-notes');
 
   if (!modal || !form) return;
 
@@ -4590,6 +4783,308 @@ function openVoidTransactionModal(tx) {
   });
 
   modal.classList.remove('hidden');
+}
+
+// -----------------------------------------------------------------------------
+// Modal de Compensaciones (Fase 7.3)
+// -----------------------------------------------------------------------------
+
+let currentCompensatingTx = null;
+let currentCompensatingCandidateRows = [];
+
+async function openCompensateModal(tx) {
+  currentCompensatingTx = tx;
+  currentCompensatingCandidateRows = [];
+
+  const modal = document.getElementById('modal-compensate-transaction');
+  const baseSummary = document.getElementById('compensate-base-summary');
+  const currentList = document.getElementById('compensate-current-list');
+  const candContainer = document.getElementById('compensate-candidates-container');
+  const errorEl = document.getElementById('compensate-modal-error');
+
+  if (!modal || !baseSummary || !currentList || !candContainer) return;
+
+  if (errorEl) errorEl.textContent = '';
+
+  // 1. Movimiento base
+  clearNode(baseSummary);
+  const kindLabels = {
+    income: 'Ingreso',
+    expense: 'Gasto',
+    transfer: 'Transferencia',
+  };
+  const baseFields = [
+    { label: 'Concepto', value: tx.concept },
+    { label: 'Tipo', value: kindLabels[tx.kind] || tx.kind },
+    { label: 'Importe', value: formatCurrency(tx.amount_minor, tx.currency) },
+    { label: 'Disponible', value: formatCurrency(tx.net_amount_minor, tx.currency), isBold: true },
+  ];
+  baseFields.forEach((item) => {
+    baseSummary.appendChild(
+      el('div', {
+        className: 'detail-row',
+        children: [
+          el('div', { className: 'detail-label', text: item.label }),
+          el('div', {
+            className: 'detail-value',
+            children: item.isBold
+              ? [el('strong', { className: 'text-success', text: item.value })]
+              : [el('span', { text: item.value })],
+          }),
+        ],
+      })
+    );
+  });
+
+  // 2. Compensaciones actuales
+  clearNode(currentList);
+  const compensations = Array.isArray(tx.compensations) ? tx.compensations : [];
+  if (compensations.length === 0) {
+    currentList.appendChild(el('p', { className: 'text-xs text-muted', text: 'No tiene compensaciones aplicadas.' }));
+  } else {
+    const compTable = el('table', { className: 'table' });
+    const compThead = el('thead', {
+      children: [
+        el('tr', {
+          children: [
+            el('th', { text: 'Movimiento' }),
+            el('th', { text: 'Importe compensado' }),
+            el('th', { className: 'text-right', text: 'Acción' }),
+          ],
+        }),
+      ],
+    });
+    const compTbody = el('tbody');
+    compensations.forEach((c) => {
+      const tr = el('tr');
+      const tdConcept = el('td', {
+        children: [
+          el('strong', { text: c.concept }),
+          el('div', { className: 'text-xs text-muted font-mono', text: `ID: ${c.transaction_id}` }),
+        ],
+      });
+      const tdAmount = el('td', {
+        children: [el('strong', { text: formatCurrency(c.amount_minor, tx.currency) })],
+      });
+      const tdAction = el('td', { className: 'text-right' });
+      const btnRemove = el('button', {
+        className: 'btn btn-xs btn-danger-outline',
+        text: 'Quitar',
+        attrs: { type: 'button' },
+      });
+      btnRemove.addEventListener('click', async () => {
+        if (!confirm(`¿Quitar la compensación con "${c.concept}"?`)) return;
+        const res = await apiFetch(`/api/v1/flowt/transactions/${tx.id}/compensations/${c.transaction_id}`, {
+          method: 'DELETE',
+        });
+        if (res.ok) {
+          showAlert('info', 'Compensación eliminada.');
+          const updatedTx = res.data?.data || res.data;
+          await loadFlowtTransactions(state.pagination.transactions.page);
+          await loadFlowtWallets();
+          openCompensateModal(updatedTx);
+        }
+      });
+      tdAction.appendChild(btnRemove);
+      tr.appendChild(tdConcept);
+      tr.appendChild(tdAmount);
+      tr.appendChild(tdAction);
+      compTbody.appendChild(tr);
+    });
+    compTable.appendChild(compThead);
+    compTable.appendChild(compTbody);
+
+    const compWrapper = el('div', { className: 'table-responsive' });
+    compWrapper.appendChild(compTable);
+    currentList.appendChild(compWrapper);
+  }
+
+  // 3. Movimientos candidatos
+  clearNode(candContainer);
+  candContainer.appendChild(el('p', { className: 'text-xs text-muted', text: 'Cargando movimientos candidatos...' }));
+
+  modal.classList.remove('hidden');
+
+  const candRes = await apiFetch(`/api/v1/flowt/transactions?compensable_with=${tx.id}&per_page=50`);
+  clearNode(candContainer);
+
+  if (!candRes.ok || !Array.isArray(candRes.data?.data)) {
+    candContainer.appendChild(el('p', { className: 'text-xs text-danger', text: 'Error al consultar movimientos candidatos.' }));
+    return;
+  }
+
+  const candidates = candRes.data.data;
+  if (candidates.length === 0) {
+    candContainer.appendChild(el('p', { className: 'text-xs text-muted', text: 'No hay movimientos candidatos disponibles para compensar.' }));
+    return;
+  }
+
+  const candTable = el('table', { className: 'table' });
+  const candThead = el('thead', {
+    children: [
+      el('tr', {
+        children: [
+          el('th', { text: 'Fecha' }),
+          el('th', { text: 'Concepto' }),
+          el('th', { text: 'Disponible' }),
+          el('th', { text: 'Importe' }),
+          el('th', { className: 'text-right', text: 'Acción' }),
+        ],
+      }),
+    ],
+  });
+  const candTbody = el('tbody');
+
+  candidates.forEach((cand) => {
+    const tr = el('tr');
+    const tdDate = el('td', { text: formatDate(cand.occurred_at) });
+    const tdConcept = el('td', {
+      children: [
+        el('strong', { text: cand.concept }),
+        el('div', { className: 'text-xs text-muted font-mono', text: `ID: ${cand.id}` }),
+      ],
+    });
+    const tdDisp = el('td', {
+      children: [el('strong', { text: formatCurrency(cand.net_amount_minor, cand.currency) })],
+    });
+
+    const tdInput = el('td');
+    const inputAmount = el('input', {
+      className: 'form-control form-control-sm w-140',
+      attrs: {
+        type: 'text',
+        placeholder: '0,00',
+        'aria-label': `Importe a compensar para ${cand.concept}`,
+      },
+    });
+    tdInput.appendChild(inputAmount);
+
+    const tdAction = el('td', { className: 'text-right' });
+    const btnFill = el('button', {
+      className: 'btn btn-xs btn-outline',
+      text: 'Rellenar',
+      attrs: { type: 'button' },
+    });
+
+    const rowObj = { cand, input: inputAmount };
+    currentCompensatingCandidateRows.push(rowObj);
+
+    btnFill.addEventListener('click', () => {
+      let otherAllocatedCents = 0;
+      currentCompensatingCandidateRows.forEach((r) => {
+        if (r.cand.id !== cand.id) {
+          const val = r.input.value.trim();
+          if (val) {
+            const p = parseMoneyToCents(val, { allowEmpty: true, fieldName: 'importe' });
+            if (p.valid && p.cents > 0) {
+              otherAllocatedCents += p.cents;
+            }
+          }
+        }
+      });
+
+      const remainingBaseCents = Math.max(0, currentCompensatingTx.net_amount_minor - otherAllocatedCents);
+      const fillCents = Math.min(cand.net_amount_minor, remainingBaseCents);
+      inputAmount.value = (fillCents / 100).toFixed(2).replace('.', ',');
+      if (errorEl) errorEl.textContent = '';
+    });
+
+    inputAmount.addEventListener('input', () => {
+      if (errorEl) errorEl.textContent = '';
+    });
+
+    tdAction.appendChild(btnFill);
+
+    tr.appendChild(tdDate);
+    tr.appendChild(tdConcept);
+    tr.appendChild(tdDisp);
+    tr.appendChild(tdInput);
+    tr.appendChild(tdAction);
+    candTbody.appendChild(tr);
+  });
+
+  candTable.appendChild(candThead);
+  candTable.appendChild(candTbody);
+
+  const candWrapper = el('div', { className: 'table-responsive' });
+  candWrapper.appendChild(candTable);
+  candContainer.appendChild(candWrapper);
+}
+
+function setupCompensateModalEvents() {
+  const btnSubmit = document.getElementById('btn-submit-compensate');
+  if (!btnSubmit) return;
+
+  btnSubmit.addEventListener('click', async () => {
+    const errorEl = document.getElementById('compensate-modal-error');
+    if (errorEl) errorEl.textContent = '';
+
+    if (!currentCompensatingTx) return;
+
+    const allocations = [];
+    let totalAllocatedCents = 0;
+
+    for (const r of currentCompensatingCandidateRows) {
+      const val = r.input.value.trim();
+      if (!val) continue;
+
+      const pRes = parseMoneyToCents(val, { allowEmpty: false, fieldName: 'importe' });
+      if (!pRes.valid || pRes.cents <= 0) {
+        if (errorEl) {
+          errorEl.textContent = `El importe para "${r.cand.concept}" no es válido o debe ser mayor que cero.`;
+        }
+        return;
+      }
+
+      const cents = pRes.cents;
+      if (cents > r.cand.net_amount_minor) {
+        const enteredFmt = formatCurrency(cents, currentCompensatingTx.currency);
+        const dispFmt = formatCurrency(r.cand.net_amount_minor, r.cand.currency);
+        if (errorEl) {
+          errorEl.textContent = `El importe para "${r.cand.concept}" (${enteredFmt}) supera su disponible (${dispFmt}).`;
+        }
+        return;
+      }
+
+      totalAllocatedCents += cents;
+      allocations.push({
+        transaction_id: r.cand.id,
+        amount_minor: cents,
+      });
+    }
+
+    if (allocations.length === 0) {
+      if (errorEl) {
+        errorEl.textContent = 'Introduce un importe en al menos un movimiento candidato para compensar.';
+      }
+      return;
+    }
+
+    if (totalAllocatedCents > currentCompensatingTx.net_amount_minor) {
+      const totalFmt = formatCurrency(totalAllocatedCents, currentCompensatingTx.currency);
+      const baseDispFmt = formatCurrency(currentCompensatingTx.net_amount_minor, currentCompensatingTx.currency);
+      if (errorEl) {
+        errorEl.textContent = `La suma de las compensaciones (${totalFmt}) supera el disponible del movimiento base (${baseDispFmt}).`;
+      }
+      return;
+    }
+
+    const res = await apiFetch(`/api/v1/flowt/transactions/${currentCompensatingTx.id}/compensations`, {
+      method: 'POST',
+      body: { allocations },
+    });
+
+    if (res.ok) {
+      showAlert('success', 'Compensación guardada correctamente.');
+      const updatedTx = res.data?.data || res.data;
+      await loadFlowtTransactions(state.pagination.transactions.page);
+      await loadFlowtWallets();
+      openCompensateModal(updatedTx);
+    } else if (res.status === 422) {
+      const errorMsg = res.data?.message || (res.data?.errors ? Object.values(res.data.errors).flat().join(' ') : 'Error de validación al guardar la compensación.');
+      if (errorEl) errorEl.textContent = errorMsg;
+    }
+  });
 }
 
 // -----------------------------------------------------------------------------
@@ -4736,6 +5231,7 @@ function setupGlobalEvents() {
   setupFlowtWalletForm();
   setupFlowtCategoryForm();
   setupFlowtTransactionForm();
+  setupCompensateModalEvents();
 
   // Filtros y paginación en Notificaciones
   document.getElementById('form-filter-notifications')?.addEventListener('submit', (e) => {
