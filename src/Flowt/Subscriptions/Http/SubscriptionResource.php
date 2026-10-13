@@ -12,6 +12,12 @@ class SubscriptionResource
     {
         $active = SubscriptionMath::isEffectivelyActive($subscription, $today);
 
+        // Un cobro en la fecha de baja o posterior ya no se producirá.
+        $next = $active ? SubscriptionMath::nextCharge($subscription, $today) : null;
+        if ($next !== null && $subscription->cancel_effective_date !== null && $next >= $subscription->cancel_effective_date->format('Y-m-d')) {
+            $next = null;
+        }
+
         return [
             'id' => $subscription->id, 'name' => $subscription->name,
             'total_amount_minor' => $subscription->total_amount_minor,
@@ -21,7 +27,7 @@ class SubscriptionResource
             'is_active' => $subscription->is_active, 'cancel_effective_date' => $subscription->cancel_effective_date?->format('Y-m-d'),
             'effectively_active' => $active, 'wallet_id' => $subscription->wallet_id, 'wallet_name' => $subscription->wallet?->name,
             'monthly_equivalent_minor' => SubscriptionMath::monthlyTotalMinor([$subscription]),
-            'next_charge_date' => $active ? SubscriptionMath::nextCharge($subscription, $today) : null,
+            'next_charge_date' => $next,
             'created_at' => $subscription->created_at->copy()->utc()->toISOString(),
             'updated_at' => $subscription->updated_at->copy()->utc()->toISOString(),
         ];

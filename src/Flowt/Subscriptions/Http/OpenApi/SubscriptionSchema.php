@@ -31,9 +31,16 @@ use OpenApi\Attributes as OA;
 #[OA\Schema(schema: 'FlowtSubscriptionListResponse', type: 'object', required: ['data', 'meta'], properties: [
     new OA\Property(property: 'data', type: 'array', items: new OA\Items(ref: '#/components/schemas/FlowtSubscription')),
     new OA\Property(property: 'meta', type: 'object', required: ['monthly_total_minor', 'yearly_total_minor', 'count_active'], properties: [
-        new OA\Property(property: 'monthly_total_minor', type: 'integer', format: 'int64', description: 'Activas: suma en doceavos y un único redondeo final'),
-        new OA\Property(property: 'yearly_total_minor', type: 'integer', format: 'int64', description: 'Activas: importe del usuario por cobros al año, sin redondeo'),
-        new OA\Property(property: 'count_active', type: 'integer'),
+        new OA\Property(property: 'monthly_total_minor', type: 'integer', format: 'int64', description: 'Activas en la divisa base: suma en doceavos y un único redondeo final'),
+        new OA\Property(property: 'yearly_total_minor', type: 'integer', format: 'int64', description: 'Activas en la divisa base: importe del usuario por cobros al año, sin redondeo'),
+        new OA\Property(property: 'count_active', type: 'integer', description: 'Activas de todas las divisas'),
+        new OA\Property(property: 'currency', type: 'string', description: 'Divisa base: la de monthly_total_minor y yearly_total_minor'),
+        new OA\Property(property: 'totals', type: 'array', description: 'Totales de las activas, separados por divisa', items: new OA\Items(type: 'object', required: ['currency', 'monthly_total_minor', 'yearly_total_minor', 'count_active'], properties: [
+            new OA\Property(property: 'currency', type: 'string'),
+            new OA\Property(property: 'monthly_total_minor', type: 'integer', format: 'int64'),
+            new OA\Property(property: 'yearly_total_minor', type: 'integer', format: 'int64'),
+            new OA\Property(property: 'count_active', type: 'integer'),
+        ])),
     ]),
 ])]
 #[OA\Schema(schema: 'FlowtSubscriptionUpcomingResponse', type: 'object', required: ['data'], properties: [

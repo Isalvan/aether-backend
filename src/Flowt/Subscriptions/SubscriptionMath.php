@@ -32,26 +32,28 @@ class SubscriptionMath
         return $sum;
     }
 
+    /**
+     * Primer cobro en o después de `$from` que cae en un mes del ciclo y nunca antes de la fecha de inicio.
+     * A diferencia de la app original, no devuelve fechas anteriores al inicio ni una fecha ficticia de respaldo.
+     */
     public static function nextCharge(Subscription $subscription, string $from, bool $includeFrom = true): string
     {
-        $date = new DateTimeImmutable($from, new DateTimeZone('UTC'));
-        $month = $date->modify('first day of this month');
-        $start = $subscription->start_date;
-        $anchor = (int) $start->format('Y') * 12 + (int) $start->format('n');
+        $start = $subscription->start_date->format('Y-m-d');
+        $anchor = (int) substr($start, 0, 4) * 12 + (int) substr($start, 5, 2) - 1;
         $frequency = Subscription::FREQUENCY_MONTHS[$subscription->frequency];
-        for ($i = 0; $i < 120; $i++) {
-            $distance = (int) $month->format('Y') * 12 + (int) $month->format('n') - $anchor;
-            if ($distance >= 0 && $distance % $frequency === 0) {
-                $day = min($subscription->payment_day, (int) $month->format('t'));
-                $charge = $month->setDate((int) $month->format('Y'), (int) $month->format('n'), $day)->format('Y-m-d');
-                if ($charge > $from || ($includeFrom && $charge === $from)) {
-                    return $charge;
-                }
-            }
-            $month = $month->modify('+1 month');
+        if ($from < $start) {
+            [$from, $includeFrom] = [$start, true];
         }
-
-        return $date->modify('+10 years')->format('Y-m-d');
+        $index = (int) substr($from, 0, 4) * 12 + (int) substr($from, 5, 2) - 1;
+        $index += ($frequency - ($index - $anchor) % $frequency) % $frequency;
+        for (; ; $index += $frequency) {
+            [$year, $month] = [intdiv($index, 12), $index % 12 + 1];
+            $day = min($subscription->payment_day, (int) (new DateTimeImmutable(sprintf('%04d-%02d-01', $year, $month), new DateTimeZone('UTC')))->format('t'));
+            $charge = sprintf('%04d-%02d-%02d', $year, $month, $day);
+            if ($charge > $from || ($includeFrom && $charge === $from)) {
+                return $charge;
+            }
+        }
     }
 
     public static function isEffectivelyActive(Subscription $subscription, string $today): bool

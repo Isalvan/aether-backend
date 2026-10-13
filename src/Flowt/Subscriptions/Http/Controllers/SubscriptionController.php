@@ -3,6 +3,7 @@
 namespace Flowt\Subscriptions\Http\Controllers;
 
 use DateTimeImmutable;
+use Flowt\Settings\Models\FlowtSettings;
 use Flowt\Subscriptions\Actions\CreateSubscription;
 use Flowt\Subscriptions\Actions\DeleteSubscription;
 use Flowt\Subscriptions\Actions\UpdateSubscription;
@@ -32,13 +33,19 @@ class SubscriptionController
         $all = Subscription::query()->where('user_id', $userId)->with('wallet')->orderBy('name')->orderBy('id')->get();
         $active = $all->filter(fn (Subscription $subscription): bool => SubscriptionMath::isEffectivelyActive($subscription, $today));
         $status = $data['status'] ?? 'all';
+        $base = FlowtSettings::forUser($userId)->base_currency;
         $visible = $all->filter(fn (Subscription $subscription): bool => $status === 'all'
             || SubscriptionMath::isEffectivelyActive($subscription, $today) === ($status === 'active'));
 
         return response()->json([
             'data' => $visible->map(fn (Subscription $subscription): array => SubscriptionResource::make($subscription, $today))->values()->all(),
-            'meta' => ['monthly_total_minor' => SubscriptionMath::monthlyTotalMinor($active),
-                'yearly_total_minor' => SubscriptionMath::yearlyTotalMinor($active), 'count_active' => $active->count()],
+            // Los totales nunca mezclan divisas: los principales son los de la divisa base.
+            'meta' => ['currency' => $base, 'monthly_total_minor' => SubscriptionMath::monthlyTotalMinor($active->where('currency', $base)),
+                'yearly_total_minor' => SubscriptionMath::yearlyTotalMinor($active->where('currency', $base)), 'count_active' => $active->count(),
+                'totals' => $active->groupBy('currency')->sortKeys()->map(fn ($group, string $currency): array => [
+                    'currency' => $currency, 'monthly_total_minor' => SubscriptionMath::monthlyTotalMinor($group),
+                    'yearly_total_minor' => SubscriptionMath::yearlyTotalMinor($group), 'count_active' => $group->count(),
+                ])->values()->all()],
         ]);
     }
 

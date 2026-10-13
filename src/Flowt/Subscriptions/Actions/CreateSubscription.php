@@ -31,7 +31,7 @@ class CreateSubscription
             ]);
             SubscriptionValidation::execute($subscription);
             $subscription->save();
-            $wallet = $this->sync->execute($user->id);
+            $wallet = $this->sync->execute($user->id)[$subscription->currency] ?? null;
             if ($subscription->wallet_id === null && $wallet !== null) {
                 $subscription->wallet_id = $wallet->id;
                 SubscriptionValidation::execute($subscription);

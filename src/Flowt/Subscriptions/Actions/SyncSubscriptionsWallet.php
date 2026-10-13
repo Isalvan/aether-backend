@@ -2,7 +2,6 @@
 
 namespace Flowt\Subscriptions\Actions;
 
-use Flowt\Settings\Models\FlowtSettings;
 use Flowt\Subscriptions\Exceptions\SubscriptionRejected;
 use Flowt\Subscriptions\Models\Subscription;
 use Flowt\Subscriptions\SubscriptionCalendar;
@@ -19,44 +18,53 @@ class SyncSubscriptionsWallet
         Wallet::query()->where('user_id', $userId)->orderBy('id')->lockForUpdate()->get();
     }
 
-    public function execute(string $userId): ?Wallet
+    /**
+     * Ajusta la cartera de suscripciones de cada divisa al total mensual vigente de sus suscripciones.
+     * Devuelve las carteras por divisa.
+     *
+     * @return array<string, Wallet>
+     */
+    public function execute(string $userId): array
     {
         $this->lock($userId);
         $wallets = Wallet::query()->where('user_id', $userId)->orderBy('id')->get();
-        $wallet = $wallets->firstWhere('wallet_type', 'subscriptions');
         $today = SubscriptionCalendar::today($userId);
-        $subscriptions = Subscription::query()->where('user_id', $userId)->get();
-        $needed = $subscriptions->contains(fn (Subscription $subscription): bool => $subscription->wallet_id === null && SubscriptionMath::isEffectivelyActive($subscription, $today));
-        if ($wallet === null && $needed) {
-            if ($wallets->count() >= (int) config('flowt.max_wallets')) {
+        $active = Subscription::query()->where('user_id', $userId)->get()
+            ->filter(fn (Subscription $subscription): bool => SubscriptionMath::isEffectivelyActive($subscription, $today));
+        /** @var array<string, Wallet> $byCurrency */
+        $byCurrency = [];
+        foreach ($wallets->where('wallet_type', 'subscriptions')->where('is_active', true) as $wallet) {
+            $byCurrency[$wallet->currency] ??= $wallet;
+        }
+        $count = $wallets->count();
+        foreach ($active->whereNull('wallet_id')->pluck('currency')->unique()->sort() as $currency) {
+            if (isset($byCurrency[$currency])) {
+                continue;
+            }
+            if ($count >= (int) config('flowt.max_wallets')) {
                 throw new SubscriptionRejected('Se ha alcanzado el límite de carteras.', 'wallet_id');
             }
-            $wallet = Wallet::query()->create([
-                'user_id' => $userId, 'name' => 'Suscripciones',
-                'currency' => FlowtSettings::forUser($userId)->base_currency,
+            $byCurrency[$currency] = Wallet::query()->create([
+                'user_id' => $userId, 'name' => 'Suscripciones', 'currency' => $currency,
                 'wallet_type' => 'subscriptions', 'allocation_type' => 'fixed',
                 'fixed_allocation_minor' => 0, 'cap_at_goal' => false,
-                'sort_order' => ($wallets->where('is_active', true)->max('sort_order') ?? -1) + 1,
+                'sort_order' => ($wallets->where('is_active', true)->max('sort_order') ?? -1) + 1 + count($byCurrency),
             ]);
+            $count++;
         }
-        if ($wallet === null) {
-            return null;
-        }
-        $active = $subscriptions->filter(fn (Subscription $subscription): bool => SubscriptionMath::isEffectivelyActive($subscription, $today)
-            && ($subscription->wallet_id === null || $subscription->wallet_id === $wallet->id));
-        // No combinar divisas distintas en una aportación de la cartera.
-        if ($active->contains(fn (Subscription $subscription): bool => $subscription->currency !== $wallet->currency)) {
-            throw new SubscriptionRejected('La cartera de suscripciones debe tener la misma divisa.', 'wallet_id');
-        }
-        $total = SubscriptionMath::monthlyTotalMinor($active);
-        $wallet->fill([
-            'allocation_type' => 'fixed', 'allocation_basis_points' => null,
-            'fixed_allocation_minor' => $total, 'goal_amount_minor' => $total === 0 ? null : $total,
-        ]);
-        if ($wallet->isDirty()) {
-            $wallet->save();
+        foreach ($byCurrency as $currency => $wallet) {
+            // Cada cartera suma solo su divisa: las suyas y las automáticas de esa divisa.
+            $total = SubscriptionMath::monthlyTotalMinor($active->filter(fn (Subscription $subscription): bool => $subscription->currency === $currency
+                && ($subscription->wallet_id === null || $subscription->wallet_id === $wallet->id)));
+            $wallet->fill([
+                'allocation_type' => 'fixed', 'allocation_basis_points' => null,
+                'fixed_allocation_minor' => $total, 'goal_amount_minor' => $total === 0 ? null : $total,
+            ]);
+            if ($wallet->isDirty()) {
+                $wallet->save();
+            }
         }
 
-        return $wallet;
+        return $byCurrency;
     }
 }
