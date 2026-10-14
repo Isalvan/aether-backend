@@ -453,6 +453,86 @@ UUIDv7 generado por `HasUuidV7`. Proyección materializada y completamente recon
   - Claves foráneas: `user_id` (`cascadeOnDelete`), `exercise_id` (`cascadeOnDelete`), `max_weight_set_id` (`nullOnDelete`), `max_estimated_1rm_set_id` (`nullOnDelete`) y `last_workout_exercise_id` (`nullOnDelete`).
   - Restricción de unicidad compuesta: `UNIQUE (user_id, exercise_id)` (una única proyección vigente por ejercicio y usuario).
 
+### zenith_training_schedules
+
+UUIDv7 generado por `HasUuidV7`. Plan semanal vigente (uno por cuenta) y plantillas reutilizables bajo el mismo modelo diferenciados por `kind` (Fase 8.3).
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `kind`: cadena (VARCHAR 20) con el tipo de programación: `'active'` (plan vigente) o `'template'` (plantilla reutilizable). Restricción CHECK.
+  - `name`: cadena (VARCHAR 160) nullable con el nombre identificativo (obligatorio en plantillas).
+  - `weeks_count`: entero corto (SMALLINT) con el número de semanas del ciclo (entre 1 y 12). Por defecto 1. Restricción CHECK.
+  - `start_date`: fecha (DATE) nullable desde la que se cuentan las semanas del ciclo (obligatoria en el plan vigente).
+  - `manual_active_week`: entero corto (SMALLINT) nullable que fija manualmente la semana activa en lugar de calcularla por fecha (debe ser nula en plantillas; en el plan vigente, entre 0 y `weeks_count - 1`). Restricción CHECK.
+  - `created_at`, `updated_at`: TIMESTAMPTZ (`timestampsTz`).
+  - `deleted_at`: TIMESTAMPTZ nullable para borrado lógico (`softDeletesTz`).
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Clave foránea `user_id` con `restrictOnDelete`.
+  - Restricciones CHECK en base de datos:
+    - `zenith_training_schedules_kind_check`: `CHECK (kind IN ('active', 'template'))`.
+    - `zenith_training_schedules_weeks_check`: `CHECK (weeks_count BETWEEN 1 AND 12)`.
+    - `zenith_training_schedules_manual_week_check`: `CHECK (manual_active_week IS NULL OR (manual_active_week >= 0 AND manual_active_week < weeks_count))`.
+    - `zenith_training_schedules_shape_check`: `CHECK ((kind = 'active' AND start_date IS NOT NULL) OR (kind = 'template' AND name IS NOT NULL AND manual_active_week IS NULL))`.
+  - Índices:
+    - Índice compuesto sobre `(user_id, kind)`.
+    - Índice único parcial: `CREATE UNIQUE INDEX zenith_training_schedules_one_active_index ON zenith_training_schedules (user_id) WHERE kind = 'active' AND deleted_at IS NULL` (garantiza como máximo un único plan vigente activo por usuario).
+
+### zenith_training_schedule_days
+
+UUIDv7 generado por `HasUuidV7`. Rutina asignada a cada día de cada semana del ciclo del plan o plantilla (Fase 8.3). Un día sin fila representa un día de descanso programado.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `schedule_id`: UUIDv7, clave foránea referenciando a `zenith_training_schedules.id` con borrado en cascada (`cascadeOnDelete`).
+  - `week_index`: entero corto (SMALLINT) con el índice de la semana del ciclo (entre 0 y 11).
+  - `day_of_week`: entero corto (SMALLINT) con el día de la semana (0 domingo a 6 sábado).
+  - `routine_id`: UUIDv7, clave foránea referenciando a la rutina planificada (`zenith_routines.id`) con borrado en cascada (`cascadeOnDelete`).
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Claves foráneas: `schedule_id` (`cascadeOnDelete`) y `routine_id` (`cascadeOnDelete`).
+  - Restricción CHECK en base de datos:
+    - `zenith_training_schedule_days_range_check`: `CHECK (week_index BETWEEN 0 AND 11 AND day_of_week BETWEEN 0 AND 6)`.
+  - Restricción de unicidad compuesta: `UNIQUE (schedule_id, week_index, day_of_week)` (como máximo una rutina por día y semana del plan).
+  - Índice sobre `routine_id`.
+
+### zenith_streak_protections
+
+UUIDv7 generado por `HasUuidV7`. Justificante de ausencia o descanso para una fecha concreta (Fase 8.3). Reduce el objetivo semanal en 1 para mantener la racha de entrenamientos. Máximo un justificante por día y usuario.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `protected_date`: fecha (DATE) del día justificado.
+  - `reason`: cadena (VARCHAR 20) con el motivo del justificante (`sick`, `vacation`, `personal`, `other`). Restricción CHECK.
+  - `notes`: cadena (VARCHAR 500) nullable con observaciones adicionales.
+  - `created_at`, `updated_at`: TIMESTAMPTZ (`timestampsTz`).
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Clave foránea `user_id` con `restrictOnDelete`.
+  - Restricción CHECK en base de datos:
+    - `zenith_streak_protections_reason_check`: `CHECK (reason IN ('sick', 'vacation', 'personal', 'other'))`.
+  - Restricción de unicidad compuesta: `UNIQUE (user_id, protected_date)` (un único justificante por usuario y fecha).
+
+### zenith_achievements
+
+UUIDv7 generado por `HasUuidV7`. Niveles de logro alcanzados y concedidos formalmente a la cuenta (Fase 8.3). El progreso se deriva dinámicamente del historial de entrenamientos; esta tabla solo registra cuándo se alcanzó cada nivel concedido.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con borrado en cascada (`cascadeOnDelete`).
+  - `achievement_code`: cadena (VARCHAR 100) con el identificador del logro (por ejemplo, `iron_baptism`, `ton_club`, `pr_slayer`, `weekly_fire`, `heavy_titan`, `iron_forge`).
+  - `level`: entero corto (SMALLINT) con el nivel alcanzado (nivel mayor o igual a 1). Restricción CHECK.
+  - `context`: JSONB nullable con metadatos contextuales al concederse el nivel (por ejemplo `{"tier": 1}`).
+  - `achieved_at`: TIMESTAMPTZ (`timestampTz`) con el instante exacto en que se alcanzó y registró el nivel.
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Clave foránea `user_id` con `cascadeOnDelete`.
+  - Restricción CHECK en base de datos:
+    - `zenith_achievements_level_check`: `CHECK (level >= 1)`.
+  - Restricción de unicidad compuesta: `UNIQUE (user_id, achievement_code, level)` (un único registro por usuario, logro y nivel).
+
 ### Tablas del framework
 
 - `sessions`: `user_id` es UUID nullable e indexado, sin clave foránea declarada. En desarrollo, `.env.example` selecciona Redis para sesiones, aunque exista la tabla SQL.

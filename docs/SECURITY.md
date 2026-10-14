@@ -131,6 +131,28 @@ Dinero exacto con moneda; cambios financieros atómicos; duplicados de mensajes 
   - No se auditan: iniciar entrenamiento (`POST /workouts`), guardar borradores (`PUT /workouts/{workout}`), corregir cardio (`PUT /workouts/{workout}/cardio`), consultas ni reconstrucción de marcas personales (`POST /personal-bests/rebuild`).
   - Todas las llamadas a auditoría pasan metadatos vacíos (`metadata: []`), garantizando que jamás se expongan en logs de auditoría nombres de ejercicios, notas, pesos, repeticiones, marcas personales ni métricas biométricas o de salud.
 
+### Plan semanal, racha y logros de Zenith (Fase 8.3)
+
+- **Aislamiento multiinquilino por cuenta**: El plan semanal vigente y sus plantillas (`zenith_training_schedules`), las asignaciones diarias (`zenith_training_schedule_days`), los justificantes de racha (`zenith_streak_protections`) y los logros concedidos (`zenith_achievements`) están estrictamente vinculados al `user_id` autenticado. El rol de administrador (`admin`) no confiere acceso ni visibilidad sobre planes, plantillas, justificantes o logros de otros usuarios.
+- **Principio "ajeno = inexistente" (HTTP 404)**: Toda consulta o mutación dirigida por identificador de ruta a una plantilla inexistente o perteneciente a otra cuenta (`GET`, `PUT`, `DELETE /api/v1/zenith/plan-templates/{template}` y `POST .../apply`), o el borrado de un justificante inexistente o ajeno (`DELETE /api/v1/zenith/streak-protections/{date}`), responde HTTP 404 Not Found indistinguible.
+- **Validación de propiedad en referencias cruzadas (HTTP 422)**:
+  - Al guardar o sustituir el plan o una plantilla (`PUT /api/v1/zenith/plan`, `POST /api/v1/zenith/plan-templates`, `PUT /api/v1/zenith/plan-templates/{template}`), cada identificador de rutina asignado en `weeks.*.*` debe pertenecer al catálogo de rutinas propias del usuario autenticado (`zenith_routines` con `user_id = auth->id`) y no haber sido eliminado. Referenciar un identificador ajeno, inexistente o con borrado lógico (`deleted_at IS NOT NULL`) rechaza el documento completo con HTTP 422 Unprocessable Entity (`weeks.{week}.{day}: "La rutina no existe."`).
+  - Se admiten rutinas archivadas propias (`is_active = false`), pero no eliminadas.
+  - Al leer un plan o plantilla que contuviese referencias históricas corruptas o a rutinas eliminadas posteriormente, la API devuelve `null` en la posición afectada de forma segura sin exponer identificadores ni datos de otros usuarios.
+- **Control de concurrencia y bloqueos transaccionales**:
+  - Todas las mutaciones de planificación (`SavePlan`, `ScheduleTemplates`), justificantes (`PutProtection`, `DeleteProtection`) y sincronización de logros (`SyncAchievements`) se ejecutan dentro de transacciones de base de datos bajo bloqueo pesimista exclusivo sobre el usuario (`User::query()->lockForUpdate()`), serializando operaciones simultáneas.
+  - Las lecturas de plan (`GetPlan`), plantillas (`ScheduleTemplates::get`), racha (`GetStreak`) y logros (`GetAchievements`) utilizan bloqueos compartidos (`sharedLock()`).
+  - Unicidad del plan activo garantizada en base de datos mediante índice único parcial: `CREATE UNIQUE INDEX zenith_training_schedules_one_active_index ON zenith_training_schedules (user_id) WHERE kind = 'active' AND deleted_at IS NULL`.
+- **Límites de recursos contra denegación de servicio (DoS)**:
+  - Número de semanas del plan acotado entre 1 y 12 (`weeks_count`).
+  - Límite de plantillas: máximo 50 plantillas guardadas por cuenta (`max_schedule_templates`). Intentar crear una plantilla superando el límite responde HTTP 422 Unprocessable Entity (`"Has alcanzado el límite de plantillas."`).
+  - Límite de fechas en justificantes: consultas en `/api/v1/zenith/streak-protections` restringidas a un intervalo máximo de 400 días naturales inclusivos entre `from` y `to` (HTTP 422 si se supera). Fechas de justificantes limitadas entre `1900-01-01` y hoy local + 366 días.
+- **Conservación e inmutabilidad de niveles de logros**:
+  - La sincronización de logros (`POST /api/v1/zenith/achievements/sync`) es estrictamente acumulativa e idempotente: registra únicamente los nuevos niveles alcanzados en `zenith_achievements` y **nunca revoca ni degrada niveles ya concedidos**, incluso si las métricas derivadas del historial disminuyen tras eliminar entrenamientos.
+- **Auditoría e higienización**:
+  - Ninguna de las operaciones de plan semanal, plantillas, justificantes de racha ni sincronización de logros genera registros en `audit_entries`.
+  - Las notas personales de justificantes (`notes`, máx. 500 caracteres) y nombres de plantillas (`name`, máx. 160 caracteres) quedan estrictamente confinadas a la cuenta del usuario.
+
 ## Producción (Fase 6, ADR-0006)
 
 El modelo de seguridad para el despliegue en servidor doméstico implementa defensa en profundidad y aislamiento estricto sobre `compose.prod.yml`:

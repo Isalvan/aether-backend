@@ -2225,6 +2225,508 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
 
 ---
 
+### Endpoints de plan semanal y plantillas
+
+El plan semanal organiza la asignación de rutinas en un ciclo recurrente de semanas (entre 1 y 12 semanas, configurado por `zenith.max_schedule_weeks`). El sistema soporta un único plan activo vigente por cuenta y un catálogo de hasta 50 plantillas reutilizables (`zenith.max_schedule_templates`).
+
+#### Estructura y formato del campo `weeks`
+
+Tanto el plan activo como las plantillas estructuran su calendario a través de la lista `weeks`:
+- Es una lista de objetos JSON cuyo número de elementos debe coincidir exactamente con `weeks_count`.
+- Cada objeto de la lista representa una semana y debe contener obligatoriamente las claves numéricas como cadenas `"0"` a `"6"`, donde:
+  - `"0"`: Domingo
+  - `"1"`: Lunes
+  - `"2"`: Martes
+  - `"3"`: Miércoles
+  - `"4"`: Jueves
+  - `"5"`: Viernes
+  - `"6"`: Sábado
+- En las peticiones de entrada (`ZenithPlanInput` y `ZenithPlanTemplateInput`), el valor de cada día puede ser el identificador UUID de una rutina propia del usuario (activa o archivada, pero no eliminada) o `null` para definir un día de descanso. No se permiten claves ajenas ni días fuera del rango 0–6.
+- En las respuestas (`ZenithPlan` y `ZenithPlanTemplate`), cada día con rutina asignada devuelve un objeto con el identificador y nombre `{ "id": UUID, "name": string }`, y los días de descanso devuelven `null`.
+
+#### Cálculo de la semana activa (`active_week_index`)
+
+El índice de la semana activa (`active_week_index`) determina qué semana del ciclo aplica a una fecha dada:
+- **Modo manual**: Si `manual_active_week` contiene un entero (`0 <= manual_active_week < weeks_count`), la rotación automática se desactiva y el sistema fija permanentemente la semana activa en ese valor.
+- **Modo automático por calendario**: Si `manual_active_week` es `null`, la semana activa se deriva dinámicamente mediante `ActiveScheduleWeek::calculate`:
+  1. Si la fecha local consultada (`date`) es anterior a la fecha de inicio del plan (`start_date`), devuelve la semana `0`.
+  2. En caso contrario, se alinea la fecha de inicio al lunes de su semana (`startOfWeek(CarbonInterface::MONDAY)`) y la fecha consultada al lunes de su correspondiente semana.
+  3. Se calcula la diferencia en días naturales entre ambos lunes y se divide de forma entera entre 7 (`intdiv`).
+  4. Al número de semanas transcurridas se le aplica la operación módulo sobre el total de semanas del plan: `(semanas_transcurridas) % weeks_count`.
+
+#### Rutas de planificación
+
+- `GET /api/v1/zenith/plan`: obtiene el plan semanal vigente del usuario autenticado.
+  - Comportamiento: Si el usuario aún no ha guardado ningún plan en base de datos, devuelve un plan predeterminado no persistido con `weeks_count: 1`, `start_date` fijado a hoy local, `manual_active_week: null`, una semana vacía con descansos (`null` de 0 a 6), `active_week_index: 0` y `updated_at: null`.
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": {
+        "weeks_count": 2,
+        "start_date": "2026-10-12",
+        "manual_active_week": null,
+        "weeks": [
+          {
+            "0": null,
+            "1": {
+              "id": "01928df7-8000-7000-8000-000000000001",
+              "name": "Torso Hipertrofia"
+            },
+            "2": null,
+            "3": {
+              "id": "01928df7-8000-7000-8000-000000000002",
+              "name": "Pierna Pesada"
+            },
+            "4": null,
+            "5": null,
+            "6": null
+          },
+          {
+            "0": null,
+            "1": {
+              "id": "01928df7-8000-7000-8000-000000000001",
+              "name": "Torso Hipertrofia"
+            },
+            "2": null,
+            "3": null,
+            "4": null,
+            "5": null,
+            "6": null
+          }
+        ],
+        "active_week_index": 0,
+        "updated_at": "2026-10-14T10:00:00.000000Z"
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403.
+
+- `PUT /api/v1/zenith/plan`: reemplaza íntegramente de forma atómica el plan semanal vigente bajo bloqueo pesimista de cuenta.
+  - Cuerpo JSON (`ZenithPlanInput`):
+    - `weeks_count`: entero obligatorio entre 1 y 12.
+    - `weeks`: array obligatorio de exactamente `weeks_count` objetos con claves de `"0"` a `"6"`.
+    - `start_date`: fecha opcional `"YYYY-MM-DD"` (por defecto conserva la fecha previa o toma hoy local).
+    - `manual_active_week`: entero opcional nullable (`0 <= manual_active_week < weeks_count`). Omitir o enviar `null` activa la rotación automática.
+  - Ejemplo de petición:
+    ```json
+    {
+      "weeks_count": 1,
+      "start_date": "2026-10-12",
+      "manual_active_week": null,
+      "weeks": [
+        {
+          "0": null,
+          "1": "01928df7-8000-7000-8000-000000000001",
+          "2": null,
+          "3": "01928df7-8000-7000-8000-000000000002",
+          "4": null,
+          "5": null,
+          "6": null
+        }
+      ]
+    }
+    ```
+  - Respuesta HTTP 200 OK con el recurso `ZenithPlan` actualizado.
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (formato incorrecto, rutina ajena, inexistente o eliminada).
+
+- `GET /api/v1/zenith/plan/day`: consulta la rutina asignada para un día específico según el plan vigente y comprueba si ya se ha completado fuerza.
+  - Parámetros de consulta:
+    - `date`: fecha opcional `"YYYY-MM-DD"` (por defecto hoy en la zona horaria del usuario).
+  - Comportamiento: Determina el día de la semana (0 domingo a 6 sábado) y la semana activa correspondiente a esa fecha, extrae la rutina programada y evalúa si existe al menos un entrenamiento completado en `zenith_workouts` con `session_type = 'strength'` y `local_date = date`.
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": {
+        "date": "2026-10-14",
+        "day_of_week": 3,
+        "active_week_index": 0,
+        "routine": {
+          "id": "01928df7-8000-7000-8000-000000000002",
+          "name": "Pierna Pesada"
+        },
+        "completed": true
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (fecha no válida).
+
+- `POST /api/v1/zenith/plan/save-as-template`: copia la estructura del plan semanal vigente actual a una nueva plantilla reutilizable.
+  - Cuerpo JSON:
+    - `name`: cadena obligatoria entre 1 y 160 caracteres (se recortan espacios en blanco automáticamente).
+  - Ejemplo de petición:
+    ```json
+    {
+      "name": "Fuerza 2 días base"
+    }
+    ```
+  - Comportamiento: Si no existe plan persistido, crea una plantilla vacía de 1 semana. Valida no superar el límite de 50 plantillas activas.
+  - Respuesta HTTP 201 Created con el recurso `ZenithPlanTemplate`:
+    ```json
+    {
+      "data": {
+        "id": "01928df7-c000-7000-8000-000000000001",
+        "name": "Fuerza 2 días base",
+        "weeks_count": 1,
+        "assigned_days_count": 2,
+        "weeks": [
+          {
+            "0": null,
+            "1": {
+              "id": "01928df7-8000-7000-8000-000000000001",
+              "name": "Torso Hipertrofia"
+            },
+            "2": null,
+            "3": {
+              "id": "01928df7-8000-7000-8000-000000000002",
+              "name": "Pierna Pesada"
+            },
+            "4": null,
+            "5": null,
+            "6": null
+          }
+        ],
+        "created_at": "2026-10-14T10:00:00.000000Z",
+        "updated_at": "2026-10-14T10:00:00.000000Z"
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (nombre inválido o límite de 50 plantillas superado).
+
+- `GET /api/v1/zenith/plan-templates`: lista resumida de todas las plantillas del usuario ordenadas alfabéticamente por nombre e identificador (`name ASC, id ASC`).
+  - Respuesta HTTP 200 OK con un array de resúmenes (`ZenithPlanTemplateSummary`, sin incluir el array detallado `weeks`):
+    ```json
+    {
+      "data": [
+        {
+          "id": "01928df7-c000-7000-8000-000000000001",
+          "name": "Fuerza 2 días base",
+          "weeks_count": 1,
+          "assigned_days_count": 2,
+          "created_at": "2026-10-14T10:00:00.000000Z",
+          "updated_at": "2026-10-14T10:00:00.000000Z"
+        }
+      ]
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403.
+
+- `POST /api/v1/zenith/plan-templates`: crea una nueva plantilla de entrenamiento directamente.
+  - Cuerpo JSON (`ZenithPlanTemplateInput`):
+    - `name`: cadena obligatoria entre 1 y 160 caracteres.
+    - `weeks_count`: entero obligatorio entre 1 y 12.
+    - `weeks`: lista obligatoria de `weeks_count` objetos con claves `"0"` a `"6"`.
+  - Ejemplo de petición:
+    ```json
+    {
+      "name": "Torso Pierna 4 días",
+      "weeks_count": 1,
+      "weeks": [
+        {
+          "0": null,
+          "1": "01928df7-8000-7000-8000-000000000001",
+          "2": "01928df7-8000-7000-8000-000000000002",
+          "3": null,
+          "4": "01928df7-8000-7000-8000-000000000001",
+          "5": "01928df7-8000-7000-8000-000000000002",
+          "6": null
+        }
+      ]
+    }
+    ```
+  - Respuesta HTTP 201 Created con el recurso `ZenithPlanTemplate`.
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (límite alcanzado, nombre o rutina no válida).
+
+- `GET /api/v1/zenith/plan-templates/{template}`: obtiene el detalle completo de una plantilla específica, incluyendo su estructura de semanas.
+  - Parámetros de ruta: `template` (UUIDv7).
+  - Respuesta HTTP 200 OK con el recurso `ZenithPlanTemplate`.
+  - Errores: HTTP 401, HTTP 403, HTTP 404 (si no existe o pertenece a otro usuario).
+
+- `PUT /api/v1/zenith/plan-templates/{template}`: reemplaza el nombre y la estructura completa de una plantilla existente.
+  - Parámetros de ruta: `template` (UUIDv7).
+  - Cuerpo JSON: `ZenithPlanTemplateInput` (`name`, `weeks_count`, `weeks`).
+  - Respuesta HTTP 200 OK con el recurso `ZenithPlanTemplate` actualizado.
+  - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 422.
+
+- `DELETE /api/v1/zenith/plan-templates/{template}`: elimina una plantilla de entrenamiento de forma lógica (`soft delete`).
+  - Parámetros de ruta: `template` (UUIDv7).
+  - Comportamiento: Establece `deleted_at = now()`. La plantilla eliminada lógicamente deja de computar para el límite máximo de 50 plantillas.
+  - Respuesta HTTP 204 No Content.
+  - Errores: HTTP 401, HTTP 403, HTTP 404.
+
+- `POST /api/v1/zenith/plan-templates/{template}/apply`: aplica la plantilla sobre el plan semanal vigente de la cuenta.
+  - Parámetros de ruta: `template` (UUIDv7).
+  - Cuerpo JSON:
+    - `start_date`: fecha opcional `"YYYY-MM-DD"` para el inicio del ciclo (por defecto hoy local).
+  - Ejemplo de petición:
+    ```json
+    {
+      "start_date": "2026-10-14"
+    }
+    ```
+  - Comportamiento: Copia el número de semanas y las rutinas asignadas al plan vigente con `kind = 'active'`, resetea `manual_active_week = null` y fija `start_date`.
+  - Respuesta HTTP 200 OK con el recurso `ZenithPlan` actualizado.
+  - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 422 (fecha no válida).
+
+---
+
+### Endpoints de justificantes y racha
+
+La racha reproduce las reglas de la aplicación actual con una diferencia deliberada: la fecha de cada entrenamiento es su día local de inicio (`local_date`), no la fecha de creación del registro.
+
+#### Reglas de cálculo de la racha paso a paso
+
+El cálculo se ejecuta en memoria mediante `StreakCalculator` a partir de consultas acotadas y se rige por las siguientes reglas:
+
+1. **Días entrenados (`trained`)**: se consideran exclusivamente entrenamientos completados (`status = 'completed'`) de fuerza (`session_type = 'strength'`). Se ignoran sesiones canceladas, en curso y de tipo cardio. La fecha computada para cada entrenamiento es estrictamente su día local de inicio (`local_date`), tomando los días naturales únicos hasta la fecha local de hoy inclusive (`local_date <= today`).
+2. **Días protegidos (`protected`)**: se obtienen los justificantes registrados en `zenith_streak_protections` hasta hoy inclusive (`protected_date <= today`). Si un mismo día coincide un entrenamiento completado y un justificante, el entrenamiento prevalece y el día no se computa como protegido (`protected = array_diff_key(protections, trained)`).
+3. **Objetivo semanal y semanas naturales**: las semanas se agrupan de lunes a domingo mediante `startOfWeek(CarbonInterface::MONDAY)`. El objetivo base semanal es el valor de `weekly_workout_goal` configurado en los ajustes del usuario (mínimo 1, por defecto 4).
+4. **Objetivo efectivo de la semana (`effective_target`)**: cada día protegido en la semana reduce el objetivo semanal en 1, hasta un mínimo de 0: `effective_target = max(0, weekly_goal - protected_days)`.
+5. **Semana completada (`completed`) y semana puente (`bridge`)**: una semana se considera completada si los días entrenados alcanzan o superan el objetivo efectivo (`training_days >= effective_target`) o si constituye una semana puente.
+   - Una **semana puente** (`bridge`) se produce cuando el objetivo efectivo es 0 y los días entrenados son 0 (`effective_target === 0 && training_days === 0`, por ejemplo una semana completa cubierta por justificantes de enfermedad o vacaciones).
+   - La semana puente mantiene la continuidad de la racha evitando que se interrumpa, pero **no suma** como semana completada ni a la racha actual (`current_weeks`) ni al récord histórico (`best_weeks`).
+6. **Semana viva (`alive`)**: para la semana actual en curso, se calculan:
+   - Entrenamientos necesarios: `needed = max(0, effective_target - training_days)`.
+   - Días restantes con oportunidad de entrenar: `remaining_days = 7 - día_semana_iso - (hoy entrenado o protegido ? 1 : 0) + 1`.
+   - La semana está viva (`alive = true`) si `needed <= remaining_days`. Si los entrenamientos necesarios superan los días restantes, la semana no se puede salvar (`alive = false`) y la racha actual se considera rota.
+7. **Racha de días y de semanas (`current_days` y `current_weeks`)**:
+   - Si la semana actual no está viva (`alive = false`), la racha actual se reinicia: `current_days = 0` y `current_weeks = 0`.
+   - Si la semana actual está viva (`alive = true`):
+     - Comienza acumulando los días entrenados de la semana en curso (`current_days = training_days`). Si la semana actual ya está completada y no es puente, suma `current_weeks = 1`; si no, `0`.
+     - Recorre retrospectivamente las semanas anteriores (hacia atrás semana a semana): mientras la semana precedente esté completada (`completed = true`), suma sus días entrenados a `current_days` y, si no fue semana puente (`!bridge`), suma 1 a `current_weeks`. El recorrido se detiene en cuanto encuentra la primera semana incompleta.
+8. **Mejor racha histórica de semanas (`best_weeks`)**:
+   - Evalúa cronológicamente todas las semanas desde la primera fecha con actividad registrada (`trained` o `protected`) hasta la semana actual.
+   - Para cada semana: si no está completada, la racha consecutiva se pone a cero (`chain = 0`); si está completada y no es puente, se incrementa (`chain++`); si es puente, se preserva el valor acumulado sin incrementarlo.
+   - `best_weeks` toma el máximo valor alcanzado por `chain` en todo el historial.
+
+#### Rutas de justificantes y racha
+
+- `GET /api/v1/zenith/streak`: obtiene el estado completo de la racha y el desglose de la semana en curso.
+  - Respuesta HTTP 200 OK (`ZenithStreak`):
+    ```json
+    {
+      "data": {
+        "today": "2026-10-14",
+        "weekly_goal": 4,
+        "current_days": 5,
+        "current_weeks": 2,
+        "best_weeks": 3,
+        "current_week": {
+          "week_start": "2026-10-12",
+          "training_days": 1,
+          "protected_days": 1,
+          "effective_target": 3,
+          "needed": 2,
+          "remaining_days": 5,
+          "completed": false,
+          "bridge": false,
+          "alive": true,
+          "days": [
+            {
+              "date": "2026-10-12",
+              "trained": true,
+              "protected": false,
+              "future": false
+            },
+            {
+              "date": "2026-10-13",
+              "trained": false,
+              "protected": true,
+              "future": false
+            },
+            {
+              "date": "2026-10-14",
+              "trained": false,
+              "protected": false,
+              "future": false
+            },
+            {
+              "date": "2026-10-15",
+              "trained": false,
+              "protected": false,
+              "future": true
+            },
+            {
+              "date": "2026-10-16",
+              "trained": false,
+              "protected": false,
+              "future": true
+            },
+            {
+              "date": "2026-10-17",
+              "trained": false,
+              "protected": false,
+              "future": true
+            },
+            {
+              "date": "2026-10-18",
+              "trained": false,
+              "protected": false,
+              "future": true
+            }
+          ]
+        }
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403.
+
+- `GET /api/v1/zenith/streak-protections`: lista los justificantes del usuario en orden descendente por fecha.
+  - Parámetros de consulta:
+    - `from`: fecha opcional `"YYYY-MM-DD"`. Por defecto: 89 días naturales antes de `to` (cubriendo 90 días inclusivos).
+    - `to`: fecha opcional `"YYYY-MM-DD"`. Por defecto: hoy en la zona horaria del usuario.
+  - Restricciones: `to` debe ser mayor o igual a `from`, y la diferencia máxima permitida entre ambas fechas es de 399 días naturales (máximo 400 días inclusivos). Ante incumplimiento responde HTTP 422.
+  - Respuesta HTTP 200 OK con un array de `ZenithStreakProtection`:
+    ```json
+    {
+      "data": [
+        {
+          "id": "01928df7-d000-7000-8000-000000000001",
+          "date": "2026-10-13",
+          "reason": "sick",
+          "notes": "Reposo por gripe",
+          "created_at": "2026-10-13T10:00:00.000000Z",
+          "updated_at": "2026-10-13T10:00:00.000000Z"
+        }
+      ]
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 422.
+
+- `PUT /api/v1/zenith/streak-protections/{date}`: crea o actualiza un justificante para una fecha específica (máximo uno por día).
+  - Parámetros de ruta: `date` (fecha `"YYYY-MM-DD"`, restringida entre `1900-01-01` y hoy local + 366 días).
+  - Cuerpo JSON (`ZenithStreakProtectionInput`):
+    - `reason`: obligatorio, uno de los motivos admitidos: `'sick'` (enfermedad), `'vacation'` (vacaciones), `'personal'` (asuntos personales), `'other'` (otros).
+    - `notes`: cadena opcional nullable (hasta 500 caracteres). Al actualizar un justificante existente, omitir el campo conserva la nota previa; enviar `null` la borra.
+  - Ejemplo de petición:
+    ```json
+    {
+      "reason": "sick",
+      "notes": "Reposo por gripe"
+    }
+    ```
+  - Respuesta: HTTP 201 Created si la protección no existía previamente, o HTTP 200 OK si se actualizó una existente, con el recurso `ZenithStreakProtection`.
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (fecha fuera de límites o motivo no válido).
+
+- `DELETE /api/v1/zenith/streak-protections/{date}`: elimina el justificante de una fecha específica.
+  - Parámetros de ruta: `date` (fecha `"YYYY-MM-DD"`).
+  - Respuesta HTTP 204 No Content.
+  - Errores: HTTP 401, HTTP 403, HTTP 404 (si no existe justificante para esa fecha), HTTP 422 (formato de fecha no válido).
+
+---
+
+### Endpoints de logros
+
+Los logros son provisionales: el propietario quiere rediseñarlos. Su progreso se deriva del historial y la tabla solo guarda cuándo se alcanzó cada nivel, así que cambiar las definiciones no exige migrar datos.
+
+#### Catálogo y métricas de logros
+
+Las definiciones y niveles residen en `config/zenith.php`:
+- `iron_baptism` (Legión Zenith): métrica `sessions_total` (total de entrenamientos completados, tanto fuerza como cardio), niveles `[1, 10, 50, 100, 500]`.
+- `ton_club` (Leviatán del Volumen): métrica `max_session_volume_kg` (mayor volumen total acumulado en una única sesión de fuerza completada), niveles `[2500, 5000, 10000, 20000]`.
+- `pr_slayer` (Rompe-Límites): métrica `personal_bests_beaten` (conteo histórico de mejoras de récord en peso máximo o 1RM estimada evaluadas sesión a sesión, acotando repeticiones a 30), niveles `[1, 10, 50, 100, 250]`.
+- `weekly_fire` (Fuego Semanal): métrica `weekly_streak_best` (mejor racha histórica de semanas consecutivas completadas), niveles `[4, 12, 24, 52]`.
+- `heavy_titan` (Titán del Hierro): métrica `max_weight_lifted_kg` (mayor peso individual levantado en cualquier serie de trabajo o fallo de fuerza), niveles `[40, 80, 120, 160, 200]`.
+- `iron_forge` (Forja de Hierro): métrica `completed_sets_total` (suma total de series principales completadas en sesiones de fuerza), niveles `[100, 500, 1000, 2500, 5000]`.
+
+#### Relación entre `GET /achievements` y `POST /achievements/sync`
+
+- `GET /api/v1/zenith/achievements`: endpoint de **solo lectura**. Calcula en tiempo real el valor de cada métrica derivada del historial del usuario (`value`), determina qué nivel le correspondería en base a los umbrales configurados (`level`), y lista qué niveles ya han sido concedidos y persistidos formalmente en `zenith_achievements` (`unlocked`). No modifica la base de datos ni persiste niveles.
+- `POST /api/v1/zenith/achievements/sync`: endpoint mutante de **sincronización idempotente**. Ejecuta la misma evaluación que el `GET`, identifica qué niveles alcanzados (`1 <= level`) aún no existen en `zenith_achievements`, y los persiste en una transacción bajo bloqueo de cuenta con `achieved_at = now()->startOfSecond()` y `context = ['tier' => tier]`.
+  - La concesión es estrictamente aditiva: **nunca revoca ni degrada niveles concedidos** si las métricas disminuyen posteriormente en el historial (por ejemplo, si el usuario elimina sesiones de entrenamiento o su racha se interrumpe).
+  - Devuelve en `data` la lista completa de logros y en `meta.newly_unlocked` el array con los niveles recién persistidos en la llamada.
+
+#### Rutas de logros
+
+- `GET /api/v1/zenith/achievements`: consulta el progreso y estado de todos los logros configurados.
+  - Respuesta HTTP 200 OK con un array de `ZenithAchievement`:
+    ```json
+    {
+      "data": [
+        {
+          "code": "iron_baptism",
+          "name": "Legión Zenith",
+          "metric": "sessions_total",
+          "value": 3,
+          "tiers": [1, 10, 50, 100, 500],
+          "level": 1,
+          "next_tier": 10,
+          "unlocked": [
+            {
+              "level": 1,
+              "tier": 1,
+              "achieved_at": "2026-10-14T10:00:00.000000Z"
+            }
+          ]
+        },
+        {
+          "code": "ton_club",
+          "name": "Leviatán del Volumen",
+          "metric": "max_session_volume_kg",
+          "value": 3200.0,
+          "tiers": [2500, 5000, 10000, 20000],
+          "level": 1,
+          "next_tier": 5000,
+          "unlocked": []
+        }
+      ]
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403.
+
+- `POST /api/v1/zenith/achievements/sync`: sincroniza de forma idempotente y persiste los nuevos niveles alcanzados.
+  - Cuerpo JSON: Vacío.
+  - Respuesta HTTP 200 OK con el listado completo y la relación de niveles recién otorgados:
+    ```json
+    {
+      "data": [
+        {
+          "code": "iron_baptism",
+          "name": "Legión Zenith",
+          "metric": "sessions_total",
+          "value": 3,
+          "tiers": [1, 10, 50, 100, 500],
+          "level": 1,
+          "next_tier": 10,
+          "unlocked": [
+            {
+              "level": 1,
+              "tier": 1,
+              "achieved_at": "2026-10-14T10:00:00.000000Z"
+            }
+          ]
+        },
+        {
+          "code": "ton_club",
+          "name": "Leviatán del Volumen",
+          "metric": "max_session_volume_kg",
+          "value": 3200.0,
+          "tiers": [2500, 5000, 10000, 20000],
+          "level": 1,
+          "next_tier": 5000,
+          "unlocked": [
+            {
+              "level": 1,
+              "tier": 2500,
+              "achieved_at": "2026-10-14T11:00:00.000000Z"
+            }
+          ]
+        }
+      ],
+      "meta": {
+        "newly_unlocked": [
+          {
+            "code": "ton_club",
+            "level": 1,
+            "tier": 2500
+          }
+        ]
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403.
+
+---
+
 ## Recorrido manual de la Fase 8.1 desde la consola de pruebas
 
 Para verificar de forma interactiva en la consola de pruebas (`http://localhost:8000/console`) el funcionamiento de ajustes, catálogo de ejercicios, rutinas con alternativas y series descendentes, concurrencia y registro de peso corporal:
@@ -2334,3 +2836,41 @@ Para verificar de forma interactiva en la consola de pruebas (`http://localhost:
 7. **Pulsar "Reconstruir marcas"**:
    - En la vista **Zenith · Marcas y estadísticas**, pulsar el botón **Reconstruir marcas**.
    - **Resultado esperado**: Notificación de éxito HTTP 200 OK. La llamada `POST /api/v1/zenith/personal-bests/rebuild` adquiere bloqueo exclusivo sobre la cuenta, analiza íntegramente todas las series de todos los entrenamientos completados, recalcula de forma idempotente las marcas de cada ejercicio y actualiza la proyección en base de datos. La tabla de marcas en pantalla se recarga confirmando que todos los récords coinciden con el historial de sesiones.
+
+---
+
+## Recorrido manual de la Fase 8.3 desde la consola de pruebas
+
+Para verificar de forma interactiva en la consola de pruebas (`http://localhost:8000/console`) el funcionamiento del plan semanal, plantillas reutilizables, justificantes de racha y logros:
+
+1. **Asignar rutinas a dos días y "Guardar plan"**:
+   - Iniciar sesión en la consola con un usuario que disponga de la aplicación `zenith` concedida y activada.
+   - Navegar a la vista **Zenith · Plan semanal**.
+   - En el formulario del plan de entrenamiento, escribir en número de semanas `1`.
+   - En la tabla de planificación, seleccionar en el desplegable del martes la rutina `Torso Hipertrofia` y en el desplegable del jueves la rutina `Torso Fuerza e Hipertrofia`. Dejar el resto de días sin rutina seleccionada (días de descanso).
+   - Pulsar el botón **Guardar plan**.
+   - **Resultado esperado**: Notificación de éxito HTTP 200 OK. La llamada `PUT /api/v1/zenith/plan` almacena el plan vigente asignando las rutinas a los dos días indicados y estableciendo el resto como descanso.
+
+2. **Ver "Hoy"**:
+   - En la misma vista **Zenith · Plan semanal**, observar la tarjeta **Hoy**.
+   - **Resultado esperado**: Notificación de éxito HTTP 200 OK. La llamada `GET /api/v1/zenith/plan/day` muestra la fecha de hoy, la rutina programada para el día actual según la rotación activa y el estado indicando si ya se ha completado algún entrenamiento de fuerza en la fecha local.
+
+3. **"Guardar como plantilla" y "Aplicar"**:
+   - En la vista **Zenith · Plan semanal**, en el campo de texto para plantilla junto al guardado, teclear `Ciclo de 2 días de fuerza`.
+   - Pulsar el botón **Guardar como plantilla**.
+   - **Resultado esperado**: Notificación de éxito HTTP 201 Created. La llamada `POST /api/v1/zenith/plan/save-as-template` genera una copia independiente del plan vigente. La nueva plantilla figura en la tabla "Plantillas de plan" con 1 semana y 2 días asignados.
+   - A continuación, en la fila correspondiente a esa plantilla en la tabla, pulsar el botón **Aplicar**.
+   - **Resultado esperado**: Notificación de éxito HTTP 200 OK. La llamada `POST /api/v1/zenith/plan-templates/{template}/apply` aplica la plantilla sobre el plan activo, fija la semana manual en automática y toma como fecha de inicio el día de hoy.
+
+4. **Registrar un justificante y ver cómo cambia el objetivo de la semana**:
+   - Navegar a la vista **Zenith · Racha**.
+   - En el bloque superior, comprobar el objetivo semanal configurado (por ejemplo `4` días) y el panel de la semana actual con las casillas de lunes a domingo y los indicadores de entrenamientos hechos, pendientes y días restantes.
+   - En el formulario para registrar un justificante, seleccionar la fecha de ayer (o de hoy si no se ha entrenado), seleccionar en motivo `Enfermedad (sick)` y en nota escribir `Gripe estacional`.
+   - Enviar el formulario para registrar el justificante.
+   - **Resultado esperado**: Notificación de éxito HTTP 201 Created. La llamada `PUT /api/v1/zenith/streak-protections/{date}` guarda la protección. En el bloque de la semana actual, la casilla del día pasa a estar marcada como protegida, el objetivo efectivo semanal disminuye de 4 a 3 días y la cifra de entrenamientos que faltan se reduce en 1, manteniendo viva la racha.
+
+5. **"Comprobar logros"**:
+   - Navegar a la vista **Zenith · Logros**.
+   - La tabla muestra la lista de logros configurados con el valor actual de cada métrica obtenido a partir del historial y los niveles alcanzados.
+   - Pulsar el botón **Comprobar logros**.
+   - **Resultado esperado**: Notificación de éxito HTTP 200 OK. La llamada `POST /api/v1/zenith/achievements/sync` guarda de forma idempotente en la base de datos los niveles alcanzados que aún no estuvieran concedidos a la cuenta y muestra el aviso con los nuevos niveles desbloqueados.
