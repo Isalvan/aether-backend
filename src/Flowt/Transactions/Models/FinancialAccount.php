@@ -18,6 +18,10 @@ use Platform\System\Traits\HasUuidV7;
  * @property string|null $masked_identifier
  * @property string $currency
  * @property bool $is_active
+ * @property string|null $catalog_key
+ * @property int|null $anchor_balance_minor
+ * @property Carbon|null $anchored_at
+ * @property int|null $last_offset_minor
  * @property Carbon $created_at
  * @property Carbon $updated_at
  * @property Carbon|null $deleted_at
@@ -29,11 +33,14 @@ class FinancialAccount extends Model
 
     protected $table = 'flowt_financial_accounts';
 
-    protected $fillable = ['user_id', 'name', 'institution', 'masked_identifier', 'currency', 'is_active'];
+    protected $fillable = [
+        'user_id', 'name', 'institution', 'masked_identifier', 'currency', 'is_active',
+        'catalog_key', 'anchor_balance_minor', 'anchored_at', 'last_offset_minor',
+    ];
 
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['is_active' => 'boolean'];
+        return ['is_active' => 'boolean', 'anchor_balance_minor' => 'integer', 'anchored_at' => 'datetime', 'last_offset_minor' => 'integer'];
     }
 }
