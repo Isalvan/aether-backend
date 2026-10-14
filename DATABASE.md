@@ -450,12 +450,16 @@ UUIDv7 generado por `HasUuidV7`. Almacena las cuentas de origen o entidades fina
   - `masked_identifier`: cadena nullable (VARCHAR 40), identificador enmascarado (p. ej. últimos 4 dígitos; nunca números completos).
   - `currency`: código ISO 4217 de 3 caracteres en mayúsculas (CHAR 3). Restricción CHECK.
   - `is_active`: booleano (BOOLEAN por defecto `true`), estado activo o archivado.
+  - `catalog_key`: cadena nullable (VARCHAR 80), clave identificadora del banco en el catálogo de entidades financieras.
+  - `anchor_balance_minor`: entero grande nullable (BIGINT), saldo de referencia (ancla) en unidades mínimas de la divisa.
+  - `anchored_at`: timestamp nullable con zona horaria (TIMESTAMPTZ), instante en que se anotó el saldo de referencia.
+  - `last_offset_minor`: entero grande nullable (BIGINT), desfase o ajuste auxiliar del ancla en unidades mínimas.
   - `created_at`, `updated_at`: timestamps con zona horaria (`timestampsTz`).
   - `deleted_at`: timestamp nullable con zona horaria (`softDeletesTz`).
 - **Restricciones CHECK**:
   - `flowt_financial_accounts_currency_check`: `CHECK (currency ~ '^[A-Z]{3}$')`.
 - **Índices**:
-  - Índice único parcial: `CREATE UNIQUE INDEX flowt_financial_accounts_name_index ON flowt_financial_accounts (user_id, lower(name)) WHERE deleted_at IS NULL;` (nombre único por usuario entre cuentas no eliminadas).
+  - Índice único parcial: `CREATE UNIQUE INDEX flowt_financial_accounts_name_index ON flowt_financial_accounts (user_id, lower(name)) WHERE is_active AND deleted_at IS NULL;` (nombre único por usuario entre bancos activos no eliminados; la aplicación normaliza sin distinguir acentos ni mayúsculas).
 
 ### migration_runs
 

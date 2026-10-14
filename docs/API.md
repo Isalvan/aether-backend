@@ -1078,6 +1078,11 @@ Endpoints de carteras, categorías y movimientos financieros de Flowt (Fase 7.1,
     "label": "Alimentación"
   },
   "subscription": null,
+  "financial_account": {
+    "id": "01926b10-b000-7000-8000-000000000001",
+    "name": "Cuenta Nómina"
+  },
+  "original_concept": null,
   "notes": "Ticket compra alimentación",
   "source": "manual",
   "entries": [
@@ -1093,7 +1098,28 @@ Endpoints de carteras, categorías y movimientos financieros de Flowt (Fase 7.1,
 }
 ```
 
-*Nota*: En `entries`, `amount_minor` lleva signo: positivo representa entrada de fondos en la cartera; negativo representa salida de fondos. En compensaciones, `compensated_minor` refleja el importe cubierto por enlaces vigentes con movimientos del tipo contrario, `net_amount_minor` es el neto disponible (`amount_minor - compensated_minor`) y `compensations` enumera los enlaces activos con sus importes. En gastos (`expense`), el campo `subscription` contiene `{ "id": "uuid", "name": "Nombre" }` si el movimiento está asociado a una suscripción propia, o `null` si no lo está; en ingresos y transferencias es siempre `null`.
+*Nota*: En `entries`, `amount_minor` lleva signo: positivo representa entrada de fondos en la cartera; negativo representa salida de fondos. En compensaciones, `compensated_minor` refleja el importe cubierto por enlaces vigentes con movimientos del tipo contrario, `net_amount_minor` es el neto disponible (`amount_minor - compensated_minor`) y `compensations` enumera los enlaces activos con sus importes. En gastos (`expense`), el campo `subscription` contiene `{ "id": "uuid", "name": "Nombre" }` si el movimiento está asociado a una suscripción propia, o `null` si no lo está; en ingresos y transferencias es siempre `null`. El campo `financial_account` contiene `{ "id": "uuid", "name": "Nombre" }` si el movimiento está asociado a una cuenta financiera o banco de procedencia, o `null` si no lo está. `original_concept` conserva el concepto bancario original antes de cualquier edición por el usuario, o `null`.
+
+#### Estructura de Banco (`Bank`)
+
+```json
+{
+  "id": "01926b10-b000-7000-8000-000000000001",
+  "name": "Cuenta Nómina",
+  "catalog_key": "es_bbva",
+  "currency": "EUR",
+  "is_active": true,
+  "anchor_balance_minor": 150000,
+  "anchored_at": "2026-10-14T08:00:00Z",
+  "last_offset_minor": 0,
+  "estimated_balance_minor": 145450,
+  "movements_since_anchor": 1,
+  "created_at": "2026-10-14T08:00:00Z",
+  "updated_at": "2026-10-14T08:00:00Z"
+}
+```
+
+*Nota*: `anchor_balance_minor`, `anchored_at` y `last_offset_minor` reflejan el último saldo de referencia (ancla) fijado manualmente o en la importación. Si el banco no tiene ancla fijada, estos tres campos son `null`, `estimated_balance_minor` es `null` y `movements_since_anchor` es `0`. `catalog_key` es la clave identificadora opcional de la entidad en el catálogo, o `null`.
 
 #### Estructura de Suscripción (`Subscription`)
 
@@ -1468,6 +1494,65 @@ Salda íntegramente toda la deuda pendiente de una cartera mediante una transfer
   - HTTP 422: Cartera sin deuda pendiente, carteras inactivas o de distinta divisa, o deuda que supera el máximo permitido por movimiento.
   - HTTP 429: Demasiadas solicitudes.
 
+#### `POST /api/v1/flowt/wallets/{wallet}/reconcile`
+Cuadra el saldo de una cartera no de efectivo registrando un movimiento de ajuste (`adjustment`) de un solo asiento contable con signo, sin alterar otras carteras.
+
+- **Parámetros de ruta**: `wallet` (UUID de la cartera a conciliar).
+- **Cuerpo JSON**:
+  - `delta_minor`: entero JSON estricto obligatorio distinto de cero (`delta_minor != 0`, valor absoluto de 1 a `config('flowt.max_amount_minor')`). Valores positivos incrementan el saldo de la cartera; valores negativos lo minoran.
+- **Comportamiento**:
+  - Exige que la cartera exista, pertenezca a la cuenta del usuario autenticado, esté activa (`is_active = true`) y no sea una cartera de efectivo (`wallet_type != 'cash'`).
+  - Bloquea pesimistamente la cartera y registra un movimiento de tipo `adjustment` (`kind = 'adjustment'`) con concepto `"Ajuste para cuadrar con el banco"`, estado `posted`, divisa de la cartera, fecha actual en UTC y `source = 'manual'`.
+  - El importe de cabecera es `amount_minor = abs(delta_minor)`.
+  - Registra exactamente un solo asiento en `flowt_transaction_entries` sobre la cartera con importe con signo `amount_minor = delta_minor`.
+  - El movimiento resultante se puede anular con posterioridad (`POST /api/v1/flowt/transactions/{transaction}/void`) como cualquier otro, revirtiendo el efecto del ajuste sobre el saldo de la cartera de forma trazable e inmutable.
+  - Audita `flowt.wallet.reconciled` con target = cartera y metadatos `{ "transaction_id": uuid }`.
+- **Ejemplo de solicitud**:
+  ```json
+  {
+    "delta_minor": -1250
+  }
+  ```
+- **Ejemplo de respuesta HTTP 201 Created**:
+  ```json
+  {
+    "data": {
+      "id": "01926b10-9000-7000-8000-000000000070",
+      "kind": "adjustment",
+      "status": "posted",
+      "concept": "Ajuste para cuadrar con el banco",
+      "amount_minor": 1250,
+      "currency": "EUR",
+      "compensated_minor": 0,
+      "net_amount_minor": 1250,
+      "compensations": [],
+      "occurred_at": "2026-10-14T10:00:00Z",
+      "category": null,
+      "subscription": null,
+      "financial_account": null,
+      "original_concept": null,
+      "notes": null,
+      "source": "manual",
+      "entries": [
+        {
+          "wallet_id": "01926b10-7000-7000-8000-000000000001",
+          "wallet_name": "Principal",
+          "amount_minor": -1250
+        }
+      ],
+      "created_at": "2026-10-14T10:00:00Z",
+      "updated_at": "2026-10-14T10:00:00Z",
+      "voided_at": null
+    }
+  }
+  ```
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 404: Cartera no encontrada o ajena (`"Cartera no encontrada."`).
+  - HTTP 422: Cartera inactiva o de efectivo (`"Elige una cartera activa que no sea de efectivo."`), o `delta_minor` igual a cero, no entero o superior al límite admitido.
+  - HTTP 429: Demasiadas solicitudes.
+
 ---
 
 ### Categorías (`/api/v1/flowt/categories`)
@@ -1562,11 +1647,12 @@ Lista paginada de movimientos de la cuenta autenticada, ordenados por `occurred_
 
 - **Parámetros de consulta (query string)**:
   - `page`: entero opcional (página actual, por defecto 1).
-  - `per_page`: entero opcional (elementos por página, por defecto 25, máx. 100).
+  - `per_page`: entero opcional (elementos por página, por defecto 25, mín. 1, máx. 500).
   - `kind`: filtro por tipo (`income`, `expense`, `transfer`, `adjustment`).
   - `status`: filtro por estado (`posted` [por defecto], `voided`, `all`).
   - `wallet_id`: UUID de cartera; filtra movimientos con al menos un asiento en dicha cartera.
   - `subscription_id`: UUID de suscripción propia no eliminada; filtra movimientos de gasto vinculados a dicha suscripción.
+  - `financial_account_id`: UUID de cuenta bancaria o banco propio (o la cadena literal `none` para movimientos sin banco asignado).
   - `category_id`: UUID de categoría (o la cadena literal `none` para movimientos sin categoría).
   - `compensable_with`: UUID opcional de un ingreso o gasto propio contabilizado (`status = 'posted'`). Filtra movimientos contabilizados del tipo contrario (`kind` opuesto: ingresos si se indica un gasto, o gastos si se indica un ingreso), de la misma divisa y con importe disponible para compensar mayor que cero (`available_minor > 0`). Se combina con los demás filtros. Si el identificador no existe o no corresponde a un ingreso o gasto propio contabilizado, responde HTTP 422.
   - `from`: fecha de inicio inclusiva (`YYYY-MM-DD` en zona local del usuario).
@@ -1592,6 +1678,11 @@ Lista paginada de movimientos de la cuenta autenticada, ordenados por `occurred_
           "label": "Alimentación"
         },
         "subscription": null,
+        "financial_account": {
+          "id": "01926b10-b000-7000-8000-000000000001",
+          "name": "Cuenta Nómina"
+        },
+        "original_concept": null,
         "notes": null,
         "source": "manual",
         "entries": [
@@ -1627,6 +1718,7 @@ Contabiliza atómicamente un nuevo movimiento y sus correspondientes asientos fi
     - `occurred_at`: timestamp ISO 8601 con zona opcional (por defecto el instante actual; no puede superar más de 1 día en el futuro).
     - `category_id`: UUID nullable de categoría (debe ser visible para la cuenta, no estar eliminada y aplicar al tipo del movimiento según `appliesTo`). No admitido en transferencias.
     - `subscription_id`: UUID nullable de una suscripción propia no eliminada. Solo se admite en gastos (`kind = 'expense'`); si se envía en ingresos o transferencias o si pertenece a otra cuenta, responde HTTP 422 en `subscription_id` (`"Elige una suscripción propia no eliminada y úsala solo en gastos."`), tratando identificadores ajenos exactamente igual que inexistentes.
+    - `financial_account_id`: UUID nullable de un banco o cuenta de procedencia propia activa (`flowt_financial_accounts`). Si se envía un banco inexistente o perteneciente a otra cuenta, responde HTTP 422 en `financial_account_id` tratándolo como no existente.
     - `notes`: texto opcional nullable (hasta 2000 caracteres).
   - **Específicos para `income` y `expense`**:
     - Se puede enviar `wallet_id` (todo el importe a una cartera) o `entries: [ { "wallet_id": uuid, "amount_minor": entero_positivo } ]` (de 1 a 20 asientos, sin repetir cartera, que suman exactamente `amount_minor`). Enviar ambos responde 422.
@@ -1705,7 +1797,7 @@ Consulta un movimiento individual por su UUID con el detalle de sus asientos.
 #### `PATCH /api/v1/flowt/transactions/{transaction}`
 Modifica únicamente metadatos de un movimiento contabilizado. No permite alterar importes, divisas ni carteras (los asientos son inmutables). No audita.
 
-- **Campos admitidos en el cuerpo**: `concept`, `category_id` (o `null` para desvincular), `subscription_id` (o `null` para desvincular; solo permitido en movimientos de tipo `expense` y exigiendo una suscripción propia no eliminada → HTTP 422 en caso contrario), `notes`, y `occurred_at`.
+- **Campos admitidos en el cuerpo**: `concept`, `category_id` (o `null` para desvincular), `subscription_id` (o `null` para desvincular; solo permitido en movimientos de tipo `expense` y exigiendo una suscripción propia no eliminada → HTTP 422 en caso contrario), `financial_account_id` (o `null` para desvincular; exigiendo un banco propio activo → HTTP 422 en caso contrario), `notes`, y `occurred_at`.
 - **Condición**: Solo se permite si el movimiento está en estado `posted`.
 - **Ejemplo de solicitud**:
   ```json
@@ -1743,6 +1835,82 @@ Anula un movimiento contabilizado. Marca `status = 'voided'` y `voided_at = now(
         "message": "No se puede anular: restauraría deuda con otra prestamista. Salda primero la deuda pendiente actual."
       }
       ```
+  - HTTP 429: Demasiadas solicitudes.
+
+#### `POST /api/v1/flowt/transactions/{transaction}/correct`
+Anula el movimiento original y contabiliza uno nuevo en una sola operación atómica. Si cualquiera de los dos pasos falla, el original permanece intacto.
+
+- **Parámetros de ruta**: `transaction` (UUID del movimiento a corregir).
+- **Cuerpo JSON**: Mismas reglas y campos que `POST /api/v1/flowt/transactions` (`kind`, `concept`, `amount_minor`, `wallet_id` o `entries`, `from_wallet_id`, `to_wallet_id`, `category_id`, `subscription_id`, `financial_account_id`, `occurred_at`, `notes`).
+- **Comportamiento**:
+  - Exige que el movimiento original pertenezca a la cuenta del usuario autenticado y se encuentre en estado contabilizado (`status = 'posted'`).
+  - Bloquea pesimistamente el movimiento original (`lockForUpdate()`) y bloquea todas las carteras de la cuenta ordenadas por su UUID (`lockForUpdate()`) antes de ejecutar la anulación, garantizando un orden de bloqueo coherente con el reparto automático y evitando condiciones de carrera.
+  - **Comprobaciones y conflictos (HTTP 409)**:
+    - Si el movimiento original está anulado: responde HTTP 409 Conflict (`"No se puede corregir un movimiento anulado."`).
+    - Si el movimiento original mantiene compensaciones activas con otros movimientos: responde HTTP 409 Conflict (`"No se puede corregir un movimiento con compensaciones activas. Elimina las compensaciones antes de corregirlo."`).
+    - Si la anulación del original dejaría una deuda entre carteras en negativo o restauraría deuda con otra prestamista: responde HTTP 409 Conflict (mismas comprobaciones que `VoidTransaction`).
+  - Anula el movimiento original (`VoidTransaction`), fijando `status = 'voided'` y `voided_at = now()`, deshaciendo sus posibles devoluciones de deuda o aplicaciones de aportaciones extra de nómina.
+  - Contabiliza el nuevo movimiento de reemplazo (`RecordTransaction`), aplicando el reparto automático ordinario si no se indican carteras explícitas.
+  - Audita `flowt.transaction.corrected` con target = nuevo movimiento y metadatos `{ "original_transaction_id": uuid, "new_transaction_id": uuid }`.
+- **Ejemplo de solicitud**:
+  ```json
+  {
+    "kind": "expense",
+    "concept": "Compra semanal supermercado rectificada",
+    "amount_minor": 5200,
+    "wallet_id": "01926b10-7000-7000-8000-000000000001",
+    "category_id": "01926b10-8000-7000-8000-000000000001",
+    "financial_account_id": "01926b10-b000-7000-8000-000000000001"
+  }
+  ```
+- **Ejemplo de respuesta HTTP 201 Created**:
+  ```json
+  {
+    "data": {
+      "id": "01926b10-9000-7000-8000-000000000080",
+      "kind": "expense",
+      "status": "posted",
+      "concept": "Compra semanal supermercado rectificada",
+      "amount_minor": 5200,
+      "currency": "EUR",
+      "compensated_minor": 0,
+      "net_amount_minor": 5200,
+      "compensations": [],
+      "occurred_at": "2026-10-14T11:00:00Z",
+      "category": {
+        "id": "01926b10-8000-7000-8000-000000000001",
+        "label": "Alimentación"
+      },
+      "subscription": null,
+      "financial_account": {
+        "id": "01926b10-b000-7000-8000-000000000001",
+        "name": "Cuenta Nómina"
+      },
+      "original_concept": null,
+      "notes": null,
+      "source": "manual",
+      "entries": [
+        {
+          "wallet_id": "01926b10-7000-7000-8000-000000000001",
+          "wallet_name": "Principal",
+          "amount_minor": -5200
+        }
+      ],
+      "created_at": "2026-10-14T11:00:00Z",
+      "updated_at": "2026-10-14T11:00:00Z",
+      "voided_at": null
+    },
+    "meta": {
+      "voided_transaction_id": "01926b10-9000-7000-8000-000000000001"
+    }
+  }
+  ```
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 404: Movimiento original no encontrado o ajeno (`"Movimiento no encontrado."`).
+  - HTTP 409 Conflict: Movimiento original ya anulado, no contabilizado, con compensaciones activas o restricciones de deuda que impiden anularlo.
+  - HTTP 422: Datos del nuevo movimiento inválidos o rechazo de negocio en el campo indicado.
   - HTTP 429: Demasiadas solicitudes.
 
 #### `POST /api/v1/flowt/transactions/{transaction}/compensations`
@@ -2041,6 +2209,152 @@ Eliminación lógica (`softDeletes`) de una suscripción propia.
   - HTTP 401: Sin sesión activa.
   - HTTP 403: Sin acceso a la aplicación Flowt.
   - HTTP 404: Suscripción no encontrada, ajena o ya eliminada.
+
+---
+
+### Bancos (`/api/v1/flowt/banks`)
+
+Endpoints para gestionar las cuentas bancarias o entidades de procedencia de los movimientos, registrar saldos de referencia (anclas) y consultar estimaciones derivadas frente a las carteras.
+
+#### Reglas de negocio del saldo estimado y bancos
+
+- **Cálculo del saldo estimado (`BankBalances`)**:
+  - `saldo estimado = saldo de referencia (ancla) + ingresos − gastos contabilizados de ese banco y de su misma divisa posteriores al ancla`
+  - Solo computan movimientos con estado contabilizado (`status = 'posted'`), asociados a ese banco (`financial_account_id`), con la misma divisa del banco (`t.currency = b.currency`) y cuya fecha sea estrictamente posterior al instante del ancla (`occurred_at > anchored_at`).
+  - **Exclusiones**: No cuentan transferencias (`transfer`), ajustes (`adjustment`), movimientos anulados (`status = 'voided'`), ni ingresos que tengan algún asiento en una cartera de efectivo (`wallet_type = 'cash'`).
+  - Si el banco no dispone de un saldo de referencia registrado (`anchored_at = null`), su saldo estimado (`estimated_balance_minor`) es `null` y el contador de movimientos posteriores (`movements_since_anchor`) es `0`.
+- **Unicidad de nombres**: Los nombres deben ser únicos entre los bancos activos (`is_active = true`) de la cuenta, evaluándose sin distinguir mayúsculas, minúsculas, espacios redundantes ni acentos/tildes.
+- **Límite de bancos**: Máximo de 50 bancos activos por cuenta (`config('flowt.max_banks', 50)`).
+- **Totales y conciliación en `meta`**:
+  - Los totales de `meta` comparan exclusivamente bancos y carteras de la divisa base de la cuenta (`FlowtSettings::forUser()->base_currency`).
+  - `total_estimated_minor`: suma de los saldos estimados de los bancos activos de la divisa base (los bancos sin ancla aportan 0).
+  - `missing_anchor_count`: número de bancos activos de la divisa base que carecen de ancla fijada.
+  - `wallets_total_minor`: suma de los saldos de todas las carteras activas de la divisa base que no sean de efectivo (`wallet_type != 'cash'`).
+  - `difference_minor`: diferencia entre el total estimado de bancos y el total de carteras (`total_estimated_minor - wallets_total_minor`). Si `missing_anchor_count > 0`, se devuelve `null` al no disponer de una estimación completa.
+
+#### `GET /api/v1/flowt/banks`
+Lista todos los bancos propios activos de la cuenta autenticada, ordenados por `name ASC, id ASC`, calculando para cada uno su saldo estimado y devolviendo en `meta` la comparación de saldos en la divisa base.
+
+- **Respuesta HTTP 200 OK**:
+  ```json
+  {
+    "data": [
+      {
+        "id": "01926b10-b000-7000-8000-000000000001",
+        "name": "Cuenta Nómina",
+        "catalog_key": "es_bbva",
+        "currency": "EUR",
+        "is_active": true,
+        "anchor_balance_minor": 150000,
+        "anchored_at": "2026-10-14T08:00:00Z",
+        "last_offset_minor": 0,
+        "estimated_balance_minor": 145450,
+        "movements_since_anchor": 1,
+        "created_at": "2026-10-14T08:00:00Z",
+        "updated_at": "2026-10-14T08:00:00Z"
+      }
+    ],
+    "meta": {
+      "total_estimated_minor": 145450,
+      "missing_anchor_count": 0,
+      "wallets_total_minor": 145450,
+      "difference_minor": 0
+    }
+  }
+  ```
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 429: Demasiadas solicitudes.
+
+#### `POST /api/v1/flowt/banks`
+Crea una nueva cuenta bancaria o entidad propia activa.
+
+- **Cuerpo JSON**:
+  - `name`: cadena obligatoria (1 a 40 caracteres, espacios recortados y colapsados; único entre bancos activos sin distinguir acentos ni mayúsculas).
+  - `catalog_key`: cadena opcional nullable (1 a 80 caracteres, patrón `^[a-z0-9_-]{1,80}$`).
+  - `currency`: código ISO 4217 de 3 letras opcional (por defecto la divisa base de la cuenta en `flowt_user_settings`).
+- **Comportamiento**:
+  - Bloquea pesimistamente el usuario y bancos para validar el límite de 50 bancos activos y la regla de unicidad de nombre.
+  - Audita `flowt.bank.created` con target = banco.
+- **Ejemplo de solicitud**:
+  ```json
+  {
+    "name": "Cuenta Nómina",
+    "catalog_key": "es_bbva",
+    "currency": "EUR"
+  }
+  ```
+- **Respuesta HTTP 201 Created**: Devuelve `{ "data": { ... } }` con el banco creado, `anchor_balance_minor: null`, `anchored_at: null`, `last_offset_minor: null`, `estimated_balance_minor: null` y `movements_since_anchor: 0`.
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 422: Nombre duplicado (`"Ya existe un banco activo con este nombre."`), formato de clave de catálogo inválido, divisa no permitida o límite de 50 bancos alcanzado (`"Se ha alcanzado el límite de 50 bancos."`).
+  - HTTP 429: Demasiadas solicitudes.
+
+#### `PATCH /api/v1/flowt/banks/{bank}`
+Modifica el nombre de un banco propio activo.
+
+- **Parámetros de ruta**: `bank` (UUID del banco).
+- **Cuerpo JSON**:
+  - `name`: cadena obligatoria (1 a 40 caracteres, único entre bancos activos sin distinguir acentos ni mayúsculas).
+- **Comportamiento**:
+  - Bloquea pesimistamente el usuario y bancos para validar la unicidad del nuevo nombre.
+  - Audita `flowt.bank.updated` con target = banco.
+- **Ejemplo de solicitud**:
+  ```json
+  {
+    "name": "Cuenta Principal BBVA"
+  }
+  ```
+- **Respuesta HTTP 200 OK**: `{ "data": { ... } }` con el banco actualizado.
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 404: Banco no encontrado o ajeno (`"Banco no encontrado."`).
+  - HTTP 422: Nombre inválido o duplicado (`"Ya existe un banco activo con este nombre."`).
+  - HTTP 429: Demasiadas solicitudes.
+
+#### `DELETE /api/v1/flowt/banks/{bank}`
+Elimina de forma lógica un banco propio desactivándolo (`is_active = false`, `deleted_at = now()`).
+
+- **Parámetros de ruta**: `bank` (UUID del banco).
+- **Comportamiento**:
+  - Marca `is_active = false` y ejecuta borrado lógico (`softDeletes`).
+  - Los movimientos existentes vinculados al banco conservan su clave foránea `financial_account_id` para trazabilidad e histórico.
+  - Audita `flowt.bank.deleted` con target = banco.
+- **Respuesta HTTP 204 No Content**.
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 404: Banco no encontrado o ajeno (`"Banco no encontrado."`).
+  - HTTP 429: Demasiadas solicitudes.
+
+#### `PUT /api/v1/flowt/banks/{bank}/anchor`
+Establece o actualiza el saldo de referencia (ancla) del banco y su desfase en el instante actual.
+
+- **Parámetros de ruta**: `bank` (UUID del banco).
+- **Cuerpo JSON**:
+  - `balance_minor`: entero JSON estricto obligatorio de 64 bits en unidades mínimas (-100.000.000 a 10.000.000.000 céntimos).
+  - `offset_minor`: entero JSON estricto opcional nullable de 64 bits (por defecto `null`).
+- **Comportamiento**:
+  - Actualiza `anchor_balance_minor = balance_minor`, `last_offset_minor = offset_minor` y fija `anchored_at = now()->utc()->startOfSecond()`.
+  - Recalcula el saldo estimado a partir del nuevo ancla (`estimated_balance_minor = anchor_balance_minor` y `movements_since_anchor = 0`).
+  - Audita `flowt.bank.anchored` con target = banco.
+- **Ejemplo de solicitud**:
+  ```json
+  {
+    "balance_minor": 150000,
+    "offset_minor": 0
+  }
+  ```
+- **Respuesta HTTP 200 OK**: `{ "data": { ... } }` con el banco actualizado y su saldo estimado.
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 404: Banco no encontrado o ajeno (`"Banco no encontrado."`).
+  - HTTP 422: Saldo o desfase fuera de rango o no enteros.
+  - HTTP 429: Demasiadas solicitudes.
 
 ---
 

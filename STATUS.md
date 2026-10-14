@@ -43,6 +43,7 @@ La 7.3 incorpora la deuda entre carteras (como libro derivado de los movimientos
 - **Entrega 7.1**: verificada localmente; pendiente de integración en `main`.
 - **Entregas 7.3 y 7.4**: verificadas localmente; ramas apiladas pendientes de revisión.
 - **Entrega 7.2**: verificada localmente con datos sintéticos; rama apilada pendiente de revisión. **La importación de los datos reales no se ha hecho**: la decide el propietario, con su exportación y una copia de seguridad previa.
+- **API para el frontend de Flowt** (issue #39): verificada; rama apilada sobre la 7.2. Traspaso para la sesión que migra el frontend en [docs/frontend/migracion-flowt.md](docs/frontend/migracion-flowt.md).
 - **Fase 7 (Flowt)**: 7.5 correos bancarios (necesita acceso al correo del propietario). La revisión asistida y el servidor MCP quedan fuera por ahora.
 - **Fase 6**: el despliegue público queda para cuando el propietario contrate un VPS.
 - **Fases 8 y 9**: Zenith y Ecosistema.
@@ -56,6 +57,16 @@ La 7.3 incorpora la deuda entre carteras (como libro derivado de los movimientos
 4. **Trampa de `REDIS_HOST` en entorno local**: Si `.env` define `REDIS_HOST` dos veces (por ejemplo, manteniendo el bloque por defecto de Laravel con `127.0.0.1` al final), el health devuelve 503 y las sesiones fallan en el contenedor. Debe mantenerse un único `REDIS_HOST=redis`.
 
 ## Verificaciones
+
+### API para migrar el frontend de Flowt (verificación local 2026-10-14)
+
+Verificación en Docker desde la rama `feat/39/preparar-api-frontend-flowt` (issue #39), apilada sobre la 7.2:
+- **Pest**: 1569 pruebas y 8864 aserciones, todas pasan. **Larastan nivel 5**: sin errores. **Pint**: correcto.
+- **Origen del frontend** (`http://localhost:5173`) autorizado en CORS y en la sesión de Sanctum. Comprobado con peticiones desde ese origen: preflight, cookie CSRF, inicio de sesión, lectura, escritura, y 419 sin token.
+- **Piezas nuevas que el frontend actual necesita**: bancos con saldo de referencia y saldo estimado, asignar un movimiento a un banco, corregir un movimiento (importe, tipo o cartera) en una sola operación, cuadrar el saldo de una cartera con un ajuste y listados de hasta 500 movimientos. Comprobado contra el backend: un banco anclado en 1.000,00 € con un gasto posterior de 25,50 € estima 974,50 €; corregir ese gasto a 30,00 € anula el original y deja 970,00 €; el ajuste de cuadre y su anulación devuelven el saldo exacto.
+- **Revisión independiente de seguridad**: cuatro hallazgos de gravedad media. Tres corregidos con prueba (el estimado sumaba movimientos de otra divisa; una lectura simultánea podía mezclar dos anclas; el importador no reconocía un banco existente con distinto acento). Uno aceptado y documentado: corregir un movimiento mientras corre una importación puede abortar una de las dos por interbloqueo, sin dejar datos a medias.
+- **Traspaso** para la sesión del frontend, contrastado contra el código por un subagente (cinco afirmaciones corregidas).
+- **No verificado**: ningún frontend real contra la API todavía; concurrencia con conexiones simultáneas reales.
 
 ### Entrega 7.2 (verificación local 2026-10-13)
 
