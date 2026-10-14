@@ -87,7 +87,7 @@ class ExercisesImporter
     }
 
     /** Preserve each known historical field when an id resolves an incomplete snapshot.
-     * @param array<string, mixed> $source
+     * @param  array<string, mixed>  $source
      * @return array{name: string, muscle_code: string, equipment_code: string}
      */
     public function historicalSnapshot(ImportContext $context, array $source, Exercise $exercise, string $id): array

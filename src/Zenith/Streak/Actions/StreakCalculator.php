@@ -60,7 +60,7 @@ class StreakCalculator
      * @param  array<string, bool>  $protected
      * @return array<string, mixed>
      */
-    private function week(CarbonImmutable $start, array $trained, array $protected, int $goal, string $today): array
+    public function week(CarbonImmutable $start, array $trained, array $protected, int $goal, string $today): array
     {
         $trainingDays = 0;
         $protectedDays = 0;

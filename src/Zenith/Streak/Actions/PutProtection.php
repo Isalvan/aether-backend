@@ -6,10 +6,13 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Platform\Identity\Models\User;
+use Zenith\Compliance\Actions\EvaluateAffectedWeeks;
 use Zenith\Streak\Models\StreakProtection;
 
 class PutProtection
 {
+    public function __construct(private EvaluateAffectedWeeks $compliance) {}
+
     /** @param array<string, mixed> $data */
     public function execute(User $user, string $date, array $data): StreakProtection
     {
@@ -20,6 +23,7 @@ class PutProtection
             $protection->protected_date = Carbon::parse($date, 'UTC');
             $protection->fill(Arr::only($data, ['reason', 'notes']));
             $protection->save();
+            $this->compliance->execute($user->id, $date);
 
             return $protection;
         });

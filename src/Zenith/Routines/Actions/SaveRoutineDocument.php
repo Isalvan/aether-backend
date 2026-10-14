@@ -25,7 +25,8 @@ class SaveRoutineDocument
 
     /** Explicit import-only path permits archived exercises referenced by legacy documents.
      * Caller holds account and routine locks; HTTP availability checks remain unchanged.
-     * @param array<string, mixed> $data
+     *
+     * @param  array<string, mixed>  $data
      */
     public function importDocument(Routine $routine, array $data, bool $replacing): Routine
     {

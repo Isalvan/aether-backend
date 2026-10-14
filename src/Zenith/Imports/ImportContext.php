@@ -35,8 +35,8 @@ class ImportContext
     }
 
     /** The writer receives the existing mapping and must scope every target lookup to the account.
-     * @param array<string, mixed> $source
-     * @param Closure(?ImportMapping): Model $write
+     * @param  array<string, mixed>  $source
+     * @param  Closure(?ImportMapping): Model  $write
      */
     public function sync(string $entity, string $id, array $source, Closure $write, bool $targetExists): string
     {

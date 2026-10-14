@@ -61,6 +61,7 @@ Route::prefix('v1/zenith')
         require __DIR__.'/zenith/stats.php';
         require __DIR__.'/zenith/plan.php';
         require __DIR__.'/zenith/streak.php';
+        require __DIR__.'/zenith/compliance.php';
         require __DIR__.'/zenith/achievements.php';
     });
 

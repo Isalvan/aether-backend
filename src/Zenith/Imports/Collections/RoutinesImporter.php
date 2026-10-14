@@ -44,10 +44,12 @@ class RoutinesImporter
             foreach ([$main, ...$alternatives] as $reference) {
                 if (! is_string($reference) && ! is_array($reference)) {
                     $context->report->issue('alternativa inválida', $id, true);
+
                     continue;
                 }
                 if (count($options) >= min(5, (int) config('zenith.max_options_per_slot'))) {
                     $context->report->issue('límite de opciones de rutina', $id, true);
+
                     continue;
                 }
                 $exercise = $this->exercises->resolve($context, $reference, $id);
@@ -56,12 +58,14 @@ class RoutinesImporter
                 }
                 if (in_array($exercise->id, $options, true)) {
                     $context->report->issue('opción de rutina repetida', $id, true);
+
                     continue;
                 }
                 $options[] = $exercise->id;
             }
             if ($options === []) {
                 $context->report->issue('hueco de rutina sin opciones', $id, true);
+
                 continue;
             }
             $sets = [];

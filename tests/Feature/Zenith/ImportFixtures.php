@@ -74,7 +74,7 @@ function zenithImportFile(TestCase $test, array $data): string
 }
 
 /** @param array<string, mixed> $export
- * @param array<string, mixed> $options
+ * @param  array<string, mixed>  $options
  * @return array<string, mixed>
  */
 function runZenithImport(TestCase $test, User $user, array $export, array $options = [], int $exit = 0): array

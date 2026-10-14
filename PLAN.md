@@ -182,6 +182,7 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 ## Fase 9 — Ecosistema
 
 - **Resultado**: Automatizaciones por código entre Flowt y Zenith.
+- **Entregas**: 9.1 cumplimiento semanal de Zenith (verificada el 2026-10-14 en rama `feat/48/fase-9-1-cumplimiento-semanal`, issue #48, apilada sobre la 8.4); 9.2 reglas de multa por usuario; 9.3 multa y reembolso en Flowt; 9.4 avisos, recordatorios y puesta en marcha. Plan en [docs/ecosistema/plan-fase-9.md](docs/ecosistema/plan-fase-9.md).
 - **Dónde se prueba**: Por definir según las reglas de integración.
 - **Depende de**: Flowt y Zenith estabilizados en producción.
 

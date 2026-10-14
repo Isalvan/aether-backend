@@ -93,7 +93,6 @@ class ExportReader
     }
 
     /** Strip secrets before hashing or retaining any source data.
-     * @return mixed
      */
     public static function stable(mixed $value): mixed
     {

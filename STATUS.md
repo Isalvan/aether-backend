@@ -43,7 +43,7 @@ Se incorporan las preferencias comunes de la cuenta (idioma, zona horaria y tema
 - **Fase 6**: integrada; el despliegue público queda para cuando el propietario contrate un VPS.
 - **Fase 7 (Flowt)**: entregas 7.1 a 7.5 según `PLAN.md`. Decisiones pendientes del propietario en `docs/flowt/inventario-legacy.md`.
 - **Fase 8 (Zenith)**: en un stack de ramas separado del de Flowt, desde `main`. 8.1 verificada (issue #33, PR #35); 8.2 entrenamientos, marcas y estadísticas verificada (issue #34), apilada sobre la 8.1; 8.3 plan semanal, racha y logros verificada (issue #38, PR #40); 8.4 importador verificada con datos sintéticos (issue #41), apilada sobre la 8.3. Con ella queda completa la fase 8; la importación de los datos reales la decide el propietario.
-- **Fase 9**: Ecosistema (incluye las penalizaciones entre Zenith y Flowt).
+- **Fase 9**: Ecosistema. 9.1 cumplimiento semanal de Zenith verificada (issue #48), apilada sobre la 8.4; plan y decisiones del propietario en [docs/ecosistema/plan-fase-9.md](docs/ecosistema/plan-fase-9.md). Las multas en Flowt (9.2 y 9.3) necesitan la fusión de los dos stacks.
 - El middleware `app.access` todavía no protege rutas reales (llegará con la 7.1).
 
 ## Diferencias y riesgos vigentes
@@ -55,6 +55,15 @@ Se incorporan las preferencias comunes de la cuenta (idioma, zona horaria y tema
 4. **Trampa de `REDIS_HOST` en entorno local**: Si `.env` define `REDIS_HOST` dos veces (por ejemplo, manteniendo el bloque por defecto de Laravel con `127.0.0.1` al final), el health devuelve 503 y las sesiones fallan en el contenedor. Debe mantenerse un único `REDIS_HOST=redis`.
 
 ## Verificaciones
+
+### Entrega 9.1 de cumplimiento semanal (verificación local 2026-10-14)
+
+Verificación en Docker desde la rama `feat/48/fase-9-1-cumplimiento-semanal` (issue #48), apilada sobre la 8.4 de Zenith:
+- **Pest**: 1461 pruebas y 8421 aserciones, todas pasan (617 de Zenith). **Larastan nivel 5**: sin errores. **Pint**: correcto.
+- **Reglas del propietario cubiertas por pruebas**: objetivo fijado el lunes y cambios desde la semana siguiente; justificantes; déficit por imposibilidad y al vencer (lunes siguiente, 23:59:59); resolución retroactiva sin límite; idempotencia de los eventos; aislamiento entre cuentas; zona horaria y cambio de hora.
+- **Corregido al integrar**: una prueba comparaba el modelo en memoria con el releído de la base.
+- **No verificado**: en el navegador (la base de desarrollo está en el stack de Flowt); el supuesto de que el objetivo es `weekly_workout_goal` y no los días del plan, pendiente de confirmar por el propietario.
+- **Estado de entrega**: verificada localmente; rama apilada pendiente de revisión.
 
 ### Entrega 8.4 de Zenith (verificación local 2026-10-14)
 
