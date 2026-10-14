@@ -50,7 +50,7 @@ El frontend recibe por websocket un aviso mínimo cuando cambia un recurso que l
 
 ### Conexión con `laravel-echo` y `pusher-js`
 
-La conexión se establece utilizando `laravel-echo` y `pusher-js`. En desarrollo local conecta al servicio Reverb en el puerto 8080:
+La conexión se establece utilizando `laravel-echo` y `pusher-js`. En desarrollo local conecta al servicio Reverb en el puerto 6001 del equipo:
 
 ```javascript
 import Echo from 'laravel-echo';
@@ -62,7 +62,7 @@ const echo = new Echo({
     broadcaster: 'reverb',
     key: 'aether-local-key',
     wsHost: 'localhost',
-    wsPort: 8080,
+    wsPort: 6001,
     forceTLS: false,
     authEndpoint: 'http://localhost:8000/broadcasting/auth',
     auth: {

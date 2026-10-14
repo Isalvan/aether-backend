@@ -6541,7 +6541,7 @@ async function connectRealtime() {
       return;
     }
     const client = new window.Pusher(res.data.key, {
-      cluster: 'mt1', wsHost: 'localhost', wsPort: 8080, forceTLS: false,
+      cluster: 'mt1', wsHost: 'localhost', wsPort: 6001, forceTLS: false,
       enabledTransports: ['ws'], disableStats: true,
       authEndpoint: '/broadcasting/auth',
       // Se lee la cookie en cada autorización, también tras una reconexión.

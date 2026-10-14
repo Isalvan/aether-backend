@@ -183,7 +183,8 @@ services:
       SERVICE_NAME: reverb
       APP_ENV: local
     ports:
-      - "8080:8080"
+      # En el host, 6001: el 8080 suele estar ocupado (por ejemplo, por el ensayo de producción).
+      - "6001:8080"
     volumes:
       - .:/var/www/html
       - aether_vendor:/var/www/html/vendor

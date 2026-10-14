@@ -32,6 +32,6 @@ Route::get('/console/{file?}', function (string $file = 'index.html') {
         'Content-Type' => $mimeTypes[$file],
         'Cache-Control' => 'no-store',
         'X-Content-Type-Options' => 'nosniff',
-        'Content-Security-Policy' => "default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com/ajax/libs/pusher/8.4.0/pusher.min.js; connect-src 'self' ws://localhost:8080; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+        'Content-Security-Policy' => "default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com/ajax/libs/pusher/8.4.0/pusher.min.js; connect-src 'self' ws://localhost:6001; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
     ]);
 });
