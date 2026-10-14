@@ -20,20 +20,28 @@ class ExercisesImporter
         }
         $mapping = $context->mapping('custom_exercises', $id);
         $target = $mapping === null ? null : Exercise::withTrashed()->where('owner_user_id', $context->user->id)->find($mapping->target_id);
+        $protected = $mapping !== null && $target !== null && ($mapping->created_by_import === false
+            || ImportMapping::query()->where('user_id', $context->user->id)->where('target_table', $target->getTable())
+                ->where('target_id', $target->id)->where('id', '!=', $mapping->id)->whereNotNull('source_hash')->exists());
         $same = Exercise::query()->where('owner_user_id', $context->user->id)->where('normalized_name', Exercise::normalize($snapshot['name']))
             ->where('muscle_code', $snapshot['muscle_code'])->where('equipment_code', $snapshot['equipment_code'])->first();
-        if ($same !== null && $target !== null && $same->id !== $target->id) {
+        if (! $protected && $same !== null && $target !== null && $same->id !== $target->id) {
             $context->report->omit('custom_exercises', $id, 'colisión exacta con otro ejercicio propio');
 
             return;
         }
-        if (($target === null || $target->trashed()) && $same === null && Exercise::query()->where('owner_user_id', $context->user->id)->count() >= (int) config('zenith.max_custom_exercises')) {
+        $writableTarget = $protected ? null : $target;
+        if (($writableTarget === null || $writableTarget->trashed()) && $same === null && Exercise::query()->where('owner_user_id', $context->user->id)->count() >= (int) config('zenith.max_custom_exercises')) {
             $context->report->omit('custom_exercises', $id, 'límite de ejercicios propios');
 
             return;
         }
-        $targetId = $context->sync('custom_exercises', $id, $document, function (?ImportMapping $mapping) use ($context, $snapshot, $target, $same): Exercise {
-            $exercise = $target ?? $same ?? new Exercise;
+        $targetId = $context->sync('custom_exercises', $id, $document, function (?ImportMapping $mapping) use ($context, $snapshot, $writableTarget, $same): Exercise {
+            // Adopting an exact match never edits an exercise owned by another source or the API.
+            if ($writableTarget === null && $same !== null) {
+                return $same;
+            }
+            $exercise = $writableTarget ?? new Exercise;
             $exercise->owner_user_id = $context->user->id;
             $exercise->fill($snapshot);
             $exercise->normalized_name = Exercise::normalize($snapshot['name']);
@@ -42,7 +50,7 @@ class ExercisesImporter
             $exercise->save();
 
             return $exercise;
-        }, $target !== null && ! $target->trashed() && $target->is_active);
+        }, $target !== null && ! $target->trashed() && ($protected || $target->is_active));
         $context->exercises[$id] = $targetId;
         if (is_string($document['exerciseId'] ?? null)) {
             $alias = $document['exerciseId'];

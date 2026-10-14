@@ -51,10 +51,16 @@ class ImportContext
         }
         $target = $write($mapping);
         $this->report->count($entity, $mapping === null || ! $targetExists ? 'created' : 'updated');
+        // Preserve provenance (including legacy null) until the correspondence changes target.
+        if ($mapping === null || $mapping->target_table !== $target->getTable() || $mapping->target_id !== (string) $target->getKey()) {
+            $createdByImport = $target->wasRecentlyCreated;
+        } else {
+            $createdByImport = $mapping->created_by_import;
+        }
         $mapping ??= new ImportMapping;
         $mapping->fill(['source' => ImportRun::SOURCE_ZENITH_FIRESTORE, 'user_id' => $this->user->id, 'source_entity' => $entity,
             'source_id' => $id, 'target_table' => $target->getTable(), 'target_id' => (string) $target->getKey(),
-            'source_hash' => $hash, 'migration_run_id' => $this->run?->id]);
+            'source_hash' => $hash, 'migration_run_id' => $this->run?->id, 'created_by_import' => $createdByImport]);
         $mapping->save();
 
         return (string) $target->getKey();

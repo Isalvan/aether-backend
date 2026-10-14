@@ -34,9 +34,12 @@ class ImportReport
     {
         $this->issues[$type] ??= ['count' => 0, 'examples' => []];
         $this->issues[$type]['count']++;
-        // Source identifiers only; never include a source value or an exception message.
+        // Free-form identifiers can themselves contain personal data.
+        if (preg_match('/^[A-Za-z0-9_-]{1,64}$/D', $id) !== 1) {
+            $id = '#'.substr(hash('sha256', $id), 0, 12);
+        }
         if (count($this->issues[$type]['examples']) < 5 && ! in_array($id, $this->issues[$type]['examples'], true)) {
-            $this->issues[$type]['examples'][] = preg_replace('/[\x00-\x1f\x7f]/', '', $id) ?? '';
+            $this->issues[$type]['examples'][] = $id;
         }
         if ($omitted) {
             $this->omissions++;

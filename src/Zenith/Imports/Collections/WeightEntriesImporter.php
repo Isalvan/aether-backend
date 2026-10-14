@@ -31,7 +31,9 @@ class WeightEntriesImporter
             }
         }
         $data = ['weight_kg' => $weight, 'note' => $context->text($document['note'] ?? null, 1000, $id, 'weight.note'), 'measured_at' => $measured?->toISOString()];
+        $mapping = $context->mapping('weight_entries', $id);
+        $target = BodyWeightEntry::query()->where('user_id', $context->user->id)->where('log_date', $id)->first();
         $context->sync('weight_entries', $id, $document, fn (?ImportMapping $mapping): BodyWeightEntry => $this->put->execute($context->user, $id, $data),
-            BodyWeightEntry::query()->where('user_id', $context->user->id)->where('log_date', $id)->exists());
+            $target !== null && $mapping?->target_id === $target->id);
     }
 }

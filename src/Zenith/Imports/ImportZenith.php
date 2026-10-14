@@ -165,6 +165,10 @@ class ImportZenith
                 if (! $context->report->prune || in_array($entity, ['user_settings', 'weekly_plan'], true) || $mapping->source_hash === null) {
                     continue;
                 }
+                if ($mapping->created_by_import === false) {
+                    $context->report->issue($entity.': destino existente no eliminado por la poda', $mapping->source_id);
+                    continue;
+                }
                 if (in_array($mapping->target_id, $retainedTargets, true)) {
                     $context->report->issue($entity.': destino compartido conservado', $mapping->source_id);
                     continue;

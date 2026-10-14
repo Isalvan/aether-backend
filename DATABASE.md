@@ -533,6 +533,49 @@ UUIDv7 generado por `HasUuidV7`. Niveles de logro alcanzados y concedidos formal
     - `zenith_achievements_level_check`: `CHECK (level >= 1)`.
   - Restricción de unicidad compuesta: `UNIQUE (user_id, achievement_code, level)` (un único registro por usuario, logro y nivel).
 
+### migration_runs
+
+UUIDv7 generado por `HasUuidV7`. Registro de ejecuciones de procesos de importación y migración desde sistemas anteriores (Fase 8.4, ADR-0012). Tabla compartida con el importador de Flowt: se crea condicionalmente (`if (! Schema::hasTable('migration_runs'))`) para permitir que cualquier módulo se migre o integre en cualquier orden.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `source`: cadena (VARCHAR 60) con el identificador del sistema de origen (por ejemplo, `'zenith_firestore'`).
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `status`: cadena (VARCHAR 20) con el estado de la ejecución (`'running'`, `'completed'`, `'failed'`, `'rolled_back'`). Por defecto `'running'`. Restricción CHECK.
+  - `started_at`: TIMESTAMPTZ con el instante de inicio de la ejecución.
+  - `completed_at`: TIMESTAMPTZ nullable con el instante de finalización.
+  - `summary`: objeto JSONB nullable con el resumen cuantitativo e incidencias agregadas de la importación; no contiene datos personales ni identificadores de ejemplo.
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Clave foránea `user_id` con `restrictOnDelete`.
+  - Restricción CHECK en base de datos:
+    - `migration_runs_status_check`: `CHECK (status IN ('running', 'completed', 'failed', 'rolled_back'))`.
+  - Índice compuesto sobre `(user_id, source, started_at)`.
+- **Compartida con Flowt**: La migración de Flowt crea esta tabla con la misma estructura en su propia rama. En el método `down()`, la tabla solo se elimina si no existe `flowt_financial_accounts`, garantizando que no se destruyan datos si el otro módulo sigue en uso.
+
+### migration_id_mappings
+
+UUIDv7 generado por `HasUuidV7`. Correspondencias estables e idempotentes entre identificadores de entidades del sistema anterior y filas creadas en este backend (Fase 8.4, ADR-0012). Tabla compartida con el importador de Flowt: se crea condicionalmente (`if (! Schema::hasTable('migration_id_mappings'))`).
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `migration_run_id`: UUIDv7 nullable, clave foránea referenciando a `migration_runs.id` con puesta a nulo ante borrado (`nullOnDelete`), registrando la última ejecución que creó o actualizó la correspondencia.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `source`: cadena (VARCHAR 60) con el identificador del sistema de origen (por ejemplo, `'zenith_firestore'`).
+  - `source_entity`: cadena (VARCHAR 100) con el nombre de la entidad o colección de origen (por ejemplo, `'workouts'`, `'custom_exercises'`, `'routines'`).
+  - `source_id`: cadena (VARCHAR 512) con el identificador único de la entidad en el sistema de origen.
+  - `target_table`: cadena (VARCHAR 100) con el nombre de la tabla relacional de destino en este backend (por ejemplo, `'zenith_workouts'`).
+  - `target_id`: UUID con la clave primaria de la fila de destino.
+  - `source_hash`: cadena nullable (VARCHAR 128) con el hash SHA-256 del contenido canónico de origen para detección de cambios. Un valor nulo indica una entidad podada conservada como lápida (*tombstone*).
+  - `created_at`, `updated_at`: TIMESTAMPTZ (`timestampsTz`).
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Claves foráneas: `migration_run_id` (`nullOnDelete`) y `user_id` (`restrictOnDelete`).
+  - Restricción de unicidad compuesta:
+    - `migration_id_mappings_source_unique`: `UNIQUE (source, source_entity, source_id, user_id)`. Asegura que la misma entidad de origen pertenezca siempre a la misma fila de destino para un usuario determinado, impidiendo duplicaciones.
+  - Índice compuesto sobre `(user_id, target_table, target_id)`.
+- **Compartida con Flowt**: La migración de Flowt crea esta tabla con la misma estructura en su propia rama. En el método `down()`, la tabla solo se elimina si no existe `flowt_financial_accounts`, garantizando que no se destruyan datos si el otro módulo sigue en uso.
+
 ### Tablas del framework
 
 - `sessions`: `user_id` es UUID nullable e indexado, sin clave foránea declarada. En desarrollo, `.env.example` selecciona Redis para sesiones, aunque exista la tabla SQL.

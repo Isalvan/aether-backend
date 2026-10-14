@@ -27,7 +27,9 @@ class StreakProtectionsImporter
             $context->report->issue('motivo de justificante desconocido', $id);
         }
         $data = ['reason' => $reason, 'notes' => $context->text($document['notes'] ?? null, 500, $id, 'protection.notes')];
+        $mapping = $context->mapping('streak_protections', $id);
+        $target = StreakProtection::query()->where('user_id', $context->user->id)->where('protected_date', $id)->first();
         $context->sync('streak_protections', $id, $document, fn (?ImportMapping $mapping): StreakProtection => $this->put->execute($context->user, $id, $data),
-            StreakProtection::query()->where('user_id', $context->user->id)->where('protected_date', $id)->exists());
+            $target !== null && $mapping?->target_id === $target->id);
     }
 }
