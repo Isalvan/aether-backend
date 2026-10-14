@@ -143,3 +143,30 @@ it('mantiene la respuesta HTTP y el cambio confirmado si el broadcaster falla', 
     $response = $this->postJson('/api/v1/flowt/wallets', ['name' => 'Cartera de prueba'])->assertCreated();
     $this->assertDatabaseHas('flowt_wallets', ['id' => $response->json('data.id'), 'user_id' => $user->id]);
 });
+
+it('la autorización del canal solo admite POST, con el grupo web y sin presencia ni canales públicos', function (string $channel) {
+    config([
+        'broadcasting.default' => 'reverb',
+        'broadcasting.connections.reverb.key' => 'clave-publica-sintetica',
+        'broadcasting.connections.reverb.secret' => 'secreto-sintetico-solo-prueba',
+        'broadcasting.connections.reverb.app_id' => 'aplicacion-sintetica',
+        'broadcasting.connections.reverb.options.host' => 'localhost',
+        'broadcasting.connections.reverb.options.port' => 8080,
+        'broadcasting.connections.reverb.options.scheme' => 'http',
+        'broadcasting.connections.reverb.options.useTLS' => false,
+    ]);
+    app(BroadcastManager::class)->purge('reverb');
+    require base_path('routes/channels.php');
+    $owner = UserFactory::new()->create();
+    $this->actingAs($owner, 'web')->withSession(['session_version' => $owner->session_version]);
+
+    $this->postJson('/broadcasting/auth', [
+        'socket_id' => '123.456', 'channel_name' => str_replace('{id}', $owner->id, $channel),
+    ])->assertForbidden();
+
+    $route = collect(Route::getRoutes()->getRoutes())->first(fn ($route) => $route->uri() === 'broadcasting/auth');
+    expect($route->methods())->toBe(['POST'])
+        ->and($route->gatherMiddleware())->toContain('web')
+        ->and($route->excludedMiddleware())->toBe([]);
+    $this->getJson('/broadcasting/auth?socket_id=123.456&channel_name=private-users.'.$owner->id)->assertStatus(405);
+})->with(['presence-users.{id}', 'users.{id}', 'private-otro.{id}']);

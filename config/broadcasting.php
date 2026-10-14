@@ -40,9 +40,12 @@ return [
                 'port' => env('REVERB_PORT', 443),
                 'scheme' => env('REVERB_SCHEME', 'https'),
                 'useTLS' => env('REVERB_SCHEME', 'https') === 'https',
+                // Tiempo máximo de cada publicación: el aviso es un extra y no debe bloquear.
+                'timeout' => (int) env('REVERB_PUBLISH_TIMEOUT', 2),
             ],
             'client_options' => [
-                // Guzzle client options: https://docs.guzzlephp.org/en/stable/request-options.html
+                'connect_timeout' => 1,
+                'timeout' => (int) env('REVERB_PUBLISH_TIMEOUT', 2),
             ],
         ],
 

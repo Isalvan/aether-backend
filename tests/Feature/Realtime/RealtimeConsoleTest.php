@@ -37,5 +37,5 @@ it('sirve los controles y permite únicamente el script fijado y el websocket lo
         expect($html)->toContain('id="'.$id.'"');
     }
     expect($response->headers->get('Content-Security-Policy'))
-        ->toContain('https://cdnjs.cloudflare.com/ajax/libs/pusher/8.4.0/pusher.min.js', "connect-src 'self' ws://localhost:8080");
+        ->toContain('https://cdnjs.cloudflare.com/ajax/libs/pusher/8.4.0/pusher.min.js', "connect-src 'self' ws://localhost:6001");
 });

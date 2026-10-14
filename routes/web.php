@@ -1,10 +1,14 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use Platform\Realtime\Http\Controllers\BroadcastAuthController;
 
 Route::get('/', function () {
     return view('welcome');
 });
+
+// Autorización de canales privados de websockets con la misma sesión y el CSRF de la API (solo POST).
+Route::post('/broadcasting/auth', BroadcastAuthController::class)->middleware(['account.session', 'auth:sanctum']);
 
 Route::get('/console/realtime-config', function () {
     abort_unless(config('platform.console.enabled') && app()->environment('local', 'testing'), 404);

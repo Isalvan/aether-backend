@@ -384,6 +384,7 @@ Autoriza la suscripción del cliente a canales privados de WebSockets.
   - Evalúa la autorización del canal privado en `routes/channels.php`: comprueba que `{id}` coincida con el identificador de la cuenta autenticada (`$user->getKey() === $id`). Solo el dueño de la cuenta puede suscribirse a su propio canal.
   - Si no hay sesión o la cuenta está inactiva, responde HTTP 401 Unauthorized.
   - Si el usuario intenta autorizar la suscripción al canal de otro usuario, responde HTTP 403 Forbidden.
+  - Solo acepta POST (GET responde 405) y canales que empiecen por `private-users.`; cualquier otro (presencia, públicos, otros prefijos) responde HTTP 403.
 - **Respuesta HTTP 200 OK**:
   Firma de autenticación requerida por el protocolo Pusher:
   ```json
