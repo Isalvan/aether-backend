@@ -20,6 +20,25 @@ class SaveWorkoutDocument
      */
     public function execute(Workout $workout, array $data): Workout
     {
+        return $this->write($workout, $data, false);
+    }
+
+    /** Explicit import-only path: normalized completed history, preserving legacy snapshots.
+     * Caller holds the account lock in a transaction; HTTP callers keep using execute().
+     * @param array<string, mixed> $data
+     */
+    public function importCompleted(Workout $workout, array $data): Workout
+    {
+        if ($workout->status !== 'completed') {
+            throw new ZenithException('La importación requiere una sesión completada.');
+        }
+
+        return $this->write($workout, $data, true);
+    }
+
+    /** @param array<string, mixed> $data */
+    private function write(Workout $workout, array $data, bool $importing): Workout
+    {
         $workout->load('exercises.allSets');
         $oldExercises = $workout->exercises->keyBy('id');
         $oldSets = $workout->exercises->flatMap(fn (WorkoutExercise $exercise) => $exercise->allSets)->keyBy('id');
@@ -35,7 +54,7 @@ class SaveWorkoutDocument
             }
             $seenExercises[] = $id;
             $exercise = $catalog->get($exerciseData['exercise_id']);
-            if ($exercise === null || ((! $exercise->is_active || $exercise->trashed()) && ! in_array($exercise->id, $existingCatalogIds, true))) {
+            if ($exercise === null || (! $importing && (! $exercise->is_active || $exercise->trashed()) && ! in_array($exercise->id, $existingCatalogIds, true))) {
                 throw ZenithException::invalid("exercises.{$ei}.exercise_id", 'El ejercicio no está disponible para este entrenamiento.');
             }
             if ($old !== null && $old->exercise_id !== $exercise->id) {
@@ -86,9 +105,9 @@ class SaveWorkoutDocument
             if (! $exercise->exists) {
                 $source = $catalog->get($exerciseData['exercise_id']);
                 $exercise->exercise_id = $source->id;
-                $exercise->exercise_name_snapshot = $source->name;
-                $exercise->muscle_code_snapshot = $source->muscle_code;
-                $exercise->equipment_code_snapshot = $source->equipment_code;
+                $exercise->exercise_name_snapshot = $importing ? $exerciseData['name'] : $source->name;
+                $exercise->muscle_code_snapshot = $importing ? $exerciseData['muscle_code'] : $source->muscle_code;
+                $exercise->equipment_code_snapshot = $importing ? $exerciseData['equipment_code'] : $source->equipment_code;
             }
             $exercise->workout_id = $workout->id;
             $exercise->user_id = $workout->user_id;
@@ -117,7 +136,7 @@ class SaveWorkoutDocument
                     $drop->position = $di;
                     $drop->set_type = $set->set_type;
                     $drop->set_kind = 'normal';
-                    $drop->completed_at = null;
+                    $drop->completed_at = $importing ? $set->completed_at : null;
                     $drop->save();
                     $retainedSets[] = $drop->id;
                 }

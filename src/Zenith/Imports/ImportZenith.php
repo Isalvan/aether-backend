@@ -1,0 +1,206 @@
+<?php
+
+namespace Zenith\Imports;
+
+use Closure;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+use Platform\Accounts\Models\UserPreference;
+use Platform\Applications\ApplicationAccess;
+use Platform\Audit\Actions\RecordAuditEntry;
+use Platform\Identity\Enums\UserStatus;
+use Platform\Identity\Models\User;
+use Throwable;
+use Zenith\BodyWeight\Models\BodyWeightEntry;
+use Zenith\Exercises\Models\Exercise;
+use Zenith\Imports\Collections\ExercisesImporter;
+use Zenith\Imports\Collections\RoutinesImporter;
+use Zenith\Imports\Collections\SettingsImporter;
+use Zenith\Imports\Collections\StreakProtectionsImporter;
+use Zenith\Imports\Collections\WeeklyPlanImporter;
+use Zenith\Imports\Collections\WeeklyTemplatesImporter;
+use Zenith\Imports\Collections\WeightEntriesImporter;
+use Zenith\Imports\Collections\WorkoutsImporter;
+use Zenith\Imports\Models\ImportMapping;
+use Zenith\Imports\Models\ImportRun;
+use Zenith\PersonalBests\Actions\RebuildPersonalBests;
+use Zenith\Planning\Models\TrainingSchedule;
+use Zenith\Routines\Models\Routine;
+use Zenith\Settings\Models\UserSettings;
+use Zenith\Streak\Models\StreakProtection;
+use Zenith\Workouts\Models\Workout;
+
+class ImportZenith
+{
+    public function __construct(
+        private ApplicationAccess $access,
+        private SettingsImporter $settings,
+        private ExercisesImporter $exercises,
+        private RoutinesImporter $routines,
+        private WeeklyPlanImporter $plan,
+        private WeeklyTemplatesImporter $templates,
+        private WorkoutsImporter $workouts,
+        private WeightEntriesImporter $weights,
+        private StreakProtectionsImporter $protections,
+        private RebuildPersonalBests $bests,
+        private RecordAuditEntry $audit,
+    ) {}
+
+    /** @param array<string, mixed> $export
+     * @param Closure(ImportReport): void|null $beforeCommit Allows a report write failure to roll back the import.
+     */
+    public function execute(array $export, string $email, bool $dryRun = false, bool $prune = false, string $weightUnit = 'kg', ?Closure $beforeCommit = null): ImportReport
+    {
+        if (! in_array($weightUnit, ['kg', 'lb'], true) || trim($email) === '') {
+            throw new InvalidArgumentException('Es obligatorio indicar --user y una unidad kg o lb.');
+        }
+        $level = DB::transactionLevel();
+        DB::beginTransaction();
+        try {
+            $user = User::query()->where('email', strtolower(trim($email)))->where('status', UserStatus::ACTIVE)->lockForUpdate()->first();
+            if ($user === null || ! $user->isActive() || $this->access->availableFor($user)->where('key', config('zenith.application_key'))->first() === null) {
+                throw new InvalidArgumentException('La cuenta debe estar activa y tener Zenith disponible.');
+            }
+            $report = new ImportReport($weightUnit, $dryRun, $prune);
+            $run = $dryRun ? null : ImportRun::create(['source' => ImportRun::SOURCE_ZENITH_FIRESTORE, 'user_id' => $user->id,
+                'status' => 'running', 'started_at' => now()->startOfSecond()]);
+            $context = new ImportContext($user, $export['owner_uid'], UserPreference::forUser($user->id)->timezone, $export['exported_at'], $report, $run);
+            $context->effortScale = (string) (UserSettings::query()->whereKey($user->id)->value('effort_scale') ?? 'rpe');
+            $importers = ['user_settings' => $this->settings, 'custom_exercises' => $this->exercises, 'routines' => $this->routines,
+                'weekly_plan' => $this->plan, 'weekly_templates' => $this->templates, 'workouts' => $this->workouts,
+                'weight_entries' => $this->weights, 'streak_protections' => $this->protections];
+            foreach ($importers as $collection => $importer) {
+                foreach ($export['collections'][$collection] as $document) {
+                    $report->count($collection, 'read');
+                    // Even an omitted or foreign document is present, so pruning cannot remove its old mapping.
+                    $context->seen[$collection][] = $document['id'];
+                    if (array_key_exists('userId', $document) && $document['userId'] !== $context->ownerUid) {
+                        $report->count($collection, 'foreign');
+                        $report->count($collection, 'omitted');
+                        $report->issue($collection.': documento de otro propietario ignorado', $document['id']);
+                        continue;
+                    }
+                    $this->sourceTotals($report, $collection, $document);
+                    $importer->import($context, ExportReader::stable($document));
+                }
+            }
+            $this->prune($context);
+            $this->bests->execute($user->id);
+            $report->destinationTotals = [
+                'strength_sessions' => Workout::query()->where('user_id', $user->id)->where('status', 'completed')->where('session_type', 'strength')->count(),
+                'cardio_sessions' => Workout::query()->where('user_id', $user->id)->where('status', 'completed')->where('session_type', 'cardio')->count(),
+                'completed_sets' => DB::table('zenith_workout_sets as sets')->join('zenith_workout_exercises as exercises', 'exercises.id', '=', 'sets.workout_exercise_id')
+                    ->join('zenith_workouts as workouts', 'workouts.id', '=', 'exercises.workout_id')->where('workouts.user_id', $user->id)
+                    ->where('workouts.status', 'completed')->whereNull('sets.parent_set_id')->where('sets.reps', '>', 0)->count(),
+                'weight_entries' => BodyWeightEntry::query()->where('user_id', $user->id)->count(),
+            ];
+            if ($run !== null) {
+                $run->status = 'completed';
+                $run->completed_at = now()->startOfSecond();
+                $run->summary = $report->payload(false);
+                $run->save();
+                $counts = ['read' => 0, 'created' => 0, 'updated' => 0, 'unchanged' => 0, 'omitted' => $report->omissions, 'pruned' => 0];
+                foreach ($report->collections as $collection) {
+                    foreach (['read', 'created', 'updated', 'unchanged', 'pruned'] as $counter) {
+                        $counts[$counter] += $collection[$counter];
+                    }
+                }
+                $this->audit->execute('zenith.import.completed', metadata: $counts);
+            }
+            if ($beforeCommit !== null) {
+                $beforeCommit($report);
+            }
+            if ($dryRun) {
+                DB::rollBack();
+            } else {
+                DB::commit();
+            }
+
+            return $report;
+        } catch (Throwable $exception) {
+            while (DB::transactionLevel() > $level) {
+                DB::rollBack();
+            }
+            throw $exception;
+        }
+    }
+
+    /** @param array<string, mixed> $document */
+    private function sourceTotals(ImportReport $report, string $collection, array $document): void
+    {
+        if ($collection === 'weight_entries') {
+            $report->sourceTotals['weight_entries']++;
+        }
+        if ($collection !== 'workouts') {
+            return;
+        }
+        if (($document['sessionType'] ?? 'strength') === 'cardio') {
+            $report->sourceTotals['cardio_sessions']++;
+
+            return;
+        }
+        $report->sourceTotals['strength_sessions']++;
+        foreach (is_array($document['exercises'] ?? null) ? $document['exercises'] : [] as $exercise) {
+            foreach (is_array($exercise) && is_array($exercise['sets'] ?? null) ? $exercise['sets'] : [] as $set) {
+                $reps = is_array($set) ? ($set['reps'] ?? null) : null;
+                if (is_numeric($reps) && is_finite((float) $reps) && (float) $reps > 0 && floor((float) $reps) === (float) $reps) {
+                    $report->sourceTotals['completed_sets']++;
+                }
+            }
+        }
+    }
+
+    private function prune(ImportContext $context): void
+    {
+        $mappings = ImportMapping::query()->where('user_id', $context->user->id)->where('source', ImportRun::SOURCE_ZENITH_FIRESTORE)->get();
+        $retainedTargets = $mappings->filter(fn (ImportMapping $mapping) => in_array($mapping->source_id, $context->seen[$mapping->source_entity] ?? [], true))->pluck('target_id')->all();
+        // Delete history and schedules before considering exercise usage.
+        foreach (['workouts', 'weight_entries', 'streak_protections', 'routines', 'weekly_templates', 'custom_exercises', 'exercise_snapshots', 'user_settings', 'weekly_plan'] as $entity) {
+            foreach ($mappings->where('source_entity', $entity) as $mapping) {
+                if (in_array($mapping->source_id, $context->seen[$entity] ?? [], true)) {
+                    continue;
+                }
+                $context->report->count($entity, 'missing');
+                $context->report->issue($entity.': desaparecido de la exportación', $mapping->source_id);
+                if (! $context->report->prune || in_array($entity, ['user_settings', 'weekly_plan'], true) || $mapping->source_hash === null) {
+                    continue;
+                }
+                if (in_array($mapping->target_id, $retainedTargets, true)) {
+                    $context->report->issue($entity.': destino compartido conservado', $mapping->source_id);
+                    continue;
+                }
+                $target = match ($entity) {
+                    'workouts' => Workout::query()->where('user_id', $context->user->id)->find($mapping->target_id),
+                    'weight_entries' => BodyWeightEntry::query()->where('user_id', $context->user->id)->find($mapping->target_id),
+                    'streak_protections' => StreakProtection::query()->where('user_id', $context->user->id)->find($mapping->target_id),
+                    'routines' => Routine::query()->where('user_id', $context->user->id)->find($mapping->target_id),
+                    'weekly_templates' => TrainingSchedule::query()->where('user_id', $context->user->id)->where('kind', 'template')->find($mapping->target_id),
+                    default => Exercise::query()->where('owner_user_id', $context->user->id)->find($mapping->target_id),
+                };
+                if ($target instanceof Exercise) {
+                    $used = DB::table('zenith_workout_exercises')->where('user_id', $context->user->id)->where('exercise_id', $target->id)->exists()
+                        || DB::table('zenith_routine_slot_options as options')->join('zenith_routine_slots as slots', 'slots.id', '=', 'options.routine_slot_id')
+                            ->join('zenith_routines as routines', 'routines.id', '=', 'slots.routine_id')->where('routines.user_id', $context->user->id)
+                            ->whereNull('routines.deleted_at')->where('options.exercise_id', $target->id)->exists();
+                    $target->is_active = false;
+                    $target->save();
+                    if (! $used) {
+                        $target->delete();
+                    }
+                } elseif ($target !== null) {
+                    if ($target instanceof Routine) {
+                        $target->is_active = false;
+                        $target->save();
+                        DB::table('zenith_training_schedule_days')->where('routine_id', $target->id)->delete();
+                    }
+                    $target->delete();
+                }
+                // Keep the correspondence as a tombstone; a reappearing document can be imported again.
+                $mapping->source_hash = null;
+                $mapping->migration_run_id = $context->run?->id;
+                $mapping->save();
+                $context->report->count($entity, 'pruned');
+            }
+        }
+    }
+}

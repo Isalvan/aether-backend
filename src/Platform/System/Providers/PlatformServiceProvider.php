@@ -19,6 +19,7 @@ use Platform\Identity\Enums\UserRole;
 use Platform\Identity\Models\User;
 use Platform\Notifications\Commands\PruneNotificationsCommand;
 use Platform\System\Http\Controllers\HealthCheckController;
+use Zenith\Imports\Commands\ImportZenithCommand;
 
 class PlatformServiceProvider extends ServiceProvider
 {
@@ -42,6 +43,7 @@ class PlatformServiceProvider extends ServiceProvider
                 EnableUserCommand::class,
                 GrantAdminCommand::class,
                 InviteUserCommand::class,
+                ImportZenithCommand::class,
                 PruneEventsCommand::class,
                 PruneNotificationsCommand::class,
                 PublishOutboxCommand::class,
