@@ -42,7 +42,7 @@ Se incorporan las preferencias comunes de la cuenta (idioma, zona horaria y tema
 - **Entrega 7.0**: verificada localmente; pendiente de integración en `main`.
 - **Fase 6**: integrada; el despliegue público queda para cuando el propietario contrate un VPS.
 - **Fase 7 (Flowt)**: entregas 7.1 a 7.5 según `PLAN.md`. Decisiones pendientes del propietario en `docs/flowt/inventario-legacy.md`.
-- **Fase 8 (Zenith)**: en un stack de ramas separado del de Flowt, desde `main`. 8.1 verificada (issue #33, PR #35); 8.2 entrenamientos, marcas y estadísticas verificada (issue #34), apilada sobre la 8.1; pendientes 8.3 planificación, racha y logros y 8.4 importador.
+- **Fase 8 (Zenith)**: en un stack de ramas separado del de Flowt, desde `main`. 8.1 verificada (issue #33, PR #35); 8.2 entrenamientos, marcas y estadísticas verificada (issue #34), apilada sobre la 8.1; 8.3 plan semanal, racha y logros verificada (issue #38), apilada sobre la 8.2; pendiente 8.4 importador.
 - **Fase 9**: Ecosistema (incluye las penalizaciones entre Zenith y Flowt).
 - El middleware `app.access` todavía no protege rutas reales (llegará con la 7.1).
 
@@ -55,6 +55,17 @@ Se incorporan las preferencias comunes de la cuenta (idioma, zona horaria y tema
 4. **Trampa de `REDIS_HOST` en entorno local**: Si `.env` define `REDIS_HOST` dos veces (por ejemplo, manteniendo el bloque por defecto de Laravel con `127.0.0.1` al final), el health devuelve 503 y las sesiones fallan en el contenedor. Debe mantenerse un único `REDIS_HOST=redis`.
 
 ## Verificaciones
+
+### Entrega 8.3 de Zenith (verificación local 2026-10-14)
+
+Verificación en Docker desde la rama `feat/38/fase-8-3-zenith-plan-racha-y-logros` (issue #38), apilada sobre la 8.2:
+- **Pest**: 1353 pruebas y 7523 aserciones, todas pasan (509 de Zenith). **Larastan nivel 5**: sin errores. **Pint**: correcto.
+- **Accionando la consola contra el backend**: plan de una semana con lunes y jueves; "Hoy" muestra el día local y si ya está hecho; guardar el plan como plantilla, vaciarlo y aplicar la plantilla lo devuelve igual; la racha cuenta 1 día entrenado de un objetivo de 5 (faltan 4, quedan 5 días); un justificante de hoy baja el objetivo a 4 y los días restantes a 4, y al borrarlo vuelve a 5; "Comprobar logros" concede los niveles alcanzados (2 sesiones, 1 récord, peso máximo de 82,5 kg en nivel 2).
+- **Revisión independiente de seguridad**: no consiguió romper el aislamiento, la concurrencia de los tres escritores, el cálculo de la racha ni la semana activa. Un hallazgo de gravedad baja corregido con prueba (una fecha del año 0000 llegaba a la base y daba error 500; ahora se rechazan las anteriores a 1900).
+- **Diferencia deliberada con la aplicación actual**: la fecha de cada entrenamiento para la racha es su día local de inicio, no la fecha de creación del registro.
+- **Logros provisionales**: el propietario quiere rediseñarlos; se dejan como los de la aplicación actual, sin más ajuste.
+- **No verificado**: concurrencia con conexiones simultáneas reales; ciclos de varias semanas accionados a mano (cubiertos por pruebas automáticas).
+- **Estado de entrega**: verificada localmente; rama apilada pendiente de revisión.
 
 ### Entrega 8.2 de Zenith (verificación local 2026-10-13)
 
