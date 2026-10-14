@@ -251,7 +251,7 @@ La configuración en `.env` (a partir de `.env.example`) utiliza las siguientes 
 | `REVERB_SCHEME` | Esquema HTTP para la emisión interna | `http` |
 | `REVERB_SERVER_HOST` | Host de escucha del servidor Reverb | `0.0.0.0` |
 | `REVERB_SERVER_PORT` | Puerto de escucha del servidor Reverb | `8080` |
-| `REVERB_ALLOWED_ORIGINS` | Orígenes del navegador autorizados (separados por coma, nunca `*`) | `localhost:5173,127.0.0.1:5173,localhost:8000,127.0.0.1:8000` |
+| `REVERB_ALLOWED_ORIGINS` | Hosts del navegador autorizados, sin puerto: Reverb compara solo el host del origen (separados por coma, nunca `*`) | `localhost,127.0.0.1` |
 
 Los clientes no pueden emitir eventos entre sí (`accept_client_events_from = none`). Las credenciales de `.env.example` son únicamente para desarrollo local; en cada entorno se deben generar valores específicos.
 

@@ -30,7 +30,7 @@ Para ello se requiere una capacidad de tiempo real basada en WebSockets que cump
 
 1. **Servidor Reverb**: Se adopta Laravel Reverb 1.12 ejecutándose en el servicio `reverb` de `docker-compose.yml` (puerto 8080 dentro de Docker, publicado en el 6001 del equipo; protocolo Pusher). En desarrollo local, el cliente web se conecta a `ws://localhost:8080`.
 2. **Restricción de orígenes y eventos de cliente**:
-   - Los orígenes permitidos se definen taxativamente en `REVERB_ALLOWED_ORIGINS` (por defecto `localhost:5173,127.0.0.1:5173,localhost:8000,127.0.0.1:8000`). Se prohíbe explícitamente el uso del comodín `*`.
+   - Los orígenes permitidos se definen taxativamente en `REVERB_ALLOWED_ORIGINS` (por defecto `localhost,127.0.0.1`). Se prohíbe explícitamente el uso del comodín `*`.
    - Se desactivan los eventos de cliente configurando `accept_client_events_from = none`: los clientes no pueden enviarse mensajes entre sí a través del servidor.
 3. **Canal privado de usuario y autorización**:
    - Se utiliza un único canal privado por usuario: `users.{id}`, donde `{id}` corresponde al identificador de la cuenta (`user_id`).
