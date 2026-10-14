@@ -26,7 +26,7 @@ class OutboxProbeConsumer implements EventConsumer
 beforeEach(function () {
     $this->brokerSettings = config('platform.events.connection');
     config([
-        'platform.events.prefix' => 'aether_testing',
+        'platform.events.prefix' => config('platform.events.prefix'),
         'platform.events.retry_delays' => [0, 0],
         'platform.events.consumers' => [
             'outbox.probe' => ['handler' => OutboxProbeConsumer::class, 'events' => ['platform.system.test']],

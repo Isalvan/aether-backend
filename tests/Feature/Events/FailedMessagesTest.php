@@ -68,7 +68,7 @@ function failedMessagesPublish(Envelope $envelope, bool $dead = true, string $co
 
 beforeEach(function () {
     config([
-        'platform.events.prefix' => 'aether_testing',
+        'platform.events.prefix' => config('platform.events.prefix'),
         'platform.events.retry_delays' => [0, 0],
         'platform.events.consumers' => [
             'tests.failed' => ['handler' => FailedMessagesObservableConsumer::class, 'events' => ['tests.failed']],
