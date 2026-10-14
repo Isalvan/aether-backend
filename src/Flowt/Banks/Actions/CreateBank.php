@@ -8,6 +8,7 @@ use Flowt\Transactions\Models\FinancialAccount;
 use Illuminate\Database\Eloquent\Collection;
 use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Models\User;
+use Platform\Realtime\Actions\NotifyChange;
 
 class CreateBank
 {
@@ -26,6 +27,8 @@ class CreateBank
                 'currency' => $data['currency'] ?? FlowtSettings::forUser($actor->id)->base_currency, 'is_active' => true,
             ]);
             $this->audit->execute('flowt.bank.created', $actor, $bank);
+
+            app(NotifyChange::class)->execute($actor->id, 'flowt', 'banks', 'created', [$bank->id]);
 
             return $bank->refresh();
         });

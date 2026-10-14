@@ -4,6 +4,7 @@ namespace Flowt\Transactions\Actions;
 
 use Flowt\Transactions\Models\Transaction;
 use Flowt\Transactions\Models\TransactionCompensation;
+use Flowt\Transactions\TransactionChanges;
 use Illuminate\Support\Facades\DB;
 use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Models\User;
@@ -34,6 +35,10 @@ class RemoveCompensation
             }
             $link->delete();
             $this->audit->execute('flowt.transaction.compensation_removed', $actor, $base);
+
+            foreach ($transactions as $changed) {
+                app(TransactionChanges::class)->execute($changed, 'updated');
+            }
 
             return $base->load(['entries.wallet', 'category']);
         });

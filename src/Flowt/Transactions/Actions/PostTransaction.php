@@ -7,6 +7,7 @@ use Flowt\Transactions\Exceptions\CurrencyMismatch;
 use Flowt\Transactions\Exceptions\EntriesDoNotBalance;
 use Flowt\Transactions\Exceptions\WalletNotUsable;
 use Flowt\Transactions\Models\Transaction;
+use Flowt\Transactions\TransactionChanges;
 use Flowt\Transactions\TransactionFinancialAccount;
 use Flowt\Wallets\Models\Wallet;
 use Illuminate\Support\Carbon;
@@ -89,6 +90,8 @@ class PostTransaction
                 $historicalImport,
                 $walletReconciliation,
             );
+
+            app(TransactionChanges::class)->execute($transaction, 'created');
 
             return $transaction->load(['entries.wallet', 'category', 'subscription', 'financialAccount']);
         });

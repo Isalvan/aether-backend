@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Models\User;
+use Platform\Realtime\Actions\NotifyChange;
 
 class VerifyPin extends PinAction
 {
@@ -28,16 +29,19 @@ class VerifyPin extends PinAction
                     $settings->pin_locked_until = now()->addMinutes(FlowtSettings::PIN_LOCK_MINUTES);
                     app(RecordAuditEntry::class)->execute('flowt.settings.pin_locked', $user, $settings, [], 'success', $ip);
                     $settings->save();
+                    app(NotifyChange::class)->execute($settings->user_id, 'flowt', 'settings', 'updated', [$settings->user_id]);
 
                     return 423;
                 }
                 $settings->save();
+                app(NotifyChange::class)->execute($settings->user_id, 'flowt', 'settings', 'updated', [$settings->user_id]);
 
                 return 422;
             }
             $settings->failed_pin_attempts = 0;
             $settings->pin_locked_until = null;
             $settings->save();
+            app(NotifyChange::class)->execute($settings->user_id, 'flowt', 'settings', 'updated', [$settings->user_id]);
 
             return null;
         });

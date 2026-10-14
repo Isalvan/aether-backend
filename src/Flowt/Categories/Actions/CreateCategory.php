@@ -5,6 +5,7 @@ namespace Flowt\Categories\Actions;
 use Flowt\Categories\Exceptions\CategoryException;
 use Flowt\Categories\Models\Category;
 use Platform\Identity\Models\User;
+use Platform\Realtime\Actions\NotifyChange;
 
 class CreateCategory
 {
@@ -24,7 +25,10 @@ class CreateCategory
             $attributes['label'] = trim($attributes['label']);
             $this->mutation->validateLabel($user, $attributes['label']);
 
-            return Category::query()->create([...$attributes, 'user_id' => $user->id]);
+            $category = Category::query()->create([...$attributes, 'user_id' => $user->id]);
+            app(NotifyChange::class)->execute($user->id, 'flowt', 'categories', 'created', [$category->id]);
+
+            return $category;
         });
     }
 }

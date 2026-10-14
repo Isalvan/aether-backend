@@ -9,6 +9,7 @@ use Flowt\Wallets\WalletDebts;
 use Illuminate\Database\Eloquent\Collection;
 use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Models\User;
+use Platform\Realtime\Actions\NotifyChange;
 
 class DeleteWallet
 {
@@ -25,6 +26,8 @@ class DeleteWallet
             if ($this->balances->hasHistory($wallet->id)) {
                 throw new WalletException('La cartera tiene movimientos y no se puede eliminar. Puedes archivarla.', 409);
             }
+            app(NotifyChange::class)->execute($user->id, 'flowt', 'wallets', 'deleted', [$wallet->id]);
+
             $wallet->delete();
             $this->mutation->normalizeOrder($wallets->reject(fn (Wallet $other): bool => $other->id === $id));
             $this->audit->execute('flowt.wallet.deleted', $user, $wallet);

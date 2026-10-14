@@ -1,6 +1,6 @@
 /**
  * Consola de desarrollo para aether-backend
- * Módulo ES sin dependencias externas.
+ * Módulo ES; el panel de tiempo real usa Pusher cargado desde cdnjs.
  */
 
 // -----------------------------------------------------------------------------
@@ -493,6 +493,7 @@ async function apiFetch(url, options = {}) {
 // -----------------------------------------------------------------------------
 
 function setSessionUser(user) {
+  if (!user || user.id !== state.currentUser?.id) disconnectRealtime(true);
   state.currentUser = user;
   const userBadge = document.getElementById('user-badge');
   const userText = document.getElementById('header-user-text');
@@ -559,7 +560,7 @@ function navigateTo(viewId) {
   }
 
   // Comprobar si la vista requiere sesión iniciada
-  if ((viewId === 'notifications' || viewId === 'flowt-wallets' || viewId === 'flowt-transactions' || viewId === 'flowt-subscriptions' || viewId === 'flowt-settings') && !state.currentUser) {
+  if ((viewId === 'realtime' || viewId === 'notifications' || viewId === 'flowt-wallets' || viewId === 'flowt-transactions' || viewId === 'flowt-subscriptions' || viewId === 'flowt-settings') && !state.currentUser) {
     showAlert('warning', 'Inicia sesión para acceder a esta sección.');
     viewId = 'auth';
   }
@@ -594,6 +595,7 @@ function navigateTo(viewId) {
   }
 
   // Cargar datos correspondientes a la vista
+  if (viewId === 'realtime' && !realtimeClient) connectRealtime();
   if (viewId === 'account') loadAccountDetails();
   if (viewId === 'my-apps') loadMyApplications();
   if (viewId === 'notifications') {
@@ -6491,7 +6493,111 @@ function setupGlobalEvents() {
 }
 
 // Arranque de la aplicación
+// -----------------------------------------------------------------------------
+// Tiempo real: solo avisos mínimos; todos los datos se dibujan como texto.
+// -----------------------------------------------------------------------------
+
+let realtimeClient = null;
+let realtimeGeneration = 0;
+
+function realtimeStatus(message) {
+  const status = document.getElementById('realtime-status');
+  if (status) status.textContent = message;
+}
+
+function disconnectRealtime(clearEvents = false) {
+  realtimeGeneration++;
+  if (realtimeClient) {
+    const client = realtimeClient;
+    realtimeClient = null;
+    client.disconnect();
+  }
+  realtimeStatus('Sin conexión');
+  if (clearEvents) {
+    const list = document.getElementById('realtime-events');
+    if (list) clearNode(list);
+  }
+}
+
+async function connectRealtime() {
+  disconnectRealtime();
+  const generation = realtimeGeneration;
+  const userId = state.currentUser?.id;
+  if (!userId) {
+    realtimeStatus('Inicia sesión para conectar.');
+    return;
+  }
+  if (!window.Pusher) {
+    realtimeStatus('No se pudo cargar Pusher desde cdnjs.');
+    return;
+  }
+  realtimeStatus('Preparando conexión…');
+  try {
+    await fetch('/sanctum/csrf-cookie', { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+    const res = await apiFetch('/console/realtime-config');
+    if (generation !== realtimeGeneration || state.currentUser?.id !== userId) return;
+    if (!res.ok || typeof res.data?.key !== 'string' || !res.data.key) {
+      realtimeStatus('No hay clave pública de Reverb disponible.');
+      return;
+    }
+    const client = new window.Pusher(res.data.key, {
+      cluster: 'mt1', wsHost: 'localhost', wsPort: 8080, forceTLS: false,
+      enabledTransports: ['ws'], disableStats: true,
+      authEndpoint: '/broadcasting/auth',
+      // Se lee la cookie en cada autorización, también tras una reconexión.
+      authorizer: (channel) => ({
+        authorize: async (socketId, callback) => {
+          try {
+            const cookie = document.cookie.split('; ').find((item) => item.startsWith('XSRF-TOKEN='));
+            const response = await fetch('/broadcasting/auth', {
+              method: 'POST', credentials: 'same-origin',
+              headers: {
+                Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded',
+                'X-XSRF-TOKEN': cookie ? decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)) : '',
+              },
+              body: new URLSearchParams({ socket_id: socketId, channel_name: channel.name }),
+            });
+            if (!response.ok) throw new Error('No se pudo autorizar el canal privado.');
+            callback(null, await response.json());
+          } catch (error) {
+            callback(error, null);
+          }
+        },
+      }),
+    });
+    realtimeClient = client;
+    client.connection.bind('state_change', ({ current }) => {
+      if (realtimeClient === client) realtimeStatus(`Websocket: ${current}`);
+    });
+    client.connection.bind('error', () => {
+      if (realtimeClient === client) realtimeStatus('Error de conexión con el websocket.');
+    });
+    const channel = client.subscribe(`private-users.${userId}`);
+    channel.bind('pusher:subscription_succeeded', () => {
+      if (realtimeClient === client) realtimeStatus('Conectado al canal privado de tu cuenta.');
+    });
+    channel.bind('pusher:subscription_error', () => {
+      if (realtimeClient === client) realtimeStatus('No se pudo autorizar el canal privado. Comprueba la sesión.');
+    });
+    channel.bind('resource.changed', (data) => {
+      if (realtimeClient !== client || state.currentUser?.id !== userId) return;
+      const list = document.getElementById('realtime-events');
+      if (!list) return;
+      list.prepend(el('li', { text: `${new Date().toLocaleTimeString('es-ES')} · ${JSON.stringify(data)}` }));
+      while (list.childElementCount > 50) list.lastElementChild.remove();
+    });
+  } catch {
+    if (generation === realtimeGeneration) realtimeStatus('No se pudo preparar la conexión.');
+  }
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
+  document.getElementById('btn-realtime-connect')?.addEventListener('click', connectRealtime);
+  document.getElementById('btn-realtime-disconnect')?.addEventListener('click', () => disconnectRealtime());
+  document.getElementById('btn-realtime-clear')?.addEventListener('click', () => {
+    const list = document.getElementById('realtime-events');
+    if (list) clearNode(list);
+  });
   setupGlobalEvents();
   const isGoogleOk = handleGoogleCallbackParams();
   const user = await checkSession();

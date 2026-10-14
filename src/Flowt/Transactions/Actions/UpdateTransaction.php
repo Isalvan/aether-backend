@@ -6,6 +6,7 @@ use Flowt\Subscriptions\TransactionSubscription;
 use Flowt\Transactions\Exceptions\TransactionNotPosted;
 use Flowt\Transactions\Exceptions\TransactionVoided;
 use Flowt\Transactions\Models\Transaction;
+use Flowt\Transactions\TransactionChanges;
 use Flowt\Transactions\TransactionFinancialAccount;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +29,7 @@ class UpdateTransaction
             if ($transaction->status !== Transaction::STATUS_POSTED) {
                 throw new TransactionNotPosted;
             }
+            $previousBankId = $transaction->financial_account_id;
             if (array_key_exists('category_id', $data)) {
                 $this->category->execute($userId, $transaction->kind, $data['category_id']);
                 $transaction->category_id = $data['category_id'];
@@ -48,6 +50,8 @@ class UpdateTransaction
                 $transaction->occurred_at = Carbon::parse($data['occurred_at'])->utc();
             }
             $transaction->save();
+
+            app(TransactionChanges::class)->execute($transaction, 'updated', $previousBankId);
 
             return $transaction->load(['entries.wallet', 'category', 'subscription', 'financialAccount']);
         });

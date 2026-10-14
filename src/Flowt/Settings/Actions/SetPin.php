@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Models\User;
+use Platform\Realtime\Actions\NotifyChange;
 
 class SetPin extends PinAction
 {
@@ -23,6 +24,7 @@ class SetPin extends PinAction
             }
             $settings->privacy_pin_hash = Hash::make($pin);
             $settings->save();
+            app(NotifyChange::class)->execute($settings->user_id, 'flowt', 'settings', 'updated', [$settings->user_id]);
             app(RecordAuditEntry::class)->execute('flowt.settings.pin_set', $user, $settings, [], 'success', $ip);
 
             return null;

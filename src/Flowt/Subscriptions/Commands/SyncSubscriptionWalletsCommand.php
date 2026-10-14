@@ -9,6 +9,7 @@ use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Platform\Identity\Models\User;
+use Platform\Realtime\Actions\NotifyChange;
 
 /**
  * Recalcula las carteras de suscripciones de cada cuenta. Hace falta periódicamente porque una baja
@@ -39,6 +40,9 @@ class SyncSubscriptionWalletsCommand extends Command
             });
 
         $this->info("Carteras de suscripciones revisadas: {$accounts}.");
+
+        // También cuando se llama desde código, donde no se dispara CommandFinished.
+        app(NotifyChange::class)->flush();
 
         return self::SUCCESS;
     }

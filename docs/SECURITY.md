@@ -65,6 +65,16 @@ Condiciones de servicio de la consola de pruebas local:
 - No introduce puertas traseras, tokens fijos ni elude la autenticación: consume los mismos endpoints REST bajo sesión de Sanctum, cookies `HttpOnly`, protección CSRF y rate limiting idénticos a los de un cliente de producción.
 - Incorpora un banner visual inmutable indicando su condición exclusiva de consola de pruebas para entorno local.
 
+### Tiempo real y WebSockets (ADR-0013)
+
+- **Canal privado y aislamiento por cuenta**: La difusión se realiza exclusivamente a través del canal privado `users.{id}`, donde `{id}` corresponde al identificador de la cuenta. La suscripción se autoriza en `POST /broadcasting/auth` mediante la función de canal en `routes/channels.php` (`$user->getKey() === $id`), garantizando que solo el dueño de la cuenta puede suscribirse a su canal. Un usuario no puede suscribirse ni recibir eventos de canales ajenos (HTTP 403).
+- **Autorización con la misma sesión y CSRF**: El endpoint de autorización (`/broadcasting/auth`) aplica la misma pila de middleware que la API web (`web`, `account.session`, `auth:sanctum`). Requiere una sesión de cookies válida y la cabecera `X-XSRF-TOKEN`, impidiendo accesos anónimos o ataques de falsificación de petición en sitios cruzados (CSRF).
+- **Restricción estricta de orígenes**: El servidor WebSocket restringe las conexiones a los orígenes declarados en `REVERB_ALLOWED_ORIGINS` (por defecto `localhost:5173,127.0.0.1:5173,localhost:8000,127.0.0.1:8000`). Se prohíbe el uso de comodines (`*`).
+- **Desactivación de eventos de cliente**: Se configura `accept_client_events_from = none`, bloqueando cualquier intento de los clientes de emitir mensajes hacia otros clientes o canales a través del servidor WebSocket.
+- **Carga mínima sin datos confidenciales**: El único evento emitido es `resource.changed` con carga mínima (`app`, `resource`, `action` e `ids`). Se prohíbe taxativamente incluir importes monetarios, nombres de carteras o bancos, notas o conceptos en el payload. El evento actúa como un aviso de invalidación de caché; el frontend siempre vuelve a solicitar el recurso mediante la API REST, que es la responsable de aplicar las reglas de autorización, permisos y serialización canónica.
+- **Difusión post-commit y tolerancia a fallos**: Los eventos se emiten tras la confirmación de la transacción en PostgreSQL (`afterCommit`); si la transacción revierte, no se difunde ningún evento. Si el servidor de WebSockets no está disponible o falla al emitir, la petición HTTP original no se interrumpe (se notifica el error). El aviso es complementario y el cliente debe poder seguir operando recargando los datos al recuperar el foco.
+- **Custodia de secretos**: `REVERB_APP_KEY` es pública en el protocolo Pusher, mientras que `REVERB_APP_SECRET` nunca sale del servidor. Los valores de `.env.example` son exclusivos para desarrollo local.
+
 ## Secretos y observabilidad
 
 Secretos por entorno, fuera del repositorio. No imprimir `.env` o configuración completa.

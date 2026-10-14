@@ -8,6 +8,7 @@ use Flowt\Subscriptions\SubscriptionCalendar;
 use Flowt\Subscriptions\SubscriptionMath;
 use Flowt\Wallets\Models\Wallet;
 use Platform\Identity\Models\User;
+use Platform\Realtime\Actions\NotifyChange;
 
 class SyncSubscriptionsWallet
 {
@@ -50,6 +51,7 @@ class SyncSubscriptionsWallet
                 'fixed_allocation_minor' => 0, 'cap_at_goal' => false,
                 'sort_order' => ($wallets->where('is_active', true)->max('sort_order') ?? -1) + 1 + count($byCurrency),
             ]);
+            app(NotifyChange::class)->execute($userId, 'flowt', 'wallets', 'created', [$byCurrency[$currency]->id]);
             $count++;
         }
         foreach ($byCurrency as $currency => $wallet) {
@@ -62,6 +64,7 @@ class SyncSubscriptionsWallet
             ]);
             if ($wallet->isDirty()) {
                 $wallet->save();
+                app(NotifyChange::class)->execute($userId, 'flowt', 'wallets', 'updated', [$wallet->id]);
             }
         }
 

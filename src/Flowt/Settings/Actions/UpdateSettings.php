@@ -5,6 +5,7 @@ namespace Flowt\Settings\Actions;
 use Flowt\Settings\Models\FlowtSettings;
 use Illuminate\Support\Facades\DB;
 use Platform\Identity\Models\User;
+use Platform\Realtime\Actions\NotifyChange;
 
 class UpdateSettings
 {
@@ -16,6 +17,8 @@ class UpdateSettings
             $settings->fill($changes);
             $settings->updated_at = now();
             $settings->save();
+
+            app(NotifyChange::class)->execute($user->id, 'flowt', 'settings', 'updated', [$settings->user_id]);
 
             return $settings;
         });
