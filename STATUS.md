@@ -42,7 +42,7 @@ Se incorporan las preferencias comunes de la cuenta (idioma, zona horaria y tema
 - **Entrega 7.0**: verificada localmente; pendiente de integración en `main`.
 - **Fase 6**: integrada; el despliegue público queda para cuando el propietario contrate un VPS.
 - **Fase 7 (Flowt)**: entregas 7.1 a 7.5 según `PLAN.md`. Decisiones pendientes del propietario en `docs/flowt/inventario-legacy.md`.
-- **Fase 8 (Zenith)**: en un stack de ramas separado del de Flowt, desde `main`. 8.1 verificada (issue #33, PR #35); 8.2 entrenamientos, marcas y estadísticas verificada (issue #34), apilada sobre la 8.1; 8.3 plan semanal, racha y logros verificada (issue #38), apilada sobre la 8.2; pendiente 8.4 importador.
+- **Fase 8 (Zenith)**: en un stack de ramas separado del de Flowt, desde `main`. 8.1 verificada (issue #33, PR #35); 8.2 entrenamientos, marcas y estadísticas verificada (issue #34), apilada sobre la 8.1; 8.3 plan semanal, racha y logros verificada (issue #38, PR #40); 8.4 importador verificada con datos sintéticos (issue #41), apilada sobre la 8.3. Con ella queda completa la fase 8; la importación de los datos reales la decide el propietario.
 - **Fase 9**: Ecosistema (incluye las penalizaciones entre Zenith y Flowt).
 - El middleware `app.access` todavía no protege rutas reales (llegará con la 7.1).
 
@@ -55,6 +55,17 @@ Se incorporan las preferencias comunes de la cuenta (idioma, zona horaria y tema
 4. **Trampa de `REDIS_HOST` en entorno local**: Si `.env` define `REDIS_HOST` dos veces (por ejemplo, manteniendo el bloque por defecto de Laravel con `127.0.0.1` al final), el health devuelve 503 y las sesiones fallan en el contenedor. Debe mantenerse un único `REDIS_HOST=redis`.
 
 ## Verificaciones
+
+### Entrega 8.4 de Zenith (verificación local 2026-10-14)
+
+Verificación en Docker desde la rama `feat/41/fase-8-4-zenith-importador` (issue #41), apilada sobre la 8.3:
+- **Pest**: 560 pruebas de Zenith y la suite completa de la rama, todas pasan. **Larastan nivel 5**: sin errores. **Pint**: correcto.
+- **Ejecutando el comando con una exportación sintética** (ajustes, ejercicio propio, rutina con alternativa y serie descendente, plan, plantilla, una sesión de fuerza con una serie incompleta, una de cardio, peso y justificante) contra una cuenta de pruebas nueva: simulación sin cambios; importación real; repetición con todo "sin cambios"; marcas reconstruidas; salida 2 porque se omitió la serie incompleta, como debe.
+- **Claves de cardio** contrastadas con la aplicación original (`type`, `duration`, `distance`, `calories`, `heartRate`, `steps`).
+- **Revisión independiente de seguridad**: no consiguió romper el aislamiento, la reversión, la simulación ni el cierre de los caminos de importación frente a HTTP. Dos hallazgos de gravedad alta corregidos con prueba (la poda podía borrar pesajes, justificantes o ejercicios creados desde la aplicación que el importador solo había reutilizado; dos ejercicios de origen que compartían destino se pisaban al cambiar uno), uno bajo corregido (identificadores manipulados llegaban literales al informe) y uno medio aceptado y documentado, igual que en Flowt (claves JSON duplicadas).
+- **Tablas comunes con Flowt**: `migration_runs` y `migration_id_mappings` se crean en las dos ramas solo si no existen; ensayada la fusión de los dos stacks (ver más abajo).
+- **No verificado**: el script de exportación no se ha ejecutado contra Firebase; ninguna prueba con datos reales; la unidad de peso real de la aplicación actual (por eso existe `--weight-unit`).
+- **Estado de entrega**: verificada localmente; rama apilada pendiente de revisión.
 
 ### Entrega 8.3 de Zenith (verificación local 2026-10-14)
 
