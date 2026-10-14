@@ -35,7 +35,7 @@ class ValidateScheduleDocument
         if ($template) {
             $rules['name'] = ['required', 'string', 'min:1', 'max:160'];
         } else {
-            $rules['start_date'] = ['sometimes', 'date_format:Y-m-d'];
+            $rules['start_date'] = ['sometimes', 'date_format:Y-m-d', 'after_or_equal:1900-01-01'];
             $rules['manual_active_week'] = ['sometimes', 'nullable', Validation::integer(), 'integer', 'min:0', 'max:'.max(0, $request->integer('weeks_count') - 1)];
         }
         $data = $request->validate($rules, [...Validation::messages(), 'size' => 'El campo :attribute debe contener exactamente :size semanas.']);

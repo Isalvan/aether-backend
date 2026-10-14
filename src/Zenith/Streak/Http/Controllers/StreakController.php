@@ -32,7 +32,7 @@ class StreakController
     #[OA\Get(path: '/api/v1/zenith/streak-protections', operationId: 'zenithProtectionsIndex', tags: ['Zenith racha'], security: [['sessionCookie' => []]], parameters: [new OA\Parameter(name: 'from', in: 'query', schema: new OA\Schema(type: 'string', format: 'date')), new OA\Parameter(name: 'to', in: 'query', schema: new OA\Schema(type: 'string', format: 'date'))], responses: [new OA\Response(response: 200, description: 'Justificantes por fecha descendente; por defecto últimos 90 días; máximo 400 días inclusivos', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', type: 'array', items: new OA\Items(ref: '#/components/schemas/ZenithStreakProtection'))])), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith'), new OA\Response(response: 422, description: 'Rango no válido')])]
     public function index(Request $request, ListProtections $action): JsonResponse|Response
     {
-        $data = $request->validate(['from' => ['sometimes', 'date_format:Y-m-d'], 'to' => ['sometimes', 'date_format:Y-m-d']], Validation::messages());
+        $data = $request->validate(['from' => ['sometimes', 'date_format:Y-m-d', 'after_or_equal:1900-01-01'], 'to' => ['sometimes', 'date_format:Y-m-d', 'after_or_equal:1900-01-01']], Validation::messages());
 
         return $this->respond(fn () => response()->json(['data' => $action->execute((string) $request->user()->getAuthIdentifier(), $data)->map(fn (StreakProtection $protection) => $protection->payload())->all()]));
     }
@@ -53,7 +53,7 @@ class StreakController
     #[OA\Delete(path: '/api/v1/zenith/streak-protections/{date}', operationId: 'zenithProtectionsDestroy', tags: ['Zenith racha'], security: [['sessionCookie' => []]], parameters: [new OA\Parameter(name: 'date', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'date'))], responses: [new OA\Response(response: 204, description: 'Justificante eliminado'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith'), new OA\Response(response: 404, description: 'Justificante no encontrado'), new OA\Response(response: 422, description: 'Fecha no válida')])]
     public function destroy(Request $request, string $date, DeleteProtection $action): JsonResponse|Response
     {
-        Validator::make(['date' => $date], ['date' => ['required', 'date_format:Y-m-d']], Validation::messages())->validate();
+        Validator::make(['date' => $date], ['date' => ['required', 'date_format:Y-m-d', 'after_or_equal:1900-01-01']], Validation::messages())->validate();
         /** @var User $user */
         $user = $request->user();
 

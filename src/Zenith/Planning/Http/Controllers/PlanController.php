@@ -38,7 +38,7 @@ class PlanController
     #[OA\Get(path: '/api/v1/zenith/plan/day', operationId: 'zenithPlanDay', tags: ['Zenith planificación'], security: [['sessionCookie' => []]], parameters: [new OA\Parameter(name: 'date', in: 'query', schema: new OA\Schema(type: 'string', format: 'date'))], responses: [new OA\Response(response: 200, description: 'Rutina y fuerza completada del día local', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ZenithPlanDay')])), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith'), new OA\Response(response: 422, description: 'Fecha no válida')])]
     public function day(Request $request, GetPlan $action): JsonResponse
     {
-        $data = $request->validate(['date' => ['sometimes', 'date_format:Y-m-d']], Validation::messages());
+        $data = $request->validate(['date' => ['sometimes', 'date_format:Y-m-d', 'after_or_equal:1900-01-01']], Validation::messages());
 
         return response()->json(['data' => $action->day((string) $request->user()->getAuthIdentifier(), $data['date'] ?? null)]);
     }

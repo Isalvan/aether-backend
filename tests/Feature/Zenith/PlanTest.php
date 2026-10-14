@@ -172,3 +172,12 @@ it('validates template names, documents and apply dates', function () {
     $this->putJson('/api/v1/zenith/plan-templates/'.$id, ['name' => 'Incompleta'])->assertUnprocessable()->assertJsonValidationErrors('weeks_count');
     $this->postJson('/api/v1/zenith/plan-templates/'.$id.'/apply', ['start_date' => 'bad'])->assertUnprocessable()->assertJsonValidationErrors('start_date');
 });
+
+it('rechaza fechas anteriores a 1900 sin error del servidor', function () {
+    $user = zenithUser();
+    loginZenith($this, $user);
+    $this->putJson('/api/v1/zenith/plan', ['weeks_count' => 1, 'weeks' => [[]], 'start_date' => '0000-01-01'])->assertUnprocessable()->assertJsonValidationErrors('start_date');
+    $this->getJson('/api/v1/zenith/plan/day?date=0000-01-01')->assertUnprocessable()->assertJsonValidationErrors('date');
+    $this->getJson('/api/v1/zenith/streak-protections?from=0000-01-01')->assertUnprocessable()->assertJsonValidationErrors('from');
+    $this->deleteJson('/api/v1/zenith/streak-protections/0000-01-01')->assertUnprocessable();
+});

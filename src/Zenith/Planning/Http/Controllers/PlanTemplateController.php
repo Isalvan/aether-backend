@@ -73,7 +73,7 @@ class PlanTemplateController
 
         return $this->respond(function () use ($request, $user, $template, $action, $get): JsonResponse {
             $action->get($user->id, $template);
-            $data = $request->validate(['start_date' => ['sometimes', 'date_format:Y-m-d']], Validation::messages());
+            $data = $request->validate(['start_date' => ['sometimes', 'date_format:Y-m-d', 'after_or_equal:1900-01-01']], Validation::messages());
 
             return response()->json(['data' => $action->apply($user, $template, $data['start_date'] ?? null)->payload($get->today($user->id))]);
         });
