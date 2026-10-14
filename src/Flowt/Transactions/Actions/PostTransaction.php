@@ -7,6 +7,7 @@ use Flowt\Transactions\Exceptions\CurrencyMismatch;
 use Flowt\Transactions\Exceptions\EntriesDoNotBalance;
 use Flowt\Transactions\Exceptions\WalletNotUsable;
 use Flowt\Transactions\Models\Transaction;
+use Flowt\Transactions\TransactionFinancialAccount;
 use Flowt\Wallets\Models\Wallet;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -22,13 +23,17 @@ class PostTransaction
      * ajustes explícitos y diferencias negativas en repartos de ingreso registrados.
      * Conserva la validación de propiedad, divisa y balance.
      *
-     * @param  array{kind: string, concept: string, amount_minor: int, occurred_at?: string, category_id?: string|null, subscription_id?: string|null, notes?: string|null, entries: list<array{wallet_id: string, amount_minor: int, wallet_field?: string}>}  $data
+     * walletReconciliation, solo manual, admite un ajuste de un único asiento cuyo
+     * valor absoluto es el importe. No habilita ajustes en el alta HTTP general.
+     *
+     * @param  array{kind: string, concept: string, amount_minor: int, occurred_at?: string, category_id?: string|null, subscription_id?: string|null, financial_account_id?: string|null, notes?: string|null, entries: list<array{wallet_id: string, amount_minor: int, wallet_field?: string}>}  $data
      */
-    public function execute(string $userId, array $data, string $source = Transaction::SOURCE_MANUAL, bool $historicalImport = false): Transaction
+    public function execute(string $userId, array $data, string $source = Transaction::SOURCE_MANUAL, bool $historicalImport = false, bool $walletReconciliation = false): Transaction
     {
         $historicalImport = $historicalImport && $source === 'migration';
+        $walletReconciliation = $walletReconciliation && $source === Transaction::SOURCE_MANUAL && $data['kind'] === Transaction::KIND_ADJUSTMENT;
 
-        return DB::transaction(function () use ($userId, $data, $source, $historicalImport): Transaction {
+        return DB::transaction(function () use ($userId, $data, $source, $historicalImport, $walletReconciliation): Transaction {
             $subscriptionId = TransactionSubscription::validate($userId, $data['kind'], $data['subscription_id'] ?? null);
             $entries = $data['entries'];
             $ids = array_map(fn (array $entry): string => strtolower($entry['wallet_id']), $entries);
@@ -56,7 +61,10 @@ class PostTransaction
             }
 
             $this->category->execute($userId, $data['kind'], $data['category_id'] ?? null);
-            $this->assertBalanced($data['kind'], $data['amount_minor'], array_column($entries, 'amount_minor'), $historicalImport);
+            // El reparto automático ya bloqueó carteras: mantener carteras antes de banco
+            // también en movimientos explícitos evita invertir ese orden de bloqueo.
+            $financialAccountId = TransactionFinancialAccount::validate($userId, $data['financial_account_id'] ?? null);
+            $this->assertBalanced($data['kind'], $data['amount_minor'], array_column($entries, 'amount_minor'), $historicalImport, $walletReconciliation);
 
             $transaction = Transaction::query()->create([
                 'user_id' => $userId, 'kind' => $data['kind'], 'status' => Transaction::STATUS_POSTED,
@@ -64,6 +72,7 @@ class PostTransaction
                 'occurred_at' => isset($data['occurred_at']) ? Carbon::parse($data['occurred_at'])->utc() : now()->utc(),
                 'category_id' => $data['category_id'] ?? null, 'notes' => $data['notes'] ?? null,
                 'subscription_id' => $subscriptionId,
+                'financial_account_id' => $financialAccountId,
                 'source' => $source, 'posted_at' => now()->utc(),
             ]);
             foreach ($entries as $entry) {
@@ -78,14 +87,15 @@ class PostTransaction
                 $transaction->amount_minor,
                 array_values($transaction->entries()->pluck('amount_minor')->map(fn (mixed $amount): int => (int) $amount)->all()),
                 $historicalImport,
+                $walletReconciliation,
             );
 
-            return $transaction->load(['entries.wallet', 'category', 'subscription']);
+            return $transaction->load(['entries.wallet', 'category', 'subscription', 'financialAccount']);
         });
     }
 
     /** @param list<mixed> $amounts */
-    private function assertBalanced(string $kind, int $amount, array $amounts, bool $historicalImport = false): void
+    private function assertBalanced(string $kind, int $amount, array $amounts, bool $historicalImport = false, bool $walletReconciliation = false): void
     {
         $maximum = (int) config('flowt.max_amount_minor');
         if ($amount < 1 || $amount > $maximum) {
@@ -108,7 +118,7 @@ class PostTransaction
             Transaction::KIND_INCOME => $amount,
             Transaction::KIND_EXPENSE => -$amount,
             Transaction::KIND_TRANSFER => 0,
-            Transaction::KIND_ADJUSTMENT => $historicalImport && count($amounts) === 1 ? $amounts[0] : throw new EntriesDoNotBalance('kind'),
+            Transaction::KIND_ADJUSTMENT => ($historicalImport || $walletReconciliation) && count($amounts) === 1 ? $amounts[0] : throw new EntriesDoNotBalance('kind'),
             default => throw new EntriesDoNotBalance('kind'),
         };
         if ($sum !== $expected || ($kind === Transaction::KIND_TRANSFER && count($amounts) < 2)) {

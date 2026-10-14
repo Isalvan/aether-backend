@@ -132,5 +132,5 @@ it('rechaza filtros inválidos con 422', function (array $filter) {
 })->with([
     [['kind' => 'invalid']], [['status' => 'pending']], [['wallet_id' => 'invalid']], [['category_id' => 'invalid']],
     [['from' => '2026-02-30']], [['to' => '2026-13-01']], [['from' => '2026-01-02', 'to' => '2026-01-01']],
-    [['search' => str_repeat('a', 101)]], [['page' => 0]], [['per_page' => 101]],
+    [['search' => str_repeat('a', 101)]], [['page' => 0]], [['per_page' => 501]],
 ]);

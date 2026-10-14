@@ -6,6 +6,7 @@ use Flowt\Imports\ImportContext;
 use Flowt\Imports\ImportSkipped;
 use Flowt\Imports\SourceValue;
 use Flowt\Transactions\Models\FinancialAccount;
+use Illuminate\Support\Carbon;
 
 class BankImporter
 {
@@ -22,8 +23,41 @@ class BankImporter
                 }
                 $account = $mapping === null ? $this->named($context, $name) : FinancialAccount::query()
                     ->where('user_id', $context->user->id)->whereKey($mapping->getAttribute('target_id'))->firstOrFail();
-                if ($account->getAttribute('name') !== $name) {
-                    $account->forceFill(['name' => $name])->save();
+                $balance = null;
+                $date = null;
+                if (! isset($document['ancla_saldo'], $document['ancla_fecha'])) {
+                    $context->report->incident('ancla_banco_incompleta', $id);
+                } else {
+                    try {
+                        $balance = SourceValue::minor($document['ancla_saldo'], $context->report, $id);
+                        $date = Carbon::parse(SourceValue::date($document['ancla_fecha']))->utc()->startOfSecond();
+                    } catch (ImportSkipped $exception) {
+                        $balance = null;
+                        $date = null;
+                        $context->report->incident($exception->getMessage(), $id);
+                    }
+                }
+                $offset = null;
+                if (isset($document['ultimo_desfase'])) {
+                    try {
+                        $offset = SourceValue::minor($document['ultimo_desfase'], $context->report, $id);
+                    } catch (ImportSkipped $exception) {
+                        $context->report->incident($exception->getMessage(), $id);
+                    }
+                }
+                $catalogKey = str_starts_with($id, 'custom_') ? null : $id;
+                if ($catalogKey !== null && mb_strlen($catalogKey) > 80) {
+                    // El id del mapeo admite más caracteres que la clave de catálogo.
+                    // Conservar banco y enlaces sin inventar una clave truncada.
+                    $context->report->incident('catalogo_banco_fuera_de_rango', $id);
+                    $catalogKey = null;
+                }
+                $account->fill([
+                    'name' => $name, 'catalog_key' => $catalogKey,
+                    'anchor_balance_minor' => $balance, 'anchored_at' => $date, 'last_offset_minor' => $offset,
+                ]);
+                if ($account->isDirty()) {
+                    $account->save();
                 }
                 $context->remember('bancos', $id, $document, $account);
                 $context->report->count('bancos', $mapping === null ? 'created' : 'updated');

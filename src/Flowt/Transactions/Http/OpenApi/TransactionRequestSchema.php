@@ -16,6 +16,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'category_id', type: 'string', format: 'uuid', nullable: true),
         new OA\Property(property: 'subscription_id', type: 'string', format: 'uuid', nullable: true, description: 'Solo gastos: suscripción propia y no eliminada. null elimina el enlace.'),
         new OA\Property(property: 'notes', type: 'string', nullable: true, maxLength: 2000),
+        new OA\Property(property: 'financial_account_id', type: 'string', format: 'uuid', nullable: true, description: 'Banco propio y activo; null retira el enlace descriptivo sin cambiar los asientos'),
         new OA\Property(property: 'wallet_id', type: 'string', format: 'uuid'),
         new OA\Property(property: 'entries', type: 'array', minItems: 1, maxItems: 20,
             description: 'Carteras sin repetir, importes positivos cuya suma exacta coincide con amount_minor. El gasto se guarda con signo negativo.',
@@ -27,6 +28,8 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'to_wallet_id', type: 'string', format: 'uuid'),
     ],
     oneOf: [
+        new OA\Schema(properties: [new OA\Property(property: 'kind', enum: ['income', 'expense'])],
+            not: new OA\Schema(anyOf: [new OA\Schema(required: ['wallet_id']), new OA\Schema(required: ['entries']), new OA\Schema(required: ['from_wallet_id']), new OA\Schema(required: ['to_wallet_id'])])),
         new OA\Schema(required: ['wallet_id'], properties: [new OA\Property(property: 'kind', enum: ['income', 'expense'])],
             not: new OA\Schema(anyOf: [new OA\Schema(required: ['entries']), new OA\Schema(required: ['from_wallet_id']), new OA\Schema(required: ['to_wallet_id'])])),
         new OA\Schema(required: ['entries'], properties: [new OA\Property(property: 'kind', enum: ['income', 'expense'])],
@@ -45,6 +48,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'notes', type: 'string', nullable: true, maxLength: 2000),
         new OA\Property(property: 'occurred_at', type: 'string', format: 'date-time', description: 'ISO 8601 con zona; máximo un día futuro; se guarda en UTC'),
         new OA\Property(property: 'subscription_id', type: 'string', format: 'uuid', nullable: true, description: 'Solo gastos: suscripción propia y no eliminada; null retira el enlace. Los enlaces históricos se conservan al borrar la suscripción.'),
+        new OA\Property(property: 'financial_account_id', type: 'string', format: 'uuid', nullable: true, description: 'Banco propio y activo; null retira el enlace descriptivo sin cambiar los asientos'),
     ]
 )]
 class TransactionRequestSchema {}

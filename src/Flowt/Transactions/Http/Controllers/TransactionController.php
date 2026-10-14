@@ -3,6 +3,7 @@
 namespace Flowt\Transactions\Http\Controllers;
 
 use Carbon\CarbonImmutable;
+use Flowt\Transactions\Actions\CorrectTransaction;
 use Flowt\Transactions\Actions\RecordTransaction;
 use Flowt\Transactions\Actions\UpdateTransaction;
 use Flowt\Transactions\Actions\VoidTransaction;
@@ -33,13 +34,14 @@ class TransactionController
             new OA\Parameter(name: 'status', in: 'query', schema: new OA\Schema(type: 'string', enum: ['posted', 'voided', 'all'], default: 'posted')),
             new OA\Parameter(name: 'wallet_id', in: 'query', schema: new OA\Schema(type: 'string', format: 'uuid')),
             new OA\Parameter(name: 'subscription_id', in: 'query', schema: new OA\Schema(type: 'string', format: 'uuid')),
+            new OA\Parameter(name: 'financial_account_id', in: 'query', description: 'UUID o none (sin banco)', schema: new OA\Schema(type: 'string')),
             new OA\Parameter(name: 'category_id', in: 'query', description: 'UUID o none (sin categoría)', schema: new OA\Schema(type: 'string')),
             new OA\Parameter(name: 'compensable_with', in: 'query', description: 'Ingreso o gasto propio contabilizado: solo tipo contrario, misma divisa y disponible mayor que cero. Se combina con los demás filtros.', schema: new OA\Schema(type: 'string', format: 'uuid')),
             new OA\Parameter(name: 'from', in: 'query', description: 'Inicio del día local, inclusive, según la zona horaria de la cuenta', schema: new OA\Schema(type: 'string', format: 'date')),
             new OA\Parameter(name: 'to', in: 'query', description: 'Final del día local, inclusive, según la zona horaria de la cuenta', schema: new OA\Schema(type: 'string', format: 'date')),
             new OA\Parameter(name: 'search', in: 'query', description: 'Subcadena sin distinguir mayúsculas; % y _ son literales', schema: new OA\Schema(type: 'string', maxLength: 100)),
             new OA\Parameter(name: 'page', in: 'query', schema: new OA\Schema(type: 'integer', minimum: 1)),
-            new OA\Parameter(name: 'per_page', in: 'query', schema: new OA\Schema(type: 'integer', minimum: 1, maximum: 100, default: 25)),
+            new OA\Parameter(name: 'per_page', in: 'query', schema: new OA\Schema(type: 'integer', minimum: 1, maximum: 500, default: 25)),
         ],
         responses: [
             new OA\Response(response: 200, description: 'Movimientos propios paginados', content: new OA\JsonContent(ref: '#/components/schemas/FlowtTransactionListResponse')),
@@ -57,13 +59,17 @@ class TransactionController
             'subscription_id' => ['sometimes', 'uuid'],
             'compensable_with' => ['sometimes', 'uuid'],
             'category_id' => ['sometimes', 'string', 'regex:/^(?:none|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/D'],
+            'financial_account_id' => ['sometimes', 'string', 'regex:/^(?:none|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/D'],
             'from' => ['sometimes', 'date_format:Y-m-d'],
             'to' => ['sometimes', 'date_format:Y-m-d', ...($request->has('from') ? ['after_or_equal:from'] : [])],
             'search' => ['sometimes', 'nullable', 'string', 'max:100'],
-            'page' => ['sometimes', 'integer', 'min:1'], 'per_page' => Pagination::perPageRules(),
+            'page' => ['sometimes', 'integer', 'min:1'], 'per_page' => ['sometimes', 'integer', 'min:1', 'max:500'],
         ]);
         $userId = (string) $request->user()->getAuthIdentifier();
-        $query = Transaction::query()->where('user_id', $userId)->with(['entries.wallet', 'category', 'subscription']);
+        $query = Transaction::query()->where('user_id', $userId)->with(['entries.wallet', 'category', 'subscription', 'financialAccount']);
+        if (isset($data['financial_account_id'])) {
+            $data['financial_account_id'] === 'none' ? $query->whereNull('financial_account_id') : $query->where('financial_account_id', strtolower($data['financial_account_id']));
+        }
         if (isset($data['subscription_id'])) {
             $query->where('subscription_id', strtolower($data['subscription_id']));
         }
@@ -124,7 +130,7 @@ class TransactionController
     )]
     public function store(Request $request, RecordTransaction $record): JsonResponse
     {
-        /** @var array{kind: string, concept: string, amount_minor: int, occurred_at?: string, category_id?: string|null, subscription_id?: string|null, notes?: string|null, entries?: list<array{wallet_id: string, amount_minor: int}>, wallet_id?: string, from_wallet_id?: string, to_wallet_id?: string} $data */
+        /** @var array{kind: string, concept: string, amount_minor: int, occurred_at?: string, category_id?: string|null, subscription_id?: string|null, financial_account_id?: string|null, notes?: string|null, entries?: list<array{wallet_id: string, amount_minor: int}>, wallet_id?: string, from_wallet_id?: string, to_wallet_id?: string} $data */
         $data = $request->validate(TransactionInput::storeRules($request));
         $entries = TransactionInput::signedEntries($data);
         $data['concept'] = trim($data['concept']);
@@ -151,14 +157,14 @@ class TransactionController
     public function show(Request $request, string $transaction): JsonResponse
     {
         $model = Transaction::query()->where('user_id', $request->user()->getAuthIdentifier())
-            ->whereKey($transaction)->with(['entries.wallet', 'category', 'subscription'])->first();
+            ->whereKey($transaction)->with(['entries.wallet', 'category', 'subscription', 'financialAccount'])->first();
 
         return $model === null ? $this->notFound() : response()->json(['data' => TransactionResource::make($model)]);
     }
 
     #[OA\Patch(
         path: '/api/v1/flowt/transactions/{transaction}', operationId: 'flowtTransactionUpdate',
-        summary: 'Editar concepto, categoría, suscripción, notas y fecha de un movimiento contabilizado',
+        summary: 'Editar concepto, categoría, suscripción, banco, notas y fecha de un movimiento contabilizado',
         description: 'Enviar amount_minor, kind, entries, wallet_id, from_wallet_id, to_wallet_id, currency, source, status o campos internos produce 422 incluso si el valor no cambia. Los asientos y el saldo no cambian.',
         security: [['sessionCookie' => []]], tags: ['Flowt · Movimientos'],
         parameters: [new OA\Parameter(name: 'transaction', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
@@ -178,7 +184,7 @@ class TransactionController
         if (! Transaction::query()->where('user_id', $userId)->whereKey($transaction)->exists()) {
             return $this->notFound();
         }
-        /** @var array{concept?: string, category_id?: string|null, subscription_id?: string|null, notes?: string|null, occurred_at?: string} $data */
+        /** @var array{concept?: string, category_id?: string|null, subscription_id?: string|null, financial_account_id?: string|null, notes?: string|null, occurred_at?: string} $data */
         $data = $request->validate(TransactionInput::updateRules($request));
         if (isset($data['concept'])) {
             $data['concept'] = trim($data['concept']);
@@ -215,6 +221,44 @@ class TransactionController
         }
 
         return $model === null ? $this->notFound() : response()->json(['data' => TransactionResource::make($model)]);
+    }
+
+    #[OA\Post(
+        path: '/api/v1/flowt/transactions/{transaction}/correct', operationId: 'flowtTransactionCorrect',
+        summary: 'Anular y sustituir un movimiento en una sola operación atómica',
+        description: 'Requiere un original contabilizado sin compensaciones vigentes. Deshace sus devoluciones de deuda y extras. El nuevo aplica el reparto automático cuando no se indican carteras. Si falla, el original permanece intacto.',
+        tags: ['Flowt · Movimientos'], security: [['sessionCookie' => []]],
+        parameters: [new OA\Parameter(name: 'transaction', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/FlowtPostTransactionRequest')),
+        responses: [
+            new OA\Response(response: 201, description: 'Nuevo movimiento y meta.voided_transaction_id', content: new OA\JsonContent(ref: '#/components/schemas/FlowtCorrectTransactionResponse')),
+            new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin acceso a Flowt'),
+            new OA\Response(response: 404, description: 'Movimiento no encontrado o ajeno'),
+            new OA\Response(response: 409, description: 'Original anulado, no contabilizado, con compensaciones o deuda incompatible'),
+            new OA\Response(response: 422, description: 'Datos del nuevo movimiento inválidos', content: new OA\JsonContent(ref: '#/components/schemas/ValidationErrorResponse')),
+            new OA\Response(response: 429, description: 'Demasiadas solicitudes'),
+        ]
+    )]
+    public function correct(Request $request, string $transaction, CorrectTransaction $correct): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        if (! Transaction::query()->where('user_id', $actor->id)->whereKey($transaction)->exists()) {
+            return $this->notFound();
+        }
+        $data = $request->validate(TransactionInput::storeRules($request));
+        $data['concept'] = trim($data['concept']);
+        try {
+            $model = $correct->execute($actor, $transaction, $data, TransactionInput::signedEntries($data));
+        } catch (NegativeWalletDebt|ConflictingWalletDebt $exception) {
+            return response()->json(['message' => $exception->getMessage()], 409);
+        } catch (TransactionRejected $exception) {
+            return $this->rejected($exception);
+        }
+
+        return $model === null ? $this->notFound() : response()->json([
+            'data' => TransactionResource::make($model), 'meta' => ['voided_transaction_id' => strtolower($transaction)],
+        ], 201);
     }
 
     private function notFound(): JsonResponse
