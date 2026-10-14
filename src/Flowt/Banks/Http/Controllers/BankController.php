@@ -18,6 +18,7 @@ use Flowt\Wallets\WalletBalances;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use OpenApi\Attributes as OA;
 use Platform\Identity\Models\User;
@@ -39,14 +40,23 @@ class BankController
     public function index(Request $request): JsonResponse
     {
         $userId = (string) $request->user()->getAuthIdentifier();
-        $banks = FinancialAccount::query()->where('user_id', $userId)->where('is_active', true)->orderBy('name')->orderBy('id')->get();
-        $balances = $this->balances->forBanks($userId, $banks);
-        $total = WalletBalances::sum(array_map(fn (array $balance): int => $balance['estimated_balance_minor'] ?? 0, $balances));
-        $missing = $banks->whereNull('anchor_balance_minor')->count();
-        $wallets = Wallet::query()->where('user_id', $userId)->where('is_active', true)->where('wallet_type', '!=', 'cash')
-            ->where('currency', FlowtSettings::forUser($userId)->base_currency)->get();
-        $walletBalances = $this->walletBalances->forUser($userId);
-        $walletTotal = WalletBalances::sum($wallets->map(fn (Wallet $wallet): int => $walletBalances[$wallet->id] ?? 0));
+        // Varias consultas: el bloqueo compartido de los bancos impide que un ancla cambie entre la lectura del
+        // banco y la suma de sus movimientos, así que cada estimado corresponde a un ancla concreta.
+        [$banks, $balances, $walletTotal, $base] = DB::transaction(function () use ($userId): array {
+            $banks = FinancialAccount::query()->where('user_id', $userId)->where('is_active', true)->orderBy('name')->orderBy('id')
+                ->sharedLock()->get();
+            $balances = $this->balances->forBanks($userId, $banks);
+            $base = FlowtSettings::forUser($userId)->base_currency;
+            $wallets = Wallet::query()->where('user_id', $userId)->where('is_active', true)->where('wallet_type', '!=', 'cash')
+                ->where('currency', $base)->get();
+            $walletBalances = $this->walletBalances->forUser($userId);
+
+            return [$banks, $balances, WalletBalances::sum($wallets->map(fn (Wallet $wallet): int => $walletBalances[$wallet->id] ?? 0)), $base];
+        });
+        // Los totales comparan solo bancos y carteras de la divisa base.
+        $baseBanks = $banks->where('currency', $base);
+        $total = WalletBalances::sum($baseBanks->map(fn (FinancialAccount $bank): int => $balances[$bank->id]['estimated_balance_minor'] ?? 0));
+        $missing = $baseBanks->whereNull('anchor_balance_minor')->count();
 
         return response()->json([
             'data' => $banks->map(fn (FinancialAccount $bank): array => BankResource::make($bank, $balances[$bank->id]))->all(),

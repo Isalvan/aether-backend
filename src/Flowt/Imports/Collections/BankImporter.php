@@ -2,6 +2,7 @@
 
 namespace Flowt\Imports\Collections;
 
+use Flowt\Banks\Actions\BankMutation;
 use Flowt\Imports\ImportContext;
 use Flowt\Imports\ImportSkipped;
 use Flowt\Imports\SourceValue;
@@ -69,7 +70,9 @@ class BankImporter
 
     public function named(ImportContext $context, string $name): FinancialAccount
     {
-        $account = FinancialAccount::query()->where('user_id', $context->user->id)->where('name', $name)->first();
+        $key = BankMutation::nameKey($name);
+        $account = FinancialAccount::query()->where('user_id', $context->user->id)->where('is_active', true)->orderBy('id')->get()
+            ->first(fn (FinancialAccount $bank): bool => BankMutation::nameKey($bank->name) === $key);
         if ($account === null) {
             $account = new FinancialAccount;
             $account->forceFill(['user_id' => $context->user->id, 'name' => $name, 'currency' => $context->baseCurrency()])->save();

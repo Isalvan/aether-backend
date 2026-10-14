@@ -83,3 +83,19 @@ it('calcula cincuenta estimaciones en una sola consulta agregada sin N más uno'
         ->and(count($queries))->toBeLessThanOrEqual(6)
         ->and(count(array_filter($queries, fn (string $sql): bool => str_contains($sql, ' as delta_minor'))))->toBe(1);
 });
+
+it('no suma en un banco movimientos de otra divisa ni compara divisas distintas con las carteras', function () {
+    $eur = $this->postJson('/api/v1/flowt/banks', ['name' => 'Banco euros'])->assertCreated()->json('data.id');
+    $usd = $this->postJson('/api/v1/flowt/banks', ['name' => 'Banco dólares', 'currency' => 'USD'])->assertCreated()->json('data.id');
+    $this->putJson("/api/v1/flowt/banks/{$eur}/anchor", ['balance_minor' => 100000])->assertOk();
+    $this->putJson("/api/v1/flowt/banks/{$usd}/anchor", ['balance_minor' => 5000])->assertOk();
+    $this->travel(5)->seconds();
+    $usdWallet = flowtWallet($this->user, ['name' => 'Dólares', 'currency' => 'USD']);
+    flowtPosted($this->user, 'income', 10000, [$usdWallet->id => 10000], ['currency' => 'USD', 'financial_account_id' => $eur]);
+
+    $response = $this->getJson('/api/v1/flowt/banks')->assertOk();
+    $banks = collect($response->json('data'))->keyBy('id');
+    expect($banks[$eur]['estimated_balance_minor'])->toBe(100000)
+        ->and($banks[$eur]['movements_since_anchor'])->toBe(0)
+        ->and($response->json('meta.total_estimated_minor'))->toBe(100000);
+});

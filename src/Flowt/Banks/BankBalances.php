@@ -31,6 +31,8 @@ class BankBalances
             ->where('t.user_id', $userId)->where('b.user_id', $userId)->whereIn('b.id', array_keys($result))
             ->where('t.status', Transaction::STATUS_POSTED)->whereIn('t.kind', [Transaction::KIND_INCOME, Transaction::KIND_EXPENSE])
             ->whereNotNull('b.anchor_balance_minor')->whereColumn('t.occurred_at', '>', 'b.anchored_at')
+            // Un banco no suma movimientos de otra divisa: no hay conversión.
+            ->whereColumn('t.currency', 'b.currency')
             ->where(function (Builder $query) use ($userId): void {
                 $query->where('t.kind', Transaction::KIND_EXPENSE)->orWhereNotExists(function (Builder $cash) use ($userId): void {
                     $cash->selectRaw('1')->from('flowt_transaction_entries as e')

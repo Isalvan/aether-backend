@@ -52,7 +52,7 @@ class BankMutation
         }
     }
 
-    private static function nameKey(string $name): string
+    public static function nameKey(string $name): string
     {
         return mb_strtolower(Str::ascii(trim(preg_replace('/\s+/u', ' ', $name) ?? $name)));
     }
