@@ -43,6 +43,7 @@ La 7.3 incorpora la deuda entre carteras (como libro derivado de los movimientos
 - **Entrega 7.1**: verificada localmente; pendiente de integración en `main`.
 - **Entregas 7.3 y 7.4**: verificadas localmente; ramas apiladas pendientes de revisión.
 - **Entrega 7.2**: verificada localmente con datos sintéticos; rama apilada pendiente de revisión. **La importación de los datos reales no se ha hecho**: la decide el propietario, con su exportación y una copia de seguridad previa.
+- **Tiempo real** (issue #46): verificado; rama apilada sobre la API del frontend de Flowt. Websockets con Laravel Reverb (ADR-0013); `compose.prod.yml` aún sin el contenedor `reverb`.
 - **API para el frontend de Flowt** (issue #39): verificada; rama apilada sobre la 7.2. Traspaso para la sesión que migra el frontend en [docs/frontend/migracion-flowt.md](docs/frontend/migracion-flowt.md).
 - **Fase 7 (Flowt)**: 7.5 correos bancarios (necesita acceso al correo del propietario). La revisión asistida y el servidor MCP quedan fuera por ahora.
 - **Fase 6**: el despliegue público queda para cuando el propietario contrate un VPS.
@@ -57,6 +58,17 @@ La 7.3 incorpora la deuda entre carteras (como libro derivado de los movimientos
 4. **Trampa de `REDIS_HOST` en entorno local**: Si `.env` define `REDIS_HOST` dos veces (por ejemplo, manteniendo el bloque por defecto de Laravel con `127.0.0.1` al final), el health devuelve 503 y las sesiones fallan en el contenedor. Debe mantenerse un único `REDIS_HOST=redis`.
 
 ## Verificaciones
+
+### Tiempo real (verificación local 2026-10-14)
+
+Verificación en Docker desde la rama `feat/46/tiempo-real` (issue #46), apilada sobre la API del frontend de Flowt:
+- **Pest**: 1600 pruebas y 9073 aserciones, todas pasan (31 de tiempo real). **Larastan nivel 5**: sin errores. **Pint**: correcto.
+- **En el navegador contra el backend con Reverb** (cuenta de pruebas local): una notificación creada desde el servidor, el alta de una cartera, un movimiento creado y anulado y un gasto llegan al instante por el canal privado, solo con identificadores; `GET /broadcasting/auth` responde 405.
+- **Corregido al integrar y probar**: los comandos solo enviaban sus avisos con `CommandFinished`; los orígenes permitidos estaban en formato host:puerto (Reverb compara solo el host); el puerto 8080 estaba ocupado por el ensayo de producción (Reverb se publica en el 6001).
+- **Revisión independiente de seguridad**: dos hallazgos medios y uno bajo. Corregidos con prueba: un Reverb lento retenía la respuesta (ahora se publica tras enviarla y con 2 s como máximo) y la autorización del canal admitía GET, sin CSRF y canales de presencia (ahora ruta propia, solo POST y prefijo privado exacto). Aceptado y documentado: un socket ya suscrito sigue recibiendo avisos tras revocar su sesión (solo identificadores; la API rechaza la sesión). No consiguió romper el aislamiento entre cuentas, la carga mínima ni la supresión tras rollback.
+- **Dependencias**: Guzzle baja de la 8 a la 7 porque Reverb 1.12 exige `guzzlehttp/psr7` 2.x.
+- **No verificado**: ningún frontend real conectado; `compose.prod.yml` sin el contenedor `reverb`.
+- **Estado de entrega**: verificada localmente; rama apilada pendiente de revisión.
 
 ### API para migrar el frontend de Flowt (verificación local 2026-10-14)
 
