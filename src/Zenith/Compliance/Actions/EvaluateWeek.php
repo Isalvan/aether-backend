@@ -17,13 +17,13 @@ class EvaluateWeek
     public function execute(string $userId, string $date): WeeklyCompliance
     {
         return DB::transaction(function () use ($userId, $date): WeeklyCompliance {
-            // Mismo bloqueo que ajustes, entrenamientos y justificantes; también protege la primera inserción.
+            // Mismo bloqueo que plan, entrenamientos y justificantes; también protege la primera inserción.
             User::query()->whereKey($userId)->lockForUpdate()->firstOrFail();
             $target = $this->targets->execute($userId, $date);
             $now = CarbonImmutable::now(UserPreference::forUser($userId)->timezone);
             $start = CarbonImmutable::parse($target->week_start->toDateString(), $now->timezone);
             $end = $start->addDays(6)->toDateString();
-            $trained = array_fill_keys(DB::table('zenith_workouts')->where('user_id', $userId)->where('status', 'completed')
+            $trained = array_fill_keys(DB::table('zenith_workouts')->where('user_id', $userId)->where('status', 'completed')->where('session_type', 'strength')
                 ->whereBetween('local_date', [$start->toDateString(), $end])->distinct()->pluck('local_date')->all(), true);
             $protected = array_diff_key(array_fill_keys(DB::table('zenith_streak_protections')->where('user_id', $userId)
                 ->whereBetween('protected_date', [$start->toDateString(), $end])->pluck('protected_date')->all(), true), $trained);

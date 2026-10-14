@@ -59,10 +59,10 @@ Se incorporan las preferencias comunes de la cuenta (idioma, zona horaria y tema
 ### Entrega 9.1 de cumplimiento semanal (verificación local 2026-10-14)
 
 Verificación en Docker desde la rama `feat/48/fase-9-1-cumplimiento-semanal` (issue #48), apilada sobre la 8.4 de Zenith:
-- **Pest**: 1461 pruebas y 8421 aserciones, todas pasan (617 de Zenith). **Larastan nivel 5**: sin errores. **Pint**: correcto.
-- **Reglas del propietario cubiertas por pruebas**: objetivo fijado el lunes y cambios desde la semana siguiente; justificantes; déficit por imposibilidad y al vencer (lunes siguiente, 23:59:59); resolución retroactiva sin límite; idempotencia de los eventos; aislamiento entre cuentas; zona horaria y cambio de hora.
+- **Pest**: 1481 pruebas y 8557 aserciones, todas pasan. **Larastan nivel 5**: sin errores. **Pint**: correcto.
+- **Reglas del propietario cubiertas por pruebas**: objetivo = días del plan activo de esa semana (sin plan, 0) y solo cuentan los entrenamientos de fuerza, también en la racha; el ajuste `weekly_workout_goal` se elimina por duplicado; objetivo fijado el lunes y cambios desde la semana siguiente; justificantes; déficit por imposibilidad y al vencer (lunes siguiente, 23:59:59); resolución retroactiva sin límite; idempotencia de los eventos; aislamiento entre cuentas; zona horaria y cambio de hora.
 - **Corregido al integrar**: una prueba comparaba el modelo en memoria con el releído de la base.
-- **No verificado**: en el navegador (la base de desarrollo está en el stack de Flowt); el supuesto de que el objetivo es `weekly_workout_goal` y no los días del plan, pendiente de confirmar por el propietario.
+- **No verificado**: en el navegador (la base de desarrollo está en el stack de Flowt).
 - **Estado de entrega**: verificada localmente; rama apilada pendiente de revisión.
 
 ### Entrega 8.4 de Zenith (verificación local 2026-10-14)

@@ -18,8 +18,9 @@ beforeEach(function () {
     $this->travelTo(CarbonImmutable::parse('2026-10-20T12:00:00Z'));
 });
 
-it('cuenta días distintos completados por local_date e ignora sesiones en curso y canceladas', function () {
+it('cuenta días distintos de fuerza completados por local_date e ignora cardio, sesiones en curso y canceladas', function () {
     $user = zenithUser();
+    complianceGoal($user, 4);
     complianceWorkout($user, '2026-10-12');
     complianceWorkout($user, '2026-10-12', type: 'cardio');
     complianceWorkout($user, '2026-10-13', type: 'cardio');
@@ -27,12 +28,13 @@ it('cuenta días distintos completados por local_date e ignora sesiones en curso
     complianceWorkout($user, '2026-10-15', 'cancelled');
     complianceWorkout($user, '2026-10-19');
     $state = app(EvaluateWeek::class)->execute($user->id, '2026-10-12');
-    expect($state->payload())->toMatchArray(['goal' => 4, 'training_days' => 2, 'protected_days' => 0,
-        'effective_target' => 4, 'shortfall' => 2, 'status' => 'shortfall']);
+    expect($state->payload())->toMatchArray(['goal' => 4, 'training_days' => 1, 'protected_days' => 0,
+        'effective_target' => 4, 'shortfall' => 3, 'status' => 'shortfall']);
 });
 
 it('reutiliza el descuento de justificantes sin duplicar días ya entrenados', function () {
     $user = zenithUser();
+    complianceGoal($user, 4);
     complianceWorkout($user, '2026-10-12');
     app(PutProtection::class)->execute($user, '2026-10-12', ['reason' => 'sick']);
     app(PutProtection::class)->execute($user, '2026-10-13', ['reason' => 'sick']);
@@ -54,6 +56,7 @@ it('distingue una semana protegida de una semana cumplida con entrenamientos', f
 it('declara solo el déficit inevitable antes del vencimiento y cuenta la gracia del día anterior', function (string $instant, int $shortfall) {
     $this->travelTo(CarbonImmutable::parse($instant, 'Europe/Madrid'));
     $user = zenithUser();
+    complianceGoal($user, 4);
     $state = app(EvaluateWeek::class)->execute($user->id, '2026-10-12');
     expect($state->shortfall)->toBe($shortfall)->and($state->status)->toBe($shortfall === 0 ? 'in_progress' : 'shortfall');
 })->with([
@@ -79,6 +82,7 @@ it('no declara el último entrenamiento pendiente antes de las 23:59:59 del lune
 
 it('publica solo las subidas del déficit entre vencimientos sucesivos', function () {
     $user = zenithUser();
+    complianceGoal($user, 4);
     $evaluate = app(EvaluateWeek::class);
     foreach ([['2026-10-16 23:59:59', 1], ['2026-10-17 23:59:59', 2], ['2026-10-19 23:59:59', 4]] as [$instant, $shortfall]) {
         $this->travelTo(CarbonImmutable::parse($instant, 'Europe/Madrid'));
@@ -105,6 +109,7 @@ it('respeta la zona de la cuenta y los dos cambios de hora al vencer una semana'
 
 it('publica un evento mínimo por transición y repetir la evaluación no lo duplica', function () {
     $user = zenithUser();
+    complianceGoal($user, 4);
     $evaluate = app(EvaluateWeek::class);
     $first = $evaluate->execute($user->id, '2026-10-12');
     $this->travel(1)->hours();
@@ -119,6 +124,7 @@ it('publica un evento mínimo por transición y repetir la evaluación no lo dup
 
 it('revierte instantánea estado y outbox junto con la transacción del llamante', function () {
     $user = zenithUser();
+    complianceGoal($user, 4);
     expect(function () use ($user) {
         DB::transaction(function () use ($user): void {
             app(EvaluateWeek::class)->execute($user->id, '2026-10-12');
@@ -131,6 +137,7 @@ it('revierte instantánea estado y outbox junto con la transacción del llamante
 
 it('aísla entrenamientos justificantes objetivos estados y eventos por cuenta', function () {
     $a = zenithUser();
+    complianceGoal($a, 4);
     $b = zenithUser();
     complianceGoal($b, 1);
     complianceWorkout($b, '2026-10-12');

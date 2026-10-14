@@ -2,18 +2,14 @@
 
 use Carbon\CarbonImmutable;
 use Platform\Identity\Models\User;
-use Zenith\Settings\Models\UserSettings;
 use Zenith\Workouts\Models\Workout;
 
-require_once __DIR__.'/WorkoutFixtures.php';
+require_once __DIR__.'/PlanFixtures.php';
 
-/** Ajuste inicial de prueba, anterior a las instantáneas del escenario. */
+/** Plan inicial de prueba, anterior a las instantáneas del escenario. */
 function complianceGoal(User $user, int $goal): void
 {
-    $settings = UserSettings::query()->find($user->id) ?? new UserSettings;
-    $settings->user_id = $user->id;
-    $settings->fill(['weekly_workout_goal' => $goal]);
-    $settings->save();
+    fixtureTrainingPlan($user, [$goal]);
 }
 
 /** Registro canónico mínimo; permite preparar el estado sin ejecutar las acciones bajo prueba. */

@@ -8,6 +8,8 @@ use Platform\Events\Models\OutboxMessage;
 use Zenith\Compliance\Actions\EvaluateWeek;
 use Zenith\Compliance\Models\WeeklyCompliance;
 use Zenith\Compliance\Models\WeeklyTarget;
+use Zenith\Planning\Actions\SavePlan;
+use Zenith\Planning\Models\TrainingSchedule;
 use Zenith\Workouts\Models\Workout;
 
 require_once __DIR__.'/ComplianceFixtures.php';
@@ -20,6 +22,7 @@ beforeEach(function () {
 
 it('resuelve parcialmente y totalmente con entrenamientos añadidos años después sin esperar al comando', function () {
     $user = zenithUser();
+    complianceGoal($user, 4);
     $evaluate = app(EvaluateWeek::class);
     expect($evaluate->execute($user->id, '2020-01-06')->shortfall)->toBe(4);
     loginZenith($this, $user);
@@ -89,13 +92,21 @@ it('reevalúa ambas semanas cuando una corrección mueve un entrenamiento comple
     expect(WeeklyCompliance::query()->where('week_start', '2026-10-05')->sole()->shortfall)->toBe(1)
         ->and(WeeklyCompliance::query()->where('week_start', '2026-10-12')->sole()->shortfall)->toBe(0)
         ->and(OutboxMessage::query()->where('event_name', 'zenith.compliance.shortfall_resolved')->count())->toBe(2);
-})->with(['strength', 'cardio']);
+})->with(['strength']);
+
+it('el cardio no cuenta para el objetivo semanal', function () {
+    $user = zenithUser();
+    complianceGoal($user, 1);
+    loginZenith($this, $user);
+    $this->postJson('/api/v1/zenith/workouts/cardio', ['activity_type' => 'running', 'started_at' => '2026-10-12T10:00:00Z', 'duration_seconds' => 1800])->assertCreated();
+    expect(app(EvaluateWeek::class)->execute($user->id, '2026-10-12')->training_days)->toBe(0);
+});
 
 it('usa la fecha local guardada incluso si cambia después la zona de la cuenta', function () {
     $user = zenithUser();
     complianceGoal($user, 1);
     loginZenith($this, $user);
-    $this->postJson('/api/v1/zenith/workouts/cardio', ['activity_type' => 'running', 'started_at' => '2026-10-11T22:30:00Z', 'duration_seconds' => 1800])->assertCreated();
+    $this->postJson('/api/v1/zenith/workouts/log', [...workoutDocument(), 'started_at' => '2026-10-11T22:30:00Z', 'completed_at' => '2026-10-11T23:00:00Z'])->assertCreated();
     UserPreference::query()->updateOrCreate(['user_id' => $user->id], ['timezone' => 'America/New_York', 'locale' => 'es-ES', 'theme' => 'system']);
     expect(app(EvaluateWeek::class)->execute($user->id, '2026-10-12')->training_days)->toBe(1)
         ->and(app(EvaluateWeek::class)->execute($user->id, '2026-10-05')->training_days)->toBe(0);
@@ -103,16 +114,19 @@ it('usa la fecha local guardada incluso si cambia después la zona de la cuenta'
 
 it('no fija el objetivo de una semana futura al añadirle un justificante', function () {
     $user = zenithUser();
+    complianceGoal($user, 4);
     loginZenith($this, $user);
     $this->putJson('/api/v1/zenith/streak-protections/2026-10-26', ['reason' => 'vacation'])->assertCreated();
     expect(WeeklyTarget::query()->count())->toBe(0)->and(WeeklyCompliance::query()->count())->toBe(0);
-    $this->putJson('/api/v1/zenith/settings', ['weekly_workout_goal' => 2])->assertOk();
+    $plan = TrainingSchedule::query()->where('user_id', $user->id)->where('kind', 'active')->with('days')->sole();
+    app(SavePlan::class)->execute($user, ['weeks_count' => 1, 'weeks' => [array_fill(0, 2, $plan->days->first()->routine_id)]]);
     $this->travelTo(CarbonImmutable::parse('2026-10-26T12:00:00Z'));
     expect(app(EvaluateWeek::class)->execute($user->id, '2026-10-26')->payload())->toMatchArray(['goal' => 2, 'protected_days' => 1, 'effective_target' => 1]);
 });
 
 it('revierte también el entrenamiento si falla la escritura del outbox', function () {
     $user = zenithUser();
+    complianceGoal($user, 4);
     app(EvaluateWeek::class)->execute($user->id, '2026-10-12');
     $this->mock(RecordOutboxMessage::class)->shouldReceive('execute')->once()->andThrow(new RuntimeException('Fallo sintético del outbox.'));
     expect(fn () => fixtureWorkout($user))->toThrow(RuntimeException::class);

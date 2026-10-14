@@ -118,7 +118,7 @@ it('rejects report paths that overwrite the input and leaves the export unchange
     expect(file_get_contents($file))->toBe($before)->and(ImportRun::query()->count())->toBe(0);
 });
 
-it('preserves invalid settings while reporting them and clamps a large weekly goal', function () {
+it('conserva ajustes inválidos con incidencias e ignora el antiguo objetivo semanal', function () {
     $user = zenithUser();
     runZenithImport($this, $user, zenithImportExport(false));
     $export = emptyZenithImportExport();
@@ -126,8 +126,9 @@ it('preserves invalid settings while reporting them and clamps a large weekly go
         'birthDate' => '2026-02-30', 'availableDays' => [1, 8], 'notificationEnabled' => 'yes', 'notificationTime' => '25:10', 'weeklyTarget' => 20];
     $report = runZenithImport($this, $user, $export, exit: 2);
     expect(UserSettings::query()->sole()->payload())->toMatchArray(['height_cm' => 175.0, 'target_weight_kg' => 75.0, 'birth_date' => '1990-01-02',
-        'available_days' => [1, 3, 5], 'internal_reminders_enabled' => true, 'reminder_time' => '07:15', 'weekly_workout_goal' => 7, 'weight_unit' => 'kg'])
-        ->and($report['issues']['objetivo semanal acotado']['count'])->toBe(1);
+        'available_days' => [1, 3, 5], 'internal_reminders_enabled' => true, 'reminder_time' => '07:15', 'weight_unit' => 'kg'])
+        ->and(array_key_exists('weekly_workout_goal', UserSettings::query()->sole()->payload()))->toBeFalse()
+        ->and(array_key_exists('objetivo semanal acotado', $report['issues']))->toBeFalse();
 });
 
 it('omits impossible sessions and unresolved references and caps grouped source examples at five', function () {

@@ -15,6 +15,7 @@ beforeEach(function () {
 
 it('evalúa y devuelve ocho semanas propias por defecto y admite un rango acotado', function () {
     $user = zenithUser();
+    complianceGoal($user, 4);
     loginZenith($this, $user);
     $this->getJson('/api/v1/zenith/compliance/weeks')->assertOk()->assertJsonCount(8, 'data')
         ->assertJsonPath('data.0.week_start', '2026-10-19')->assertJsonPath('data.7.week_start', '2026-08-31')
@@ -27,6 +28,7 @@ it('un administrador solo obtiene su cuenta aunque envíe el identificador de ot
     $a = zenithUser(['role' => 'admin']);
     $b = zenithUser();
     complianceGoal($a, 1);
+    complianceGoal($b, 4);
     complianceWorkout($a, '2026-10-12');
     $other = app(EvaluateWeek::class)->execute($b->id, '2026-10-12');
     $otherBefore = $other->fresh()->getAttributes();

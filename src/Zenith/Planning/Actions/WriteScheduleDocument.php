@@ -4,13 +4,16 @@ namespace Zenith\Planning\Actions;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Zenith\Compliance\Actions\SnapshotWeeklyTarget;
 use Zenith\Planning\Models\TrainingSchedule;
 use Zenith\Routines\Models\Routine;
 use Zenith\Shared\Exceptions\ZenithException;
 
 class WriteScheduleDocument
 {
-    /** Call inside a transaction after locking the owning user.
+    public function __construct(private SnapshotWeeklyTarget $targets) {}
+
+    /** Ejecutar dentro de una transacción tras bloquear la cuenta propietaria.
      * @param  array<string, mixed>  $data
      */
     public function execute(TrainingSchedule $schedule, array $data): TrainingSchedule
@@ -35,6 +38,11 @@ class WriteScheduleDocument
                 }
                 $rows[] = ['id' => (string) Str::uuid7(), 'week_index' => $weekIndex, 'day_of_week' => $day, 'routine_id' => $id];
             }
+        }
+        // Punto común de guardado, aplicación de plantillas e importación del plan activo.
+        // La semana en curso conserva el plan vigente antes de la primera escritura.
+        if ($schedule->kind === 'active') {
+            $this->targets->execute($schedule->user_id);
         }
         $schedule->weeks_count = $data['weeks_count'];
         if ($schedule->kind === 'template') {

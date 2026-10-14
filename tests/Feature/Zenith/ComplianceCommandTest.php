@@ -18,6 +18,8 @@ beforeEach(function () {
 it('evalúa las últimas semanas de cuentas activas con acceso y omite las demás', function () {
     $a = zenithUser();
     $b = zenithUser();
+    complianceGoal($a, 4);
+    complianceGoal($b, 4);
     $disabled = zenithUser(['status' => 'disabled']);
     $without = userWithoutZenith();
     $inactive = zenithUser();

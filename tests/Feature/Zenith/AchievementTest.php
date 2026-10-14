@@ -8,7 +8,7 @@ use Zenith\Achievements\Models\Achievement;
 use Zenith\Exercises\Models\Exercise;
 use Zenith\Workouts\Actions\DeleteWorkout;
 
-require_once __DIR__.'/WorkoutFixtures.php';
+require_once __DIR__.'/PlanFixtures.php';
 
 uses(RefreshDatabase::class);
 
@@ -93,16 +93,16 @@ it('caps high repetitions at thirty while deriving personal record improvements'
     expect($data['personal_bests_beaten']['value'])->toBe(1);
 });
 
-it('uses best weekly streak as the metric even when current streak is dead', function () {
+it('usa la mejor racha semanal aunque la racha actual esté rota', function () {
     $this->travelTo(CarbonImmutable::parse('2026-10-18T12:00:00Z'));
     $user = zenithUser();
+    fixtureTrainingPlan($user, [2]);
     foreach (['2026-09-14', '2026-09-21', '2026-09-28', '2026-10-05'] as $date) {
         fixtureWorkout($user, [...workoutDocument(), 'started_at' => $date.'T10:00:00Z', 'completed_at' => $date.'T11:00:00Z']);
         $next = CarbonImmutable::parse($date)->addDay()->toDateString();
         fixtureWorkout($user, [...workoutDocument(), 'started_at' => $next.'T10:00:00Z', 'completed_at' => $next.'T11:00:00Z']);
     }
     loginZenith($this, $user);
-    $this->putJson('/api/v1/zenith/settings', ['weekly_workout_goal' => 2])->assertOk();
     $this->getJson('/api/v1/zenith/streak')->assertJsonPath('data.current_week.alive', false);
     $data = collect($this->getJson('/api/v1/zenith/achievements')->assertOk()->json('data'))->keyBy('metric');
     expect($data['weekly_streak_best']['value'])->toBe(4)->and($data['weekly_streak_best']['level'])->toBe(1);
@@ -137,8 +137,9 @@ it('synchronizes missed levels idempotently with second precision and retains gr
     $this->getJson('/api/v1/zenith/achievements')->assertJsonCount(3, 'data.0.unlocked');
 });
 
-it('keeps achievement query counts bounded when sessions and exercises grow', function () {
+it('mantiene acotadas las consultas de logros al crecer sesiones y ejercicios', function () {
     $user = zenithUser();
+    fixtureTrainingPlan($user, [4]);
     loginZenith($this, $user);
     $counts = [];
     DB::enableQueryLog();
@@ -154,7 +155,7 @@ it('keeps achievement query counts bounded when sessions and exercises grow', fu
             $this->getJson('/api/v1/zenith/achievements')->assertOk();
             $counts[] = count(array_filter(DB::getQueryLog(), fn (array $query) => str_contains($query['query'], 'zenith_')));
         }
-        expect($counts[0])->toBe($counts[1])->and($counts[1])->toBeLessThanOrEqual(8);
+        expect($counts[0])->toBe($counts[1])->and($counts[1])->toBeLessThanOrEqual(10);
     } finally {
         DB::disableQueryLog();
     }
