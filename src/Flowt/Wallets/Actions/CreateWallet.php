@@ -12,18 +12,22 @@ class CreateWallet
 {
     public function __construct(private WalletMutation $mutation, private RecordAuditEntry $audit) {}
 
-    /** @param array<string, mixed> $attributes */
-    public function execute(User $user, array $attributes): Wallet
+    /**
+     * historicalImport conserva el orden de origen y admite el volumen histórico.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    public function execute(User $user, array $attributes, bool $historicalImport = false): Wallet
     {
-        return $this->mutation->execute($user, function (Collection $wallets) use ($user, $attributes): Wallet {
+        return $this->mutation->execute($user, function (Collection $wallets) use ($user, $attributes, $historicalImport): Wallet {
             /** @var Collection<int, Wallet> $wallets */
-            if ($wallets->count() >= config('flowt.max_wallets')) {
+            if (! $historicalImport && $wallets->count() >= config('flowt.max_wallets')) {
                 throw WalletException::field('name', 'Se ha alcanzado el límite de carteras.');
             }
             $wallet = new Wallet([
                 'currency' => config('flowt.currencies')[0], ...$attributes,
                 // Al final de las activas: una cartera archivada no deja huecos en el orden.
-                'user_id' => $user->id, 'sort_order' => ($wallets->where('is_active', true)->max('sort_order') ?? -1) + 1,
+                'user_id' => $user->id, 'sort_order' => $historicalImport ? ($attributes['sort_order'] ?? 0) : ($wallets->where('is_active', true)->max('sort_order') ?? -1) + 1,
             ]);
             $this->mutation->validate($wallet, $wallets);
             $wallet->save();

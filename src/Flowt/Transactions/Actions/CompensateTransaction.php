@@ -15,10 +15,14 @@ class CompensateTransaction
 {
     public function __construct(private TransactionCompensations $compensations, private RecordAuditEntry $audit) {}
 
-    /** @param array<array{transaction_id: string, amount_minor: mixed}> $allocations */
-    public function execute(User $actor, string $transactionId, array $allocations): ?Transaction
+    /**
+     * historicalImport admite el volumen de enlaces históricos, manteniendo los disponibles.
+     *
+     * @param  array<array{transaction_id: string, amount_minor: mixed}>  $allocations
+     */
+    public function execute(User $actor, string $transactionId, array $allocations, bool $historicalImport = false): ?Transaction
     {
-        return DB::transaction(function () use ($actor, $transactionId, $allocations): ?Transaction {
+        return DB::transaction(function () use ($actor, $transactionId, $allocations, $historicalImport): ?Transaction {
             $transactionId = strtolower($transactionId);
             if (! array_is_list($allocations) || count($allocations) < 1 || count($allocations) > 20) {
                 throw new CompensationRejected('Indica entre 1 y 20 movimientos para compensar.');
@@ -79,11 +83,11 @@ class CompensateTransaction
                     continue;
                 }
                 $new++;
-                if (count($available[$otherId]['compensations']) >= $limit) {
+                if (! $historicalImport && count($available[$otherId]['compensations']) >= $limit) {
                     throw new CompensationRejected("Ese movimiento ya tiene el máximo de {$limit} compensaciones.", "allocations.{$index}.transaction_id");
                 }
             }
-            if (count($linked) + $new > $limit) {
+            if (! $historicalImport && count($linked) + $new > $limit) {
                 throw new CompensationRejected("Un movimiento admite como mucho {$limit} compensaciones.");
             }
 

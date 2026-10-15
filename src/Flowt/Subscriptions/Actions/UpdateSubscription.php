@@ -12,10 +12,14 @@ class UpdateSubscription
 {
     public function __construct(private SyncSubscriptionsWallet $sync, private RecordAuditEntry $audit) {}
 
-    /** @param array<string, mixed> $data */
-    public function execute(User $user, string $id, array $data): ?Subscription
+    /**
+     * historicalImport admite carteras archivadas y difiere sync al final del lote.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function execute(User $user, string $id, array $data, bool $historicalImport = false): ?Subscription
     {
-        return DB::transaction(function () use ($user, $id, $data): ?Subscription {
+        return DB::transaction(function () use ($user, $id, $data, $historicalImport): ?Subscription {
             $this->sync->lock($user->id);
             $subscription = Subscription::query()->where('user_id', $user->id)->whereKey($id)->lockForUpdate()->first();
             if ($subscription === null) {
@@ -26,9 +30,11 @@ class UpdateSubscription
             }
             $previous = $subscription->cancel_effective_date?->format('Y-m-d');
             $subscription->fill($data);
-            SubscriptionValidation::execute($subscription);
+            SubscriptionValidation::execute($subscription, $historicalImport);
             $subscription->save();
-            $this->sync->execute($user->id);
+            if (! $historicalImport) {
+                $this->sync->execute($user->id);
+            }
             $current = $subscription->cancel_effective_date?->format('Y-m-d');
             if ($current !== $previous) {
                 $this->audit->execute($current === null ? 'flowt.subscription.cancellation_removed' : 'flowt.subscription.cancellation_scheduled', $user, $subscription);

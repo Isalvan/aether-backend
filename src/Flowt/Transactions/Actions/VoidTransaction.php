@@ -17,9 +17,13 @@ class VoidTransaction
 {
     public function __construct(private RecordAuditEntry $audit, private WalletDebts $debts) {}
 
-    public function execute(User $actor, string $transactionId): ?Transaction
+    /**
+     * deferDebtValidation solo para reconstrucción histórica: el consumidor debe validar
+     * el libro de deudas completo antes de confirmar su transacción exterior.
+     */
+    public function execute(User $actor, string $transactionId, bool $deferDebtValidation = false): ?Transaction
     {
-        return DB::transaction(function () use ($actor, $transactionId): ?Transaction {
+        return DB::transaction(function () use ($actor, $transactionId, $deferDebtValidation): ?Transaction {
             $transaction = Transaction::query()->where('user_id', $actor->id)->whereKey($transactionId)->lockForUpdate()->first();
             if ($transaction === null) {
                 return null;
@@ -33,8 +37,11 @@ class VoidTransaction
                 }
                 Wallet::withTrashed()->where('user_id', $actor->id)->whereIn('id', array_unique($ids))
                     ->orderBy('id')->lockForUpdate()->get();
-                $debts = $debtEntries->isEmpty() ? [] : $this->debts->forUser($actor->id);
+                $debts = $debtEntries->isEmpty() || $deferDebtValidation ? [] : $this->debts->forUser($actor->id);
                 foreach ($debtEntries->groupBy(fn (WalletDebtEntry $entry): string => $entry->borrower_wallet_id.':'.$entry->lender_wallet_id) as $pair) {
+                    if ($deferDebtValidation) {
+                        continue;
+                    }
                     /** @var WalletDebtEntry $entry */
                     $entry = $pair->first();
                     $outstanding = $this->debts->forPair($actor->id, $entry->borrower_wallet_id, $entry->lender_wallet_id);
