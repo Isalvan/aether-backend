@@ -12,6 +12,8 @@ use Platform\Identity\Enums\UserStatus;
 use Platform\Identity\Models\User;
 use Throwable;
 use Zenith\BodyWeight\Models\BodyWeightEntry;
+use Zenith\Compliance\Actions\EvaluateAffectedWeeks;
+use Zenith\Compliance\Actions\SnapshotWeeklyTarget;
 use Zenith\Exercises\Models\Exercise;
 use Zenith\Imports\Collections\ExercisesImporter;
 use Zenith\Imports\Collections\RoutinesImporter;
@@ -44,6 +46,8 @@ class ImportZenith
         private StreakProtectionsImporter $protections,
         private RebuildPersonalBests $bests,
         private RecordAuditEntry $audit,
+        private EvaluateAffectedWeeks $compliance,
+        private SnapshotWeeklyTarget $targets,
     ) {}
 
     /** @param array<string, mixed> $export
@@ -196,11 +200,24 @@ class ImportZenith
                     }
                 } elseif ($target !== null) {
                     if ($target instanceof Routine) {
+                        // La poda también modifica el plan cuando retira sus días asignados.
+                        $changesActivePlan = DB::table('zenith_training_schedule_days as days')
+                            ->join('zenith_training_schedules as schedules', 'schedules.id', '=', 'days.schedule_id')
+                            ->where('days.routine_id', $target->id)->where('schedules.user_id', $context->user->id)
+                            ->where('schedules.kind', 'active')->whereNull('schedules.deleted_at')->exists();
+                        if ($changesActivePlan) {
+                            $this->targets->execute($context->user->id);
+                        }
                         $target->is_active = false;
                         $target->save();
                         DB::table('zenith_training_schedule_days')->where('routine_id', $target->id)->delete();
                     }
                     $target->delete();
+                    if ($target instanceof Workout) {
+                        $this->compliance->execute($context->user->id, $target->local_date->toDateString());
+                    } elseif ($target instanceof StreakProtection) {
+                        $this->compliance->execute($context->user->id, $target->protected_date->toDateString());
+                    }
                 }
                 // Keep the correspondence as a tombstone; a reappearing document can be imported again.
                 $mapping->source_hash = null;

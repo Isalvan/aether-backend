@@ -35,7 +35,6 @@ class SettingsController
         $rules = [
             'weight_unit' => ['sometimes', 'string', 'in:kg,lb'],
             'distance_unit' => ['sometimes', 'string', 'in:km,mi'],
-            'weekly_workout_goal' => ['sometimes', Validation::integer(), 'integer', 'min:1', 'max:7'],
             'height_cm' => ['sometimes', 'nullable', Validation::number(1, 0, 300, true)],
             'birth_date' => ['sometimes', 'nullable', 'date_format:Y-m-d', 'after_or_equal:1900-01-01', 'before:'.$today],
             'target_weight_kg' => ['sometimes', 'nullable', Validation::number(2, 0, 1000, true)],

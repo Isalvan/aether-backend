@@ -6,11 +6,10 @@ use OpenApi\Attributes as OA;
 
 #[OA\Schema(
     schema: 'ZenithSettings', type: 'object',
-    description: 'Actualización parcial. Solo los campos opcionales de perfil, días y hora admiten null.',
+    description: 'Actualización parcial. Solo los campos opcionales de perfil, días y hora admiten null. Los campos desconocidos se ignoran. El objetivo semanal se obtiene del plan activo.',
     properties: [
         new OA\Property(property: 'weight_unit', type: 'string', enum: ['kg', 'lb'], default: 'kg', description: 'Preferencia de presentación; los pesos siempre son kg'),
         new OA\Property(property: 'distance_unit', type: 'string', enum: ['km', 'mi'], default: 'km'),
-        new OA\Property(property: 'weekly_workout_goal', type: 'integer', minimum: 1, maximum: 7, default: 4),
         new OA\Property(property: 'available_days', type: 'array', nullable: true, uniqueItems: true, items: new OA\Items(type: 'integer', minimum: 0, maximum: 6), description: '0 domingo; respuesta ordenada'),
         new OA\Property(property: 'height_cm', type: 'number', nullable: true, minimum: 0, exclusiveMinimum: true, maximum: 300),
         new OA\Property(property: 'birth_date', type: 'string', format: 'date', nullable: true, description: 'Anterior a hoy local y desde 1900-01-01'),

@@ -19,13 +19,13 @@ class UserSettings extends Model
 
     protected $keyType = 'string';
 
-    protected $fillable = ['weight_unit', 'distance_unit', 'weekly_workout_goal', 'available_days', 'height_cm', 'birth_date', 'target_weight_kg', 'goal', 'injuries', 'description', 'effort_scale', 'internal_reminders_enabled', 'reminder_time', 'reminder_days'];
+    protected $fillable = ['weight_unit', 'distance_unit', 'available_days', 'height_cm', 'birth_date', 'target_weight_kg', 'goal', 'injuries', 'description', 'effort_scale', 'internal_reminders_enabled', 'reminder_time', 'reminder_days'];
 
-    protected $attributes = ['weight_unit' => 'kg', 'distance_unit' => 'km', 'weekly_workout_goal' => 4, 'effort_scale' => 'rpe', 'internal_reminders_enabled' => false];
+    protected $attributes = ['weight_unit' => 'kg', 'distance_unit' => 'km', 'effort_scale' => 'rpe', 'internal_reminders_enabled' => false];
 
     protected function casts(): array
     {
-        return ['weekly_workout_goal' => 'integer', 'height_cm' => 'float', 'target_weight_kg' => 'float', 'internal_reminders_enabled' => 'boolean'];
+        return ['height_cm' => 'float', 'target_weight_kg' => 'float', 'internal_reminders_enabled' => 'boolean'];
     }
 
     /** @return Attribute<list<int>|null, string|null> */

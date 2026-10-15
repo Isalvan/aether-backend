@@ -33,7 +33,7 @@ it('imports representative history exactly with snapshots, drops, planning and r
     $user = zenithUser();
     $report = runZenithImport($this, $user, zenithImportExport(), exit: 2);
     $settings = UserSettings::query()->sole();
-    expect($settings->payload())->toMatchArray(['weight_unit' => 'kg', 'effort_scale' => 'rir', 'weekly_workout_goal' => 1,
+    expect($settings->payload())->toMatchArray(['weight_unit' => 'kg', 'effort_scale' => 'rir',
         'height_cm' => 175.0, 'target_weight_kg' => 75.0, 'available_days' => [1, 3, 5], 'reminder_days' => [1, 5],
         'internal_reminders_enabled' => true, 'reminder_time' => '07:15', 'birth_date' => '1990-01-02']);
     expect(Exercise::query()->where('owner_user_id', $user->id)->count())->toBe(2);

@@ -15,6 +15,8 @@ class SettingsImporter
     /** @param array<string, mixed> $document */
     public function import(ImportContext $context, array $document): void
     {
+        // El objetivo antiguo no participa en los ajustes ni en su huella de importación.
+        unset($document['weeklyTarget']);
         $id = $document['id'];
         $changes = [];
         $fields = [
@@ -64,12 +66,6 @@ class SettingsImporter
         }
         if (isset($changes['weight_unit']) && $changes['weight_unit'] !== $context->report->weightUnit) {
             $context->report->issue('unidad de ajustes distinta de la unidad de importación', $id);
-        }
-        if (array_key_exists('weeklyTarget', $document)) {
-            $value = $context->boundedInteger($document['weeklyTarget'], 1, 7, $id, 'objetivo semanal acotado');
-            if ($value !== null) {
-                $changes['weekly_workout_goal'] = $value;
-            }
         }
         if (array_key_exists('height', $document)) {
             $height = $document['height'];

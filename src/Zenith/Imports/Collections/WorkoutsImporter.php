@@ -3,6 +3,7 @@
 namespace Zenith\Imports\Collections;
 
 use Illuminate\Support\Carbon;
+use Zenith\Compliance\Actions\EvaluateAffectedWeeks;
 use Zenith\Imports\ExportReader;
 use Zenith\Imports\ImportContext;
 use Zenith\Imports\Models\ImportMapping;
@@ -13,7 +14,7 @@ use Zenith\Workouts\Models\Workout;
 
 class WorkoutsImporter
 {
-    public function __construct(private ExercisesImporter $exercises, private SaveWorkoutDocument $save, private WorkoutDates $dates) {}
+    public function __construct(private ExercisesImporter $exercises, private SaveWorkoutDocument $save, private WorkoutDates $dates, private EvaluateAffectedWeeks $compliance) {}
 
     /** @param array<string, mixed> $document */
     public function import(ImportContext $context, array $document): void
@@ -90,6 +91,7 @@ class WorkoutsImporter
         $target = $mapping === null ? null : Workout::query()->where('user_id', $context->user->id)->find($mapping->target_id);
         $context->sync('workouts', $id, ['source' => $document, 'resolved' => $data], function (?ImportMapping $mapping) use ($context, $target, $data): Workout {
             $workout = $target ?? new Workout;
+            $previousDate = $workout->exists ? $workout->local_date->toDateString() : null;
             $workout->user_id = $context->user->id;
             $workout->name = $data['name'];
             $workout->notes = $data['notes'];
@@ -115,6 +117,7 @@ class WorkoutsImporter
             } else {
                 $this->save->importCompleted($workout, ['name' => $data['name'], 'notes' => $data['notes'], 'exercises' => $data['exercises']]);
             }
+            $this->compliance->execute($context->user->id, $previousDate ?? $workout->local_date->toDateString(), $workout->local_date->toDateString());
 
             return $workout;
         }, $target !== null);

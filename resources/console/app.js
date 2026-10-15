@@ -6117,11 +6117,6 @@ async function loadZenithSettings() {
   const effortScale = document.getElementById('zenith-settings-effort-scale');
   if (effortScale && s.effort_scale) effortScale.value = s.effort_scale;
 
-  const weeklyGoal = document.getElementById('zenith-settings-weekly-goal');
-  if (weeklyGoal && s.weekly_workout_goal !== null && s.weekly_workout_goal !== undefined) {
-    weeklyGoal.value = s.weekly_workout_goal;
-  }
-
   setCheckedDays('zenith-settings-available-days', s.available_days);
 
   const heightInput = document.getElementById('zenith-settings-height');
@@ -6163,9 +6158,6 @@ function setupZenithSettingsForms() {
     const distance_unit = document.getElementById('zenith-settings-distance-unit')?.value;
     const effort_scale = document.getElementById('zenith-settings-effort-scale')?.value;
 
-    const weeklyGoalVal = document.getElementById('zenith-settings-weekly-goal')?.value;
-    const weekly_workout_goal = weeklyGoalVal ? parseInt(weeklyGoalVal, 10) : null;
-
     const available_days = getCheckedDays('zenith-settings-available-days');
 
     const heightVal = document.getElementById('zenith-settings-height')?.value;
@@ -6187,7 +6179,6 @@ function setupZenithSettingsForms() {
     const payload = {
       weight_unit,
       distance_unit,
-      weekly_workout_goal,
       available_days,
       height_cm,
       birth_date,

@@ -9,15 +9,16 @@ class StreakCalculator
 {
     /** @param array<array-key, string> $trainingDates
      * @param  array<array-key, string>  $protectionDates
+     * @param  callable(string): int  $goalForWeek
      * @return array<string, mixed>
      */
-    public function calculate(array $trainingDates, array $protectionDates, int $goal, string $today): array
+    public function calculate(array $trainingDates, array $protectionDates, callable $goalForWeek, string $today): array
     {
-        $goal = max(1, $goal);
         $trained = array_fill_keys(array_filter($trainingDates, static fn (string $date) => $date <= $today), true);
         $protected = array_diff_key(array_fill_keys(array_filter($protectionDates, static fn (string $date) => $date <= $today), true), $trained);
         $day = CarbonImmutable::parse($today, 'UTC');
         $currentStart = $day->startOfWeek(CarbonInterface::MONDAY);
+        $goal = max(0, $goalForWeek($currentStart->toDateString()));
         $current = $this->week($currentStart, $trained, $protected, $goal, $today);
         $remaining = 7 - $day->dayOfWeekIso - (isset($trained[$today]) || isset($protected[$today]) ? 1 : 0) + 1;
         $needed = max(0, $current['effective_target'] - $current['training_days']);
@@ -29,7 +30,7 @@ class StreakCalculator
         $best = 0;
         // Recorrido finito, sin consultas: un justificante futuro no amplía el historial.
         for ($start = $firstStart; $start->lte($currentStart); $start = $start->addWeek()) {
-            $week = $start->eq($currentStart) ? $current : $this->week($start, $trained, $protected, $goal, $today);
+            $week = $start->eq($currentStart) ? $current : $this->week($start, $trained, $protected, max(0, $goalForWeek($start->toDateString())), $today);
             if (! $week['completed']) {
                 $chain = 0;
             } elseif (! $week['bridge']) {
@@ -43,7 +44,7 @@ class StreakCalculator
             $currentDays = $current['training_days'];
             $currentWeeks = $current['completed'] && ! $current['bridge'] ? 1 : 0;
             for ($start = $currentStart->subWeek(); $start->gte($firstStart); $start = $start->subWeek()) {
-                $week = $this->week($start, $trained, $protected, $goal, $today);
+                $week = $this->week($start, $trained, $protected, max(0, $goalForWeek($start->toDateString())), $today);
                 if (! $week['completed']) {
                     break;
                 }
@@ -60,7 +61,7 @@ class StreakCalculator
      * @param  array<string, bool>  $protected
      * @return array<string, mixed>
      */
-    private function week(CarbonImmutable $start, array $trained, array $protected, int $goal, string $today): array
+    public function week(CarbonImmutable $start, array $trained, array $protected, int $goal, string $today): array
     {
         $trainingDays = 0;
         $protectedDays = 0;

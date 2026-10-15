@@ -8,11 +8,20 @@ require_once __DIR__.'/Fixtures.php';
 
 uses(RefreshDatabase::class);
 
+it('ignora el objetivo retirado como cualquier campo desconocido y no lo devuelve ni persiste', function (mixed $oldGoal) {
+    $user = zenithUser();
+    loginZenith($this, $user);
+    $this->putJson('/api/v1/zenith/settings', ['weekly_workout_goal' => $oldGoal, 'weight_unit' => 'lb'])->assertOk()
+        ->assertJsonPath('data.weight_unit', 'lb')->assertJsonMissingPath('data.weekly_workout_goal');
+    $this->getJson('/api/v1/zenith/settings')->assertOk()->assertJsonMissingPath('data.weekly_workout_goal');
+    expect(array_key_exists('weekly_workout_goal', UserSettings::query()->sole()->getAttributes()))->toBeFalse();
+})->with([0, 7, 8, 1.5, '4', null]);
+
 it('returns all migration defaults without inserting a row', function () {
     $user = zenithUser();
     loginZenith($this, $user);
     $this->getJson('/api/v1/zenith/settings')->assertOk()->assertExactJson(['data' => [
-        'weight_unit' => 'kg', 'distance_unit' => 'km', 'weekly_workout_goal' => 4,
+        'weight_unit' => 'kg', 'distance_unit' => 'km',
         'available_days' => null, 'height_cm' => null, 'birth_date' => null, 'target_weight_kg' => null,
         'goal' => null, 'injuries' => null, 'description' => null, 'effort_scale' => 'rpe',
         'internal_reminders_enabled' => false, 'reminder_time' => null, 'reminder_days' => null,
@@ -27,7 +36,7 @@ it('persists partial settings, sorts native PostgreSQL day arrays and clears nul
         'reminder_time' => '09:05', 'height_cm' => 175.5, 'target_weight_kg' => 72.25,
         'birth_date' => '1990-02-20', 'goal' => 'Fuerza', 'injuries' => 'Ninguna', 'description' => 'Prueba',
     ])->assertOk()->assertJsonPath('data.available_days', [0, 2, 6])->assertJsonPath('data.reminder_days', [1, 5]);
-    $this->putJson('/api/v1/zenith/settings', ['distance_unit' => 'mi', 'effort_scale' => 'rir', 'weekly_workout_goal' => 7, 'internal_reminders_enabled' => true])
+    $this->putJson('/api/v1/zenith/settings', ['distance_unit' => 'mi', 'effort_scale' => 'rir', 'internal_reminders_enabled' => true])
         ->assertOk()->assertJsonPath('data.height_cm', 175.5)->assertJsonPath('data.target_weight_kg', 72.25)->assertJsonPath('data.weight_unit', 'lb');
     $this->getJson('/api/v1/zenith/settings')->assertOk()->assertJsonPath('data.reminder_time', '09:05')
         ->assertJsonPath('data.birth_date', '1990-02-20')->assertJsonPath('data.available_days', [0, 2, 6]);
@@ -64,8 +73,6 @@ it('rejects invalid settings with Spanish field errors and preserves the row', f
 })->with([
     [['weight_unit' => 'oz'], 'weight_unit'], [['weight_unit' => null], 'weight_unit'],
     [['distance_unit' => 'm'], 'distance_unit'], [['distance_unit' => null], 'distance_unit'],
-    [['weekly_workout_goal' => 0], 'weekly_workout_goal'], [['weekly_workout_goal' => 8], 'weekly_workout_goal'],
-    [['weekly_workout_goal' => 1.5], 'weekly_workout_goal'], [['weekly_workout_goal' => '4'], 'weekly_workout_goal'],
     [['available_days' => [0, 0]], 'available_days.0'], [['available_days' => [7]], 'available_days.0'],
     [['available_days' => [-1]], 'available_days.0'], [['available_days' => ['1']], 'available_days.0'],
     [['available_days' => [1.5]], 'available_days.0'], [['available_days' => '1,2'], 'available_days'],
@@ -88,6 +95,6 @@ it('rejects invalid settings with Spanish field errors and preserves the row', f
 
 it('accepts upper and lower settings boundaries and rejects a birth date of today', function () {
     loginZenith($this, zenithUser());
-    $this->putJson('/api/v1/zenith/settings', ['height_cm' => 300, 'target_weight_kg' => 1000, 'weekly_workout_goal' => 1, 'birth_date' => '1900-01-01', 'reminder_time' => '00:00'])->assertOk();
+    $this->putJson('/api/v1/zenith/settings', ['height_cm' => 300, 'target_weight_kg' => 1000, 'birth_date' => '1900-01-01', 'reminder_time' => '00:00'])->assertOk();
     $this->putJson('/api/v1/zenith/settings', ['birth_date' => now('Europe/Madrid')->toDateString()])->assertUnprocessable()->assertJsonValidationErrors('birth_date');
 });
