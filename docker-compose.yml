@@ -171,6 +171,30 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  # Servidor de websockets (Laravel Reverb): avisos en tiempo real al frontend.
+  reverb:
+    image: aether-backend-app
+    container_name: aether_backend_reverb
+    restart: unless-stopped
+    working_dir: /var/www/html
+    command: ["php", "artisan", "reverb:start", "--host=0.0.0.0", "--port=8080"]
+    stop_signal: SIGTERM
+    stop_grace_period: 15s
+    environment:
+      SERVICE_NAME: reverb
+      APP_ENV: local
+    ports:
+      # En el host, 6001: el 8080 suele estar ocupado (por ejemplo, por el ensayo de producción).
+      - "6001:8080"
+    volumes:
+      - .:/var/www/html
+      - aether_vendor:/var/www/html/vendor
+    networks:
+      - aether_network
+    depends_on:
+      app:
+        condition: service_started
+
 networks:
   aether_network:
     driver: bridge

@@ -14,6 +14,7 @@ use Platform\Events\Correlation;
 use Platform\Events\Envelope;
 use Platform\Events\Exceptions\BrokerUnavailable;
 use Platform\Events\Models\ConsumedMessage;
+use Platform\Realtime\Actions\NotifyChange;
 use Throwable;
 
 class MessageProcessor
@@ -77,6 +78,8 @@ class MessageProcessor
                 $result = self::DEAD;
             }
         }
+
+        app(NotifyChange::class)->flush();
 
         // El commit y, en caso de fallo, la confirmación de publicación preceden al ack.
         $channel->basic_ack($message->getDeliveryTag());
