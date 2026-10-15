@@ -135,7 +135,8 @@ it('archives without changing version, duplicates all children with fresh ids an
     $this->postJson('/api/v1/zenith/routines', ['name' => 'Nueva', 'slots' => []])->assertCreated();
     $this->getJson('/api/v1/zenith/routines/'.$routine->id)->assertNotFound();
     $actions = AuditEntry::query()->where('action', 'like', 'zenith.routine.%')->pluck('action')->all();
-    expect($actions)->toEqual(['zenith.routine.created', 'zenith.routine.created', 'zenith.routine.deleted', 'zenith.routine.created']);
+    // Varias entradas comparten segundo: se comprueban las acciones registradas, no su orden.
+    expect($actions)->toEqualCanonicalizing(['zenith.routine.created', 'zenith.routine.created', 'zenith.routine.deleted', 'zenith.routine.created']);
 });
 
 it('truncates duplicate names to 160 Unicode characters', function () {
