@@ -44,7 +44,7 @@ La 7.3 incorpora la deuda entre carteras (como libro derivado de los movimientos
 - **Fase 6**: integrada; el despliegue público queda para cuando el propietario contrate un VPS (falta añadir `reverb` a `compose.prod.yml`).
 - **Fase 7 (Flowt)**: 7.5 correos bancarios (Gmail con push por Pub/Sub, IA con la clave de cada usuario; decisiones del propietario guardadas). La importación de los datos reales se hace completa y al final, cuando todo esté preparado.
 - **Servidores MCP de Flowt y Zenith**: necesarios; entrega propia después de la 7.5.
-- **Fase 9**: 9.1 hecha; quedan 9.2 reglas de multa por usuario, 9.3 multa y reembolso en Flowt, 9.4 avisos y recordatorios. Plan en [docs/ecosistema/plan-fase-9.md](docs/ecosistema/plan-fase-9.md).
+- **Fase 9**: 9.1, 9.2 y 9.3 integradas en `main` (multas de Zenith en Flowt, PR #52); queda 9.4 avisos previos y recordatorios. Plan en [docs/ecosistema/plan-fase-9.md](docs/ecosistema/plan-fase-9.md).
 
 ## Diferencias y riesgos vigentes
 
@@ -55,6 +55,14 @@ La 7.3 incorpora la deuda entre carteras (como libro derivado de los movimientos
 4. **Trampa de `REDIS_HOST` en entorno local**: Si `.env` define `REDIS_HOST` dos veces (por ejemplo, manteniendo el bloque por defecto de Laravel con `127.0.0.1` al final), el health devuelve 503 y las sesiones fallan en el contenedor. Debe mantenerse un único `REDIS_HOST=redis`.
 
 ## Verificaciones
+
+### Entregas 9.2 y 9.3: multas de Zenith en Flowt (verificación local 2026-10-15; integradas en `main` mediante el PR #52)
+
+- **Pest**: 2325 pruebas y 13582 aserciones, todas pasan; las pruebas descubiertas coinciden con las ejecutadas. **Larastan nivel 5**: sin errores. **Pint**: correcto.
+- **De punta a punta con RabbitMQ real en el entorno de desarrollo** (cuenta local de pruebas, regla activada con 10,00 EUR y objetivo de 7 entrenamientos fijado el lunes): Zenith declaró un déficit de 2; Automation pidió dos multas; Flowt hizo los dos traspasos y respondió; las dos multas quedaron cobradas con su notificación. Al justificar dos días el déficit bajó a 0, las dos multas se devolvieron y los dos traspasos quedaron anulados, con otras dos notificaciones. La regla de la cuenta de pruebas se dejó desactivada.
+- **Revisión independiente de seguridad y corrección financiera**: un hallazgo alto (reembolso perdido con la cuenta eliminada lógicamente) y dos medios (devolución por un mensaje antiguo; corregir el movimiento de una multa rompía su reembolso), corregidos con 11 pruebas de regresión. No consiguió romper el aislamiento entre cuentas, el cuadre del libro ni la validación de carteras e importes.
+- **Limitación aceptada**: una multa ya devuelta no se vuelve a cobrar si el déficit regresa.
+- **Guarda nueva en las pruebas**: la carpeta compartida de Docker Desktop en Windows truncaba la lectura de directorios de PHP a partir de cierto tamaño y PHPUnit dejaba de descubrir pruebas en silencio (1525 de 2313). `tests/bootstrap.php` aborta ahora si alguna carpeta se lee incompleta.
 
 ### Entrega 9.1 de cumplimiento semanal (verificación local 2026-10-14)
 
