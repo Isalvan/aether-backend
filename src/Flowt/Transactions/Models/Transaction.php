@@ -3,6 +3,7 @@
 namespace Flowt\Transactions\Models;
 
 use Flowt\Categories\Models\Category;
+use Flowt\Subscriptions\Models\Subscription;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -23,6 +24,9 @@ use Platform\System\Traits\HasUuidV7;
  * @property string $currency
  * @property Carbon $occurred_at
  * @property string|null $category_id
+ * @property string|null $subscription_id
+ * @property string|null $financial_account_id
+ * @property string|null $original_concept
  * @property string $source
  * @property string|null $notes
  * @property Carbon $created_at
@@ -52,7 +56,7 @@ class Transaction extends Model
 
     protected $fillable = [
         'user_id', 'kind', 'status', 'concept', 'amount_minor', 'currency', 'occurred_at',
-        'category_id', 'source', 'notes', 'posted_at',
+        'category_id', 'subscription_id', 'financial_account_id', 'original_concept', 'source', 'notes', 'posted_at',
     ];
 
     protected static function booted(): void
@@ -92,6 +96,18 @@ class Transaction extends Model
     public function entries(): HasMany
     {
         return $this->hasMany(TransactionEntry::class);
+    }
+
+    /** @return BelongsTo<FinancialAccount, $this> */
+    public function financialAccount(): BelongsTo
+    {
+        return $this->belongsTo(FinancialAccount::class)->withTrashed();
+    }
+
+    /** @return BelongsTo<Subscription, $this> */
+    public function subscription(): BelongsTo
+    {
+        return $this->belongsTo(Subscription::class)->withTrashed();
     }
 
     /** @return BelongsTo<Category, $this> */

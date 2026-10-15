@@ -1,12 +1,12 @@
 # Estado del proyecto
 
-Revisión: 2026-10-12. Alcance: copia local, inspección estática y resultados de verificación en Docker.
+Revisión: 2026-10-13. Alcance: copia local, inspección estática y resultados de verificación en Docker.
 
 ## Resumen
 
-Entrega 7.3 de Flowt. Las fases 0 a 6 y la entrega 7.0 están integradas en `main`. Las entregas de Flowt están en ramas apiladas pendientes de revisión del propietario: 7.1 (PR #27) y 7.3, sobre ella (issue #28).
+Entrega 7.2 de Flowt (importador), que cierra el código de Flowt salvo los correos bancarios. Las fases 0 a 6 y la entrega 7.0 están integradas en `main`. Las entregas de Flowt están en ramas apiladas pendientes de revisión del propietario: 7.1 (PR #27), 7.3 (PR #29), 7.4 (PR #32) y 7.2, sobre ella (issue #31).
 
-La 7.3 incorpora la deuda entre carteras (como libro derivado de los movimientos), las acciones de subsanar y saldar, la devolución automática de deuda y las aportaciones extra en el reparto de nóminas, y las compensaciones entre ingresos y gastos. Con ello el reparto automático reproduce las reglas de la aplicación actual. No hay datos reales: la aplicación Flowt sobre Firebase sigue siendo la que usa el propietario. Zenith continúa con `.gitkeep`.
+La 7.3 incorpora la deuda entre carteras (como libro derivado de los movimientos), las acciones de subsanar y saldar, la devolución automática de deuda y las aportaciones extra en el reparto de nóminas, y las compensaciones entre ingresos y gastos. Con ello el reparto automático reproduce las reglas de la aplicación actual. La 7.4 añade las suscripciones (con su cartera automática por divisa y los próximos cobros), el enlace de un gasto con su suscripción, los ajustes de Flowt y el PIN de privacidad. No hay datos reales: la aplicación Flowt sobre Firebase sigue siendo la que usa el propietario. Zenith continúa con `.gitkeep`.
 
 ## Inventario
 
@@ -41,7 +41,9 @@ La 7.3 incorpora la deuda entre carteras (como libro derivado de los movimientos
 ## Pendiente
 
 - **Entrega 7.1**: verificada localmente; pendiente de integración en `main`.
-- **Fase 7 (Flowt)**: 7.2 importador repetible desde Firebase; 7.3 compensaciones, deudas y reglas de subsanar; 7.4 suscripciones y ajustes; 7.5 correos bancarios. La revisión asistida y el servidor MCP quedan fuera por ahora.
+- **Entregas 7.3 y 7.4**: verificadas localmente; ramas apiladas pendientes de revisión.
+- **Entrega 7.2**: verificada localmente con datos sintéticos; rama apilada pendiente de revisión. **La importación de los datos reales no se ha hecho**: la decide el propietario, con su exportación y una copia de seguridad previa.
+- **Fase 7 (Flowt)**: 7.5 correos bancarios (necesita acceso al correo del propietario). La revisión asistida y el servidor MCP quedan fuera por ahora.
 - **Fase 6**: el despliegue público queda para cuando el propietario contrate un VPS.
 - **Fases 8 y 9**: Zenith y Ecosistema.
 
@@ -54,6 +56,27 @@ La 7.3 incorpora la deuda entre carteras (como libro derivado de los movimientos
 4. **Trampa de `REDIS_HOST` en entorno local**: Si `.env` define `REDIS_HOST` dos veces (por ejemplo, manteniendo el bloque por defecto de Laravel con `127.0.0.1` al final), el health devuelve 503 y las sesiones fallan en el contenedor. Debe mantenerse un único `REDIS_HOST=redis`.
 
 ## Verificaciones
+
+### Entrega 7.2 (verificación local 2026-10-13)
+
+Verificación en Docker desde la rama `feat/31/fase-7-2-flowt-importador` (issue #31), apilada sobre la 7.4:
+- **Pest**: 1471 pruebas y 8285 aserciones, todas pasan (69 del importador). **Larastan nivel 5**: sin errores. **Pint**: correcto.
+- **Ejecutando el comando contra el backend local, con una exportación sintética** (3 huchas, 9 movimientos con reparto, transferencia, compensación, un movimiento de otro propietario y otro con hucha inexistente, una suscripción y ajustes): simulación sin cambios; importación real en una cuenta de pruebas nueva con saldos reconstruidos comprobados a mano (1.850,50, 250,00 y 50,00 €) y su diferencia con el saldo declarado; segunda ejecución del mismo fichero con todo "sin cambios".
+- **Corregido al integrar**: una deuda ausente en origen se trataba como desconocida y hacía fallar la conciliación de todas las carteras (la aplicación actual la lee como cero); un color en mayúsculas se descartaba; el informe incluía notas internas.
+- **Revisión independiente de seguridad y corrección financiera**: no consiguió romper el aislamiento entre cuentas, la activación por HTTP de los parámetros de importación histórica, la reversión completa ni la simulación. Cinco hallazgos: dos corregidos con prueba (un movimiento omitido podía quedar tapado por `--adjust` con salida correcta: ahora la salida es 2 y se avisa; depurar una compensación desaparecida necesitaba dos ejecuciones) y tres aceptados y documentados en la guía (transferencias incoherentes en origen importadas por separado, claves JSON duplicadas, redondeo en dos pasos de importes con muchos decimales).
+- **No verificado**: el script de exportación (`tools/flowt-export/export.mjs`) no se ha ejecutado contra Firebase; ninguna prueba con datos reales; volumen real (miles de movimientos) y su tiempo de ejecución.
+- **Datos de prueba**: queda en la base de desarrollo la cuenta `import.prueba@aether.local` con la importación sintética.
+- **Estado de entrega**: verificada localmente; rama apilada pendiente de revisión.
+
+### Entrega 7.4 (verificación local 2026-10-13)
+
+Verificación en Docker desde la rama `feat/30/fase-7-4-flowt-suscripciones-y-ajustes` (issue #30), apilada sobre la 7.3:
+- **Pest**: 1402 pruebas y 7678 aserciones, todas pasan. **Larastan nivel 5**: sin errores. **Pint**: correcto.
+- **Accionando la consola contra el backend**: alta de una suscripción anual compartida de 100,00 € (parte propia 50,00 €) y otra mensual de 9,99 €; total mensual 14,16 € y anual 169,88 €; la cartera "Suscripciones" se crea sola con aportación fija y objetivo de 14,16 €; próximos cobros correctos; programar una baja la muestra en la fila y retira sus cobros de la lista, y quitarla los devuelve; guardar ajustes (inicio de periodo por nómina, 40 horas, umbral de 15,50 €); establecer el PIN, probarlo, bloquearlo con cinco fallos (el sexto intento ya responde bloqueado) y quitarlo. El PIN no aparece en ningún punto de la página.
+- **Revisión independiente de seguridad y corrección**: seis hallazgos de gravedad media, ninguno alto. Cinco corregidos con prueba: los totales mezclaban divisas; solo se sincronizaba una cartera de suscripciones aunque hubiera varias divisas; el próximo cobro podía ser anterior a la fecha de inicio (igual que en la aplicación actual; aquí se corrige a propósito); la sincronización diaria en UTC dejaba la cartera desfasada hasta veinte horas en otros husos (ahora corre cada 15 minutos); una cuenta eliminada interrumpía la sincronización de las demás. Uno aceptado y documentado: un administrador ve en la auditoría que hubo actividad de suscripciones o de PIN (sin importes, nombres ni el PIN), igual que con carteras y movimientos.
+- **Corregido al probar**: una suscripción con baja programada seguía anunciando un próximo cobro posterior a la baja.
+- **No verificado**: concurrencia con conexiones simultáneas reales sobre el PIN y la cartera de suscripciones; el mensaje de límite de peticiones (429) sale en inglés, como en el resto de la plataforma.
+- **Estado de entrega**: verificada localmente; rama apilada pendiente de revisión.
 
 ### Entrega 7.3 (verificación local 2026-10-13)
 

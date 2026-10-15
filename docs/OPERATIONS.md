@@ -12,7 +12,7 @@ La infraestructura de producción se compone de 9 servicios orquestados en `comp
 | `app` | `${AETHER_IMAGE:-aether-backend}:${AETHER_VERSION:-latest}` | `internal`, `egress` | Ninguno | `app_storage:/var/www/html/storage/app` | API backend Laravel en PHP 8.5-FPM (FastCGI en puerto interno 9000). Usuario `appuser` (UID 1000). |
 | `outbox` | `${AETHER_IMAGE:-aether-backend}:${AETHER_VERSION:-latest}` | `internal`, `egress` | Ninguno | `app_storage:/var/www/html/storage/app` | Publicador continuo de eventos pendientes del Transactional Outbox (`php artisan aether:outbox:publish`). |
 | `consumers` | `${AETHER_IMAGE:-aether-backend}:${AETHER_VERSION:-latest}` | `internal`, `egress` | Ninguno | `app_storage:/var/www/html/storage/app` | Worker continuo de consumo de eventos de integración (`php artisan aether:events:consume`). |
-| `scheduler` | `${AETHER_IMAGE:-aether-backend}:${AETHER_VERSION:-latest}` | `internal`, `egress` | Ninguno | `app_storage:/var/www/html/storage/app` | Programador de tareas de Laravel (`php artisan schedule:work`), ejecuta purgas de eventos y notificaciones. |
+| `scheduler` | `${AETHER_IMAGE:-aether-backend}:${AETHER_VERSION:-latest}` | `internal`, `egress` | Ninguno | `app_storage:/var/www/html/storage/app` | Programador de tareas de Laravel (`php artisan schedule:work`), ejecuta purgas de eventos y notificaciones y la sincronización periódica de suscripciones de Flowt. |
 | `postgres` | `postgres:15.10-alpine` | `internal` | Ninguno | `postgres_data:/var/lib/postgresql/data` | Base de datos relacional principal (PostgreSQL 15.10). |
 | `redis` | `redis:7.4-alpine` | `internal` | Ninguno | `redis_data:/data` | Almacén en memoria con persistencia AOF para sesiones y caché (`--requirepass`). |
 | `rabbitmq` | `rabbitmq:3.13-alpine` | `internal` | Ninguno | `rabbitmq_data:/var/lib/rabbitmq` | Broker de mensajería AMQP para eventos de integración. Sin panel de gestión web. |
@@ -344,8 +344,22 @@ La introducción de la mensajería asíncrona y el Transactional Outbox (Fase 5,
   - Comprobación manual mediante `docker compose ps` e inspección de registros con `docker compose logs -f outbox consumers`.
 - **Eventos en estado `retrying` en la bandeja de salida**: Supervisar la existencia de eventos en estado de reintento (`status = 'retrying'`) en la tabla `outbox_messages` mediante `GET /api/v1/admin/events/summary` y `GET /api/v1/admin/events/outbox?status=retrying`. Un incremento continuado de mensajes en `retrying` o del contador `attempts` con `last_error` no nulo evidencia indisponibilidad, saturación o problemas de red hacia el broker RabbitMQ.
 - **Mensajes en colas de fallos (*dead-letter queues*)**: Vigilar la aparición de mensajes en las colas de fallos duraderas de RabbitMQ (`{prefix}.{consumer}.dead`). Su presencia indica que un consumidor ha agotado todos los reintentos tras errores de procesamiento no recuperables. La supervisión se efectúa mediante `GET /api/v1/admin/events/summary`, `GET /api/v1/admin/events/failed?consumer=...` o en el panel de RabbitMQ (`http://localhost:15672`).
-- **Tareas periódicas de mantenimiento**: Supervisar que el scheduler ejecuta las tareas de purga periódica `aether:events:prune` y `aether:notifications:prune` para prevenir un crecimiento indefinido en las tablas `outbox_messages`, `consumed_messages` y `notifications`.
+- **Tareas periódicas de mantenimiento**: Supervisar que el scheduler ejecuta las tareas programadas en `routes/console.php`:
+  - `aether:events:prune`: limpieza diaria a las 03:00 UTC (`dailyAt('03:00')->withoutOverlapping()`) de eventos ya publicados y registros de mensajes consumidos.
+  - `aether:notifications:prune`: purga diaria a las 03:10 UTC (`dailyAt('03:10')->withoutOverlapping()`) de notificaciones internas caducadas.
+  - `flowt:subscriptions:sync`: sincronización cada 15 minutos (`everyFifteenMinutes()->withoutOverlapping()`) para recalcular la cartera de suscripciones de cada cuenta cuando las bajas programadas se hacen efectivas con el cambio de día local en su zona horaria (omite cuentas con borrado lógico).
 
 ## Corte desde Firebase
 
 Importación dry-run, conciliación aceptada, respaldo, ventana de corte, prevención de doble escritura, recorrido frontend y plan de vuelta. Conservar fuente inmutable. Flowt antes de Zenith. El desarrollo y corte de cada frontend requieren una tarea propia.
+
+### Importador de Flowt (`flowt:import`)
+
+Comando Artisan para importar y conciliar los datos de Flowt a partir de un fichero JSON exportado previamente desde Firestore mediante `tools/flowt-export/export.mjs`, sin conexión directa del backend a Firebase:
+
+```sh
+docker compose -f compose.prod.yml --env-file .env.production exec app \
+  php artisan flowt:import <fichero.json> --user=<correo> [--dry-run] [--prune] [--adjust] [--report=<informe.json>]
+```
+
+El comando es repetible e idempotente, admite simulación reversible (`--dry-run`), depuración de entidades eliminadas (`--prune`), ajustes contables automáticos (`--adjust`) y generación de informes JSON (`--report`). El procedimiento operativo paso a paso, la sintaxis detallada de opciones, códigos de salida y resolución de incidencias se detallan en la [Guía de importación de Flowt](flowt/importacion.md).

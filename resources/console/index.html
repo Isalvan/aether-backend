@@ -29,6 +29,8 @@
           <div class="nav-group-title">Flowt</div>
           <button type="button" class="nav-item" id="nav-item-flowt-wallets" data-view="flowt-wallets">Flowt · Carteras</button>
           <button type="button" class="nav-item" id="nav-item-flowt-transactions" data-view="flowt-transactions">Flowt · Movimientos</button>
+          <button type="button" class="nav-item" id="nav-item-flowt-subscriptions" data-view="flowt-subscriptions">Flowt · Suscripciones</button>
+          <button type="button" class="nav-item" id="nav-item-flowt-settings" data-view="flowt-settings">Flowt · Ajustes</button>
         </div>
 
         <div id="admin-nav-group" class="admin-only hidden">
@@ -734,6 +736,14 @@
                   </div>
                 </div>
 
+                <div class="form-group hidden" id="group-tx-subscription">
+                  <label for="tx-form-subscription">Suscripción (opcional)</label>
+                  <select id="tx-form-subscription" name="subscription_id" class="form-control">
+                    <option value="">Ninguna suscripción</option>
+                  </select>
+                  <div class="field-error" data-error-for="subscription_id"></div>
+                </div>
+
                 <!-- Casilla repartir entre varias carteras -->
                 <div class="form-group mb-2">
                   <label class="checkbox-label mt-0" for="tx-form-split">
@@ -878,6 +888,374 @@
                 <button type="button" id="transactions-prev-btn" class="btn btn-sm btn-outline" disabled>Anterior</button>
                 <button type="button" id="transactions-next-btn" class="btn btn-sm btn-outline" disabled>Siguiente</button>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VISTA: FLOWT · SUSCRIPCIONES -->
+        <section id="view-flowt-subscriptions" class="view-section">
+          <!-- Bloque 1: Resumen con meta -->
+          <div class="card mb-4" id="card-flowt-subscriptions-summary">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Resumen de suscripciones</h2>
+                <p class="card-desc">Totales y volumen de suscripciones activas (meta · GET /api/v1/flowt/subscriptions).</p>
+              </div>
+              <button type="button" id="btn-refresh-subscriptions" class="btn btn-sm btn-outline">Recargar suscripciones</button>
+            </div>
+            <p class="text-xs text-muted mb-3">La cartera de suscripciones ajusta sola su aportación fija y su objetivo al total mensual de tus suscripciones activas.</p>
+            <div class="flowt-totals-grid">
+              <div class="flowt-total-card">
+                <span class="flowt-total-currency">Total mensual</span>
+                <span id="sub-stat-monthly" class="flowt-total-balance">—</span>
+              </div>
+              <div class="flowt-total-card">
+                <span class="flowt-total-currency">Total anual</span>
+                <span id="sub-stat-yearly" class="flowt-total-balance">—</span>
+              </div>
+              <div class="flowt-total-card">
+                <span class="flowt-total-currency">Suscripciones activas</span>
+                <span id="sub-stat-count" class="flowt-total-balance">—</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bloque 2: Tabla de suscripciones -->
+          <div class="card mb-4" id="card-flowt-subscriptions-table">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Suscripciones</h2>
+                <p class="card-desc">Inventario de servicios y pagos periódicos (GET /api/v1/flowt/subscriptions).</p>
+              </div>
+            </div>
+
+            <!-- Filtro de estado -->
+            <form id="form-filter-subscriptions" class="filter-bar">
+              <div class="filter-group">
+                <label for="filter-sub-status">Estado</label>
+                <select id="filter-sub-status" class="form-control form-control-sm">
+                  <option value="all">Todas</option>
+                  <option value="active">Activas</option>
+                  <option value="inactive">Inactivas</option>
+                </select>
+              </div>
+              <div class="filter-actions">
+                <button type="submit" class="btn btn-sm btn-primary">Filtrar</button>
+              </div>
+            </form>
+
+            <div class="table-responsive">
+              <table class="table" id="table-flowt-subscriptions">
+                <thead>
+                  <tr>
+                    <th>Color</th>
+                    <th>Nombre</th>
+                    <th>Categoría</th>
+                    <th>Importe total</th>
+                    <th>Tu parte</th>
+                    <th>Frecuencia</th>
+                    <th>Equivalente mensual</th>
+                    <th>Próximo cobro</th>
+                    <th>Cartera</th>
+                    <th>Estado</th>
+                    <th class="text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-flowt-subscriptions"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Bloque 3: Formulario Alta / Edición -->
+          <div class="card mb-4" id="card-flowt-subscription-form">
+            <div class="card-header flex-between">
+              <div>
+                <h2 id="title-flowt-subscription-form">Nueva suscripción</h2>
+                <p class="card-desc" id="desc-flowt-subscription-form">Alta o modificación de suscripciones de la cuenta.</p>
+              </div>
+              <button type="button" id="btn-cancel-edit-subscription" class="btn btn-sm btn-outline hidden">Cancelar edición</button>
+            </div>
+            <form id="form-flowt-subscription" class="form-vertical" novalidate>
+              <input type="hidden" id="sub-form-id" value="">
+
+              <div class="grid grid-3">
+                <div class="form-group">
+                  <label for="sub-form-name">Nombre de la suscripción</label>
+                  <input type="text" id="sub-form-name" name="name" class="form-control" placeholder="Netflix, Spotify..." required maxlength="100">
+                  <div class="field-error" data-error-for="name"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="sub-form-total-amount">Importe total (ej: 17,99)</label>
+                  <input type="text" id="sub-form-total-amount" name="total_amount" class="form-control" placeholder="17,99" required>
+                  <div class="field-error" data-error-for="total_amount_minor"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="sub-form-currency">Divisa</label>
+                  <select id="sub-form-currency" name="currency" class="form-control">
+                    <option value="EUR">EUR (€)</option>
+                    <option value="USD">USD ($)</option>
+                    <option value="GBP">GBP (£)</option>
+                  </select>
+                  <p id="sub-currency-hint" class="text-xs text-muted mt-1 hidden">La divisa no se puede modificar tras la creación.</p>
+                  <div class="field-error" data-error-for="currency"></div>
+                </div>
+              </div>
+
+              <!-- Casilla Compartida y Tu parte -->
+              <div class="form-group mb-2">
+                <label class="checkbox-label mt-0" for="sub-form-shared">
+                  <input type="checkbox" id="sub-form-shared" name="shared">
+                  <span>Compartida</span>
+                </label>
+              </div>
+
+              <div class="form-group max-w-250 hidden" id="group-sub-user-amount">
+                <label for="sub-form-user-amount">Tu parte (ej: 4,50)</label>
+                <input type="text" id="sub-form-user-amount" name="user_amount" class="form-control" placeholder="4,50">
+                <div class="field-error" data-error-for="user_amount_minor"></div>
+              </div>
+
+              <div class="grid grid-3">
+                <div class="form-group">
+                  <label for="sub-form-frequency">Frecuencia</label>
+                  <select id="sub-form-frequency" name="frequency" class="form-control">
+                    <option value="monthly">Mensual</option>
+                    <option value="quarterly">Trimestral</option>
+                    <option value="semiannual">Semestral</option>
+                    <option value="annual">Anual</option>
+                  </select>
+                  <div class="field-error" data-error-for="frequency"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="sub-form-start-date">Fecha de inicio</label>
+                  <input type="date" id="sub-form-start-date" name="start_date" class="form-control">
+                  <div class="field-error" data-error-for="start_date"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="sub-form-payment-day">Día de pago (1–31)</label>
+                  <input type="number" id="sub-form-payment-day" name="payment_day" class="form-control" min="1" max="31" value="1">
+                  <div class="field-error" data-error-for="payment_day"></div>
+                </div>
+              </div>
+
+              <div class="grid grid-3">
+                <div class="form-group">
+                  <label for="sub-form-category">Categoría</label>
+                  <select id="sub-form-category" name="category" class="form-control">
+                    <option value="streaming">Streaming</option>
+                    <option value="musica">Música</option>
+                    <option value="software">Software</option>
+                    <option value="gaming">Gaming</option>
+                    <option value="fitness">Fitness</option>
+                    <option value="noticias">Noticias</option>
+                    <option value="otros">Otros</option>
+                  </select>
+                  <div class="field-error" data-error-for="category"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="sub-form-color">Color</label>
+                  <input type="color" id="sub-form-color" name="color" class="form-control" value="#8b5cf6">
+                  <div class="field-error" data-error-for="color"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="sub-form-wallet">Cartera</label>
+                  <select id="sub-form-wallet" name="wallet_id" class="form-control">
+                    <option value="">Automática (cartera de suscripciones)</option>
+                  </select>
+                  <div class="field-error" data-error-for="wallet_id"></div>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label class="checkbox-label mt-0" for="sub-form-is-active">
+                  <input type="checkbox" id="sub-form-is-active" name="is_active" checked>
+                  <span>Activa</span>
+                </label>
+                <div class="field-error" data-error-for="is_active"></div>
+              </div>
+
+              <div class="form-actions">
+                <button type="submit" id="btn-submit-sub-form" class="btn btn-primary">Guardar suscripción</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Bloque 4: Próximos cobros -->
+          <div class="card" id="card-flowt-upcoming-charges">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Próximos cobros</h2>
+                <p class="card-desc">Cobros previstos de suscripciones activas (GET /api/v1/flowt/subscriptions/upcoming).</p>
+              </div>
+              <div class="form-actions mt-0 flex-align-center" id="sub-upcoming-days-group">
+                <button type="button" class="btn btn-sm btn-outline sub-upcoming-days-btn" data-days="7">7 días</button>
+                <button type="button" class="btn btn-sm btn-primary sub-upcoming-days-btn" data-days="30">30 días</button>
+                <button type="button" class="btn btn-sm btn-outline sub-upcoming-days-btn" data-days="90">90 días</button>
+              </div>
+            </div>
+
+            <div class="table-responsive">
+              <table class="table" id="table-flowt-upcoming-charges">
+                <thead>
+                  <tr>
+                    <th>Fecha</th>
+                    <th>Suscripción</th>
+                    <th>Importe</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-flowt-upcoming-charges"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VISTA: FLOWT · AJUSTES -->
+        <section id="view-flowt-settings" class="view-section">
+          <!-- Formulario de Ajustes generales -->
+          <div class="card mb-4" id="card-flowt-settings-general">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Ajustes de Flowt</h2>
+                <p class="card-desc">Configuración contable y visual de Flowt (GET / PUT /api/v1/flowt/settings).</p>
+              </div>
+              <button type="button" id="btn-refresh-flowt-settings" class="btn btn-sm btn-outline">Recargar ajustes</button>
+            </div>
+            <form id="form-flowt-settings" class="form-vertical" novalidate>
+              <div class="grid grid-2">
+                <div class="form-group">
+                  <label for="settings-base-currency">Divisa base</label>
+                  <select id="settings-base-currency" name="base_currency" class="form-control">
+                    <option value="EUR">EUR (€)</option>
+                    <option value="USD">USD ($)</option>
+                    <option value="GBP">GBP (£)</option>
+                  </select>
+                  <div class="field-error" data-error-for="base_currency"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="settings-period-start-type">Inicio de periodo</label>
+                  <select id="settings-period-start-type" name="period_start_type" class="form-control">
+                    <option value="payroll">El día de la nómina</option>
+                    <option value="fixed">Día fijo del mes</option>
+                  </select>
+                  <div class="field-error" data-error-for="period_start"></div>
+                </div>
+              </div>
+
+              <div class="form-group max-w-250 hidden" id="group-settings-fixed-day">
+                <label for="settings-period-start-day">Día fijo del mes (1–28)</label>
+                <input type="number" id="settings-period-start-day" name="period_start_day" class="form-control" min="1" max="28" value="1">
+                <div class="field-error" data-error-for="period_start_day"></div>
+              </div>
+
+              <div class="grid grid-2">
+                <div class="form-group">
+                  <label for="settings-weekly-hours">Horas semanales (opcional, 1–80)</label>
+                  <input type="number" id="settings-weekly-hours" name="weekly_hours" class="form-control" min="1" max="80" placeholder="40">
+                  <div class="field-error" data-error-for="weekly_hours"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="settings-small-purchase-threshold">Umbral de compra pequeña (ej: 10,00)</label>
+                  <input type="text" id="settings-small-purchase-threshold" name="small_purchase_threshold" class="form-control" placeholder="10,00">
+                  <p class="text-xs text-muted mt-1">Límite para considerar una compra como gasto menor (1 a 100 unidades).</p>
+                  <div class="field-error" data-error-for="small_purchase_threshold_minor"></div>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="settings-highlighted-figure">Cifra destacada (opcional)</label>
+                <input type="text" id="settings-highlighted-figure" name="highlighted_figure" class="form-control" maxlength="128" placeholder="Texto personal...">
+                <div class="field-error" data-error-for="highlighted_figure"></div>
+              </div>
+
+              <div class="form-actions">
+                <button type="submit" id="btn-submit-settings" class="btn btn-primary">Guardar ajustes</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Tarjeta PIN de privacidad -->
+          <div class="card mb-4" id="card-flowt-settings-pin">
+            <div class="card-header">
+              <h2>PIN de privacidad</h2>
+              <p class="card-desc">Control de acceso y protección de datos mediante código numérico de 4 a 8 dígitos.</p>
+            </div>
+
+            <div class="details-list mb-3">
+              <div class="detail-row">
+                <div class="detail-label">Estado del PIN</div>
+                <div class="detail-value" id="pin-status-container">
+                  <span id="pin-status-badge" class="badge">Comprobando...</span>
+                </div>
+              </div>
+              <div class="detail-row hidden" id="pin-locked-row">
+                <div class="detail-label text-danger">Bloqueo activo</div>
+                <div class="detail-value text-danger" id="pin-locked-until-text">—</div>
+              </div>
+            </div>
+
+            <!-- Formulario 1: Establecer o cambiar PIN -->
+            <div class="card p-3 mb-3 bg-light">
+              <h3 class="text-sm mb-2 font-bold" id="title-pin-form">Establecer PIN</h3>
+              <form id="form-flowt-pin-set" class="form-vertical" novalidate>
+                <div class="grid grid-2">
+                  <div class="form-group hidden" id="group-pin-current">
+                    <label for="pin-input-current">PIN actual</label>
+                    <input type="password" id="pin-input-current" name="current_pin" class="form-control" inputmode="numeric" autocomplete="off">
+                    <div class="field-error" data-error-for="current_pin"></div>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="pin-input-new">Nuevo PIN (4 a 8 dígitos)</label>
+                    <input type="password" id="pin-input-new" name="pin" class="form-control" inputmode="numeric" autocomplete="off" required minlength="4" maxlength="8">
+                    <div class="field-error" data-error-for="pin"></div>
+                  </div>
+                </div>
+
+                <div class="form-actions">
+                  <button type="submit" id="btn-submit-pin-set" class="btn btn-primary">Guardar PIN</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Formulario 2: Probar PIN -->
+            <div class="card p-3 mb-3 bg-light">
+              <h3 class="text-sm mb-2 font-bold">Probar PIN</h3>
+              <p class="text-xs text-muted mb-2">Comprueba si un código introducido coincide (POST /api/v1/flowt/settings/pin/verify).</p>
+              <form id="form-flowt-pin-verify" class="form-horizontal" novalidate>
+                <div class="form-group flex-grow">
+                  <label for="pin-input-verify">PIN a verificar</label>
+                  <input type="password" id="pin-input-verify" name="pin" class="form-control" inputmode="numeric" autocomplete="off" required>
+                  <div class="field-error" data-error-for="pin"></div>
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-outline">Verificar PIN</button>
+                </div>
+              </form>
+              <div id="pin-verify-result" class="text-xs mt-2 font-bold"></div>
+            </div>
+
+            <!-- Formulario 3: Quitar PIN -->
+            <div class="card p-3 bg-light hidden" id="card-pin-remove">
+              <h3 class="text-sm mb-2 font-bold">Quitar PIN</h3>
+              <p class="text-xs text-muted mb-2">Elimina el PIN de privacidad (DELETE /api/v1/flowt/settings/pin).</p>
+              <form id="form-flowt-pin-remove" class="form-horizontal" novalidate>
+                <div class="form-group flex-grow">
+                  <label for="pin-input-remove-current">PIN actual</label>
+                  <input type="password" id="pin-input-remove-current" name="current_pin" class="form-control" inputmode="numeric" autocomplete="off" required>
+                  <div class="field-error" data-error-for="current_pin"></div>
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-danger-outline">Quitar PIN</button>
+                </div>
+              </form>
             </div>
           </div>
         </section>
@@ -1700,6 +2078,14 @@
             <div class="field-error" data-error-for="category_id"></div>
           </div>
 
+          <div class="form-group hidden" id="group-edit-tx-subscription">
+            <label for="edit-tx-subscription">Suscripción (opcional)</label>
+            <select id="edit-tx-subscription" name="subscription_id" class="form-control">
+              <option value="">Ninguna suscripción</option>
+            </select>
+            <div class="field-error" data-error-for="subscription_id"></div>
+          </div>
+
           <div class="form-group">
             <label for="edit-tx-occurred-at">Fecha y hora</label>
             <input type="datetime-local" id="edit-tx-occurred-at" name="occurred_at" class="form-control" required>
@@ -1789,6 +2175,31 @@
         <button type="button" class="btn btn-secondary" data-close-modal="modal-compensate-transaction">Cerrar</button>
         <button type="button" id="btn-submit-compensate" class="btn btn-primary">Guardar compensación</button>
       </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Programar baja de suscripción -->
+  <div id="modal-cancel-subscription" class="modal-backdrop hidden">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="modal-cancel-sub-title">Programar baja de suscripción</h3>
+        <button type="button" class="btn-close" data-close-modal="modal-cancel-subscription">&times;</button>
+      </div>
+      <form id="form-cancel-subscription" class="form-vertical" novalidate>
+        <div class="modal-body">
+          <input type="hidden" id="cancel-sub-id" value="">
+          <p class="mb-3 text-sm" id="cancel-sub-description">Indica la fecha efectiva a partir de la cual se dará de baja la suscripción. Hasta esa fecha se considerará activa.</p>
+          <div class="form-group">
+            <label for="cancel-sub-date">Fecha efectiva de baja</label>
+            <input type="date" id="cancel-sub-date" name="cancel_effective_date" class="form-control" required>
+            <div class="field-error" data-error-for="cancel_effective_date"></div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-cancel-subscription">Cancelar</button>
+          <button type="submit" class="btn btn-danger">Programar baja</button>
+        </div>
+      </form>
     </div>
   </div>
 

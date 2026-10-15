@@ -2,6 +2,7 @@
 
 namespace Flowt\Transactions\Actions;
 
+use Flowt\Subscriptions\TransactionSubscription;
 use Flowt\Transactions\Exceptions\TransactionNotPosted;
 use Flowt\Transactions\Exceptions\TransactionVoided;
 use Flowt\Transactions\Models\Transaction;
@@ -12,7 +13,7 @@ class UpdateTransaction
 {
     public function __construct(private ValidateTransactionCategory $category) {}
 
-    /** @param array{concept?: string, category_id?: string|null, notes?: string|null, occurred_at?: string} $data */
+    /** @param array{concept?: string, category_id?: string|null, subscription_id?: string|null, notes?: string|null, occurred_at?: string} $data */
     public function execute(string $userId, string $transactionId, array $data): ?Transaction
     {
         return DB::transaction(function () use ($userId, $transactionId, $data): ?Transaction {
@@ -33,6 +34,9 @@ class UpdateTransaction
             if (array_key_exists('notes', $data)) {
                 $transaction->notes = $data['notes'];
             }
+            if (array_key_exists('subscription_id', $data)) {
+                $transaction->subscription_id = TransactionSubscription::validate($userId, $transaction->kind, $data['subscription_id']);
+            }
             if (isset($data['concept'])) {
                 $transaction->concept = $data['concept'];
             }
@@ -41,7 +45,7 @@ class UpdateTransaction
             }
             $transaction->save();
 
-            return $transaction->load(['entries.wallet', 'category']);
+            return $transaction->load(['entries.wallet', 'category', 'subscription']);
         });
     }
 }
