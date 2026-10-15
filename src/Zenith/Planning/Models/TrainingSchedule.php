@@ -1,0 +1,80 @@
+<?php
+
+namespace Zenith\Planning\Models;
+
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
+use Platform\System\Traits\HasUuidV7;
+use Zenith\Planning\Actions\ActiveScheduleWeek;
+
+/**
+ * @property string $id
+ * @property string $user_id
+ * @property string $kind
+ * @property string|null $name
+ * @property int $weeks_count
+ * @property Carbon|null $start_date
+ * @property int|null $manual_active_week
+ * @property Carbon $created_at
+ * @property Carbon $updated_at
+ * @property-read Collection<int, TrainingScheduleDay> $days
+ */
+class TrainingSchedule extends Model
+{
+    use HasUuidV7, SoftDeletes;
+
+    protected $table = 'zenith_training_schedules';
+
+    protected $fillable = ['name', 'weeks_count', 'start_date', 'manual_active_week'];
+
+    protected function casts(): array
+    {
+        return ['weeks_count' => 'integer', 'start_date' => 'date', 'manual_active_week' => 'integer'];
+    }
+
+    /** @return HasMany<TrainingScheduleDay, $this> */
+    public function days(): HasMany
+    {
+        return $this->hasMany(TrainingScheduleDay::class, 'schedule_id');
+    }
+
+    /** @return list<array<int, string|null>> */
+    public function routineWeeks(): array
+    {
+        $weeks = array_fill(0, $this->weeks_count, array_fill(0, 7, null));
+        foreach ($this->days as $day) {
+            if ($day->week_index < $this->weeks_count && $day->routine !== null && $day->routine->user_id === $this->user_id) {
+                $weeks[$day->week_index][$day->day_of_week] = $day->routine->id;
+            }
+        }
+
+        return $weeks;
+    }
+
+    /** @return array<string, mixed> */
+    public function payload(string $date, bool $summary = false): array
+    {
+        $weeks = array_fill(0, $this->weeks_count, array_fill(0, 7, null));
+        $assigned = 0;
+        foreach ($this->days as $day) {
+            if ($day->week_index < $this->weeks_count && $day->routine !== null && $day->routine->user_id === $this->user_id) {
+                $weeks[$day->week_index][$day->day_of_week] = ['id' => $day->routine->id, 'name' => $day->routine->name];
+                $assigned++;
+            }
+        }
+        if ($this->kind === 'template') {
+            $result = ['id' => $this->id, 'name' => $this->name, 'weeks_count' => $this->weeks_count,
+                'assigned_days_count' => $assigned, 'created_at' => $this->created_at->toISOString(), 'updated_at' => $this->updated_at->toISOString()];
+
+            return $summary ? $result : $result + ['weeks' => array_map(static fn (array $week) => (object) $week, $weeks)];
+        }
+
+        return ['weeks_count' => $this->weeks_count, 'start_date' => $this->start_date?->toDateString(),
+            'manual_active_week' => $this->manual_active_week, 'weeks' => array_map(static fn (array $week) => (object) $week, $weeks),
+            'active_week_index' => ActiveScheduleWeek::calculate($this->start_date?->toDateString() ?? $date, $date, $this->weeks_count, $this->manual_active_week),
+            'updated_at' => $this->updated_at->toISOString()];
+    }
+}

@@ -349,3 +349,13 @@ La introducción de la mensajería asíncrona y el Transactional Outbox (Fase 5,
 ## Corte desde Firebase
 
 Importación dry-run, conciliación aceptada, respaldo, ventana de corte, prevención de doble escritura, recorrido frontend y plan de vuelta. Conservar fuente inmutable. Flowt antes de Zenith. El desarrollo y corte de cada frontend requieren una tarea propia.
+
+### Importador de Zenith (entrega 8.4)
+
+El comando `zenith:import` permite importar y sincronizar de forma repetible los datos de ZenithFit a partir de una exportación JSON generada previamente con `tools/zenith-export/export.mjs`:
+
+```bash
+docker compose exec app php artisan zenith:import /ruta/export.json --user=usuario@ejemplo.com --weight-unit=kg [opciones]
+```
+
+Admite `--dry-run` para simulación, `--prune` para podar entidades desaparecidas y `--report=/ruta/informe.json` para volcar el informe en JSON. La guía completa paso a paso, los requisitos, el formato del fichero, los códigos de salida y la lectura de incidencias se detallan en [guía de importación de Zenith](zenith/importacion.md).

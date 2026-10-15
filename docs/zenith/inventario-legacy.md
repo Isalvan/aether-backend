@@ -15,7 +15,7 @@ Siguiendo el criterio establecido en el proyecto, la aplicación actual sobre Fi
 Consecuencias para el diseño del módulo Zenith:
 - **Solo lectura sobre Firebase**: el backend no escribe, borra ni modifica la base de datos de Firebase.
 - **Entregas incrementales**: Zenith se divide en cuatro entregas ordenadas (8.1 a 8.4); las penalizaciones económicas entre Zenith y Flowt pasan a la Fase 9 (ecosistema).
-- **Importador repetible (8.4)**: la migración de datos se realizará en la entrega 8.4 mediante un importador repetible que consumirá una exportación de datos de Firebase acordada con el propietario, actualizando registros sin duplicar.
+- **Importador repetible (8.4)**: cubierto e implementado mediante un comando repetible (`zenith:import`) que consume una exportación JSON de Firebase acordada con el propietario, actualizando registros sin duplicar. Ver la [guía de importación](importacion.md) y [ADR-0012](../decisions/0012-zenith-importador-repetible.md).
 - **Aislamiento de fuentes**: mientras convivan, los datos del backend son un entorno de validación; no existirá escritura concurrente de clientes sobre ambas bases de datos.
 - **Frontends independientes**: la adaptación de las interfaces de usuario de Zenith al nuevo API de Laravel corresponde a sus repositorios cliente y no forma parte de este repositorio.
 
@@ -176,7 +176,7 @@ En ZenithFit, `user_settings` acumulaba preferencias dispares:
 1. **Unidad real de almacenamiento de pesos**:
    - En la aplicación actual, el modelo documenta pesos en kilogramos, pero la interfaz permitía alternar la visualización a libras y el hook de persistencia guardaba directamente el valor numérico del formulario redondeado a 1 decimal sin conversión forzosa explícita.
    - En el backend, todos los pesos se guardan estrictamente en kilogramos (`kg`). La columna `weight_unit` es exclusivamente una preferencia de presentación.
-   - Decisión pendiente para el importador (8.4): no se puede deducir programáticamente si un registro histórico de Firebase está en kg o lb sin consultar al propietario de los datos. El importador deberá acordar la regla de conversión antes de procesar la exportación.
+   - Decisión resuelta en el importador (8.4): no se puede deducir programáticamente si un registro histórico de Firebase está en kg o lb sin consultar al propietario; por ello el comando exige `--weight-unit=kg` o `--weight-unit=lb` y avisa si los ajustes de usuario discrepan ([ADR-0012](../decisions/0012-zenith-importador-repetible.md)).
 2. **Fecha que rige la sesión de entrenamiento**:
    - Discrepancia legacy: el cálculo cliente de racha agrupaba los entrenamientos por su fecha de creación en servidor (`createdAt`), mientras que el worker tomaba la fecha declarada en el entrenamiento (`date`) interpretada en `Europe/Madrid`.
    - Decisión adoptada para el backend: la fecha rectora será la **fecha efectiva de inicio del entrenamiento** (`started_at`) expresada en la zona horaria local del usuario (preferencias de Platform). Esta diferencia es deliberada y se implementará en las entregas 8.2 y 8.3.
@@ -224,8 +224,8 @@ El desarrollo de Zenith se estructura en cuatro entregas incrementales y una fas
    - Planificación semanal rotativa y plantillas multisemana.
    - Motor de cálculo de racha semanal de lunes a domingo con objetivo configurable y justificantes de protección (`streak_protections`).
    - Sistema de logros derivado y reconstruible desde el historial comprobado.
-4. **Entrega 8.4 — Importador repetible desde exportación**:
-   - Comando de importación repetible e idempotente a partir de ficheros de exportación de Firebase.
-   - Homologación de ejercicios y consulta previa con el propietario para la conversión de unidades de peso.
+4. **Entrega 8.4 — Importador repetible desde exportación (cubierta)**:
+   - Comando Artisan `zenith:import` repetible e idempotente a partir de ficheros de exportación JSON generados con `tools/zenith-export/export.mjs`.
+   - Homologación de ejercicios propios e instantáneas, soporte de simulación (`--dry-run`), poda controlada (`--prune`), unidad de peso explícita (`--weight-unit`) y reconstrucción automática de marcas personales. Documentado en la [guía de importación](importacion.md) y [ADR-0012](../decisions/0012-zenith-importador-repetible.md).
 5. **Fase 9 — Ecosistema y penalizaciones integradas**:
    - Auditoría cruzada y penalizaciones económicas entre el cumplimiento de Zenith y las huchas de Flowt, aplicando eventos de integración y límites entre módulos satélite.

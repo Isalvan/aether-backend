@@ -325,6 +325,257 @@ UUIDv7 generado por `HasUuidV7`. Registro diario de peso corporal del usuario en
   - Restricción de unicidad compuesta: `UNIQUE (user_id, log_date)` que garantiza una única entrada por día local del usuario.
   - Restricción CHECK: `zenith_body_weight_entries_weight_check` (`weight_kg > 0 AND weight_kg <= 1000`).
 
+### zenith_workouts
+
+UUIDv7 generado por `HasUuidV7`. Sesión de entrenamiento de fuerza o de cardio del usuario (Fase 8.2). Las sesiones con estado `completed` constituyen el registro canónico a partir del cual se derivan volumen, marcas y estadísticas.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `routine_id`: UUIDv7 nullable, clave foránea referenciando a `zenith_routines.id` con puesta a nulo ante borrado (`nullOnDelete`).
+  - `session_type`: cadena (VARCHAR 20) con el tipo de sesión (`'strength'` o `'cardio'`). Por defecto `'strength'`. Restricción CHECK.
+  - `status`: cadena (VARCHAR 20) con el estado de la sesión (`'in_progress'`, `'completed'`, `'cancelled'`). Por defecto `'in_progress'`. Restricción CHECK.
+  - `name`: cadena (VARCHAR 200) con el nombre de la sesión.
+  - `notes`: texto nullable (TEXT) con notas u observaciones generales.
+  - `effort_scale`: cadena (VARCHAR 20) con la escala de esfuerzo utilizada al registrar la sesión (`'rpe'` o `'rir'`). Por defecto `'rpe'`. Restricción CHECK.
+  - `started_at`: TIMESTAMPTZ (`timestampTz`) con el instante de inicio de la sesión.
+  - `completed_at`: TIMESTAMPTZ nullable (`timestampTz`) con el instante de finalización.
+  - `cancelled_at`: TIMESTAMPTZ nullable (`timestampTz`) con el instante de cancelación.
+  - `local_date`: fecha (DATE) del entrenamiento en la zona horaria del usuario al iniciar la sesión. Inmutable ante cambios posteriores de zona horaria; rige para agregaciones semanales, rachas y calendario.
+  - `version`: entero (INTEGER) para control de concurrencia optimista del documento completo. Por defecto 1.
+  - `created_at`, `updated_at`: TIMESTAMPTZ (`timestampsTz`).
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Clave foráneas: `user_id` con `restrictOnDelete` y `routine_id` con `nullOnDelete`.
+  - Restricciones CHECK en base de datos:
+    - `zenith_workouts_type_check`: `session_type IN ('strength', 'cardio')`.
+    - `zenith_workouts_status_check`: `status IN ('in_progress', 'completed', 'cancelled')`.
+    - `zenith_workouts_effort_scale_check`: `effort_scale IN ('rpe', 'rir')`.
+    - `zenith_workouts_completed_check`: `(status = 'completed') = (completed_at IS NOT NULL) AND (completed_at IS NULL OR completed_at >= started_at)`.
+    - `zenith_workouts_cancelled_check`: `(status = 'cancelled') = (cancelled_at IS NOT NULL)`.
+  - Índices:
+    - Índice compuesto sobre `(user_id, status, updated_at)`.
+    - Índice compuesto sobre `(user_id, session_type, completed_at)`.
+    - Índice compuesto sobre `(user_id, local_date)`.
+    - `zenith_workouts_history_index`: índice compuesto `(user_id, completed_at DESC, id DESC)` para el orden canónico del historial.
+    - `zenith_workouts_one_in_progress_index`: índice único parcial `CREATE UNIQUE INDEX zenith_workouts_one_in_progress_index ON zenith_workouts (user_id) WHERE status = 'in_progress'` que garantiza una sola sesión en curso simultánea por cuenta.
+
+### zenith_workout_exercises
+
+UUIDv7 generado por `HasUuidV7`. Ejercicio ejecutado dentro de una sesión de entrenamiento (Fase 8.2). Almacena una instantánea inmutable del catálogo (`exercise_name_snapshot`, `muscle_code_snapshot`, `equipment_code_snapshot`) para garantizar que renombrar o archivar un ejercicio no reescriba el historial.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `workout_id`: UUIDv7, clave foránea referenciando a `zenith_workouts.id` con borrado en cascada (`cascadeOnDelete`).
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `routine_slot_id`: UUIDv7 nullable, clave foránea referenciando al hueco de rutina de origen (`zenith_routine_slots.id`) con puesta a nulo ante borrado (`nullOnDelete`).
+  - `exercise_id`: UUIDv7 nullable, clave foránea referenciando al catálogo (`zenith_exercises.id`) con puesta a nulo ante borrado (`nullOnDelete`).
+  - `position`: entero corto (SMALLINT) con la posición ordinal del ejercicio dentro de la sesión (0-indexada).
+  - `exercise_name_snapshot`: cadena (VARCHAR 160) con la instantánea del nombre del ejercicio en el momento de realizarlo.
+  - `muscle_code_snapshot`: cadena (VARCHAR 50) con la instantánea del grupo muscular en el momento de realizarlo.
+  - `equipment_code_snapshot`: cadena (VARCHAR 50) con la instantánea del equipamiento en el momento de realizarlo.
+  - `notes`: texto nullable (TEXT) con notas específicas sobre la ejecución del ejercicio.
+  - `created_at`, `updated_at`: TIMESTAMPTZ (`timestampsTz`).
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Claves foráneas: `workout_id` (`cascadeOnDelete`), `user_id` (`restrictOnDelete`), `routine_slot_id` (`nullOnDelete`) y `exercise_id` (`nullOnDelete`).
+  - Restricción de unicidad compuesta: `UNIQUE (workout_id, position)` (una única posición ordinal por sesión).
+  - Índice compuesto sobre `(user_id, exercise_id)` para acelerar consultas de historial de un ejercicio.
+
+### zenith_workout_sets
+
+UUIDv7 generado por `HasUuidV7`. Serie realizada dentro de un ejercicio de entrenamiento (Fase 8.2). Admite series principales y descensos asociados a una serie descendente mediante autorreferencia jerárquica (`parent_set_id`).
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `workout_exercise_id`: UUIDv7, clave foránea referenciando a `zenith_workout_exercises.id` con borrado en cascada (`cascadeOnDelete`).
+  - `parent_set_id`: UUIDv7 nullable, clave foránea autorreferencial a `zenith_workout_sets.id` con borrado en cascada (`cascadeOnDelete`). Nulo para series principales; referencia a la serie padre en descensos de una serie descendente.
+  - `routine_set_id`: UUIDv7 nullable, clave foránea referenciando a la serie planificada de origen (`zenith_routine_sets.id`) con puesta a nulo ante borrado (`nullOnDelete`).
+  - `position`: entero corto (SMALLINT) con la posición ordinal dentro del ejercicio (en series principales) o dentro de la serie padre (en descensos), 0-indexada.
+  - `set_type`: carácter (CHAR 1) con el tipo de serie: `'W'` (calentamiento), `'R'` (trabajo regular) o `'F'` (al fallo). Por defecto `'R'`. Restricción CHECK.
+  - `set_kind`: cadena (VARCHAR 10) con la clase de serie: `'normal'` o `'dropset'` (serie descendente). Por defecto `'normal'`. Restricción CHECK.
+  - `weight_kg`: decimal (DECIMAL 7,2) nullable con el peso levantado en kilogramos. Restricción CHECK (`weight_kg IS NULL OR weight_kg >= 0`).
+  - `reps`: entero corto (SMALLINT) nullable con las repeticiones completadas. Restricción CHECK (`reps IS NULL OR reps >= 0`).
+  - `rpe`: decimal (DECIMAL 3,1) nullable con la percepción de esfuerzo RPE realizada (0.0 a 10.0). Restricción CHECK.
+  - `target_rpe`: decimal (DECIMAL 3,1) nullable con la percepción de esfuerzo objetivo planificada (0.0 a 10.0). Restricción CHECK.
+  - `completed_at`: TIMESTAMPTZ nullable (`timestampTz`) con el instante exacto en que se completó la serie (solo en series principales con repeticiones mayores que cero).
+  - `created_at`, `updated_at`: TIMESTAMPTZ (`timestampsTz`).
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Claves foráneas: `workout_exercise_id` (`cascadeOnDelete`), `parent_set_id` (`cascadeOnDelete`) y `routine_set_id` (`nullOnDelete`).
+  - Restricciones CHECK en base de datos:
+    - `zenith_workout_sets_type_check`: `set_type IN ('W', 'R', 'F')`.
+    - `zenith_workout_sets_kind_check`: `set_kind IN ('normal', 'dropset') AND (set_kind = 'normal' OR set_type <> 'W')`.
+    - `zenith_workout_sets_weight_check`: `weight_kg IS NULL OR weight_kg >= 0`.
+    - `zenith_workout_sets_reps_check`: `reps IS NULL OR reps >= 0`.
+    - `zenith_workout_sets_rpe_check`: `(rpe IS NULL OR (rpe >= 0 AND rpe <= 10)) AND (target_rpe IS NULL OR (target_rpe >= 0 AND target_rpe <= 10))`.
+  - Índices:
+    - Índice compuesto sobre `(workout_exercise_id, position)`.
+    - Índice sobre `parent_set_id`.
+    - `zenith_workout_sets_main_position_index`: índice único parcial `CREATE UNIQUE INDEX zenith_workout_sets_main_position_index ON zenith_workout_sets (workout_exercise_id, position) WHERE parent_set_id IS NULL`.
+    - `zenith_workout_sets_drop_position_index`: índice único parcial `CREATE UNIQUE INDEX zenith_workout_sets_drop_position_index ON zenith_workout_sets (parent_set_id, position) WHERE parent_set_id IS NOT NULL`.
+
+### zenith_cardio_details
+
+Detalle técnico de una sesión de ejercicio cardiovascular (Fase 8.2). Relación 1:1 con `zenith_workouts` (`session_type = 'cardio'`).
+
+- **Campos**:
+  - `workout_id`: UUIDv7, clave primaria y foránea referenciando a `zenith_workouts.id` con borrado en cascada (`cascadeOnDelete`).
+  - `activity_type`: cadena (VARCHAR 80) con el código de la actividad deportiva (`treadmill`, `running`, `cycling`, `stationary_bike`, `rowing`, `elliptical`, `walking`, `other`).
+  - `duration_seconds`: entero (INTEGER) con la duración total de la actividad en segundos (entre 1 y 172800). Restricción CHECK.
+  - `distance_meters`: entero (INTEGER) nullable con la distancia recorrida en metros. Restricción CHECK (`distance_meters IS NULL OR distance_meters >= 0`).
+  - `calories`: entero (INTEGER) nullable con el gasto calórico estimado en kilocalorías. Restricción CHECK (`calories IS NULL OR calories >= 0`).
+  - `average_heart_rate`: entero corto (SMALLINT) nullable con la frecuencia cardíaca media en pulsaciones por minuto (20 a 260 ppm). Restricción CHECK.
+  - `steps`: entero (INTEGER) nullable con el recuento de pasos. Restricción CHECK (`steps IS NULL OR steps >= 0`).
+- **Restricciones e índices**:
+  - Clave primaria `workout_id` (UUIDv7) y foránea hacia `zenith_workouts.id` con `cascadeOnDelete`.
+  - Restricciones CHECK en base de datos:
+    - `zenith_cardio_details_duration_check`: `duration_seconds > 0 AND duration_seconds <= 172800`.
+    - `zenith_cardio_details_values_check`: `(distance_meters IS NULL OR distance_meters >= 0) AND (calories IS NULL OR calories >= 0) AND (steps IS NULL OR steps >= 0) AND (average_heart_rate IS NULL OR average_heart_rate BETWEEN 20 AND 260)`.
+
+### zenith_personal_best_projections
+
+UUIDv7 generado por `HasUuidV7`. Proyección materializada y completamente reconstruible de las mejores marcas personales por ejercicio y usuario (Fase 8.2). Nunca es la única copia de un dato: se deriva íntegramente de las series completadas en `zenith_workout_sets` y puede ser regenerada de forma idempotente en cualquier momento.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con borrado en cascada (`cascadeOnDelete`).
+  - `exercise_id`: UUIDv7, clave foránea referenciando a `zenith_exercises.id` con borrado en cascada (`cascadeOnDelete`).
+  - `max_weight_kg`: decimal (DECIMAL 7,2) nullable con el mayor peso levantado en una serie efectiva de trabajo o fallo.
+  - `max_weight_reps`: entero corto (SMALLINT) nullable con las repeticiones ejecutadas en la serie de máximo peso.
+  - `max_weight_set_id`: UUIDv7 nullable, clave foránea referenciando a `zenith_workout_sets.id` con puesta a nulo ante borrado (`nullOnDelete`).
+  - `max_estimated_1rm_kg`: decimal (DECIMAL 7,2) nullable con la mayor repetición máxima estimada (1RM según fórmula de Brzycki acotada a 30 repeticiones).
+  - `max_estimated_1rm_set_id`: UUIDv7 nullable, clave foránea referenciando a `zenith_workout_sets.id` con puesta a nulo ante borrado (`nullOnDelete`).
+  - `last_workout_exercise_id`: UUIDv7 nullable, clave foránea referenciando al último ejercicio completado (`zenith_workout_exercises.id`) con puesta a nulo ante borrado (`nullOnDelete`).
+  - `calculated_at`: TIMESTAMPTZ (`timestampTz`) con el instante de cálculo o actualización de la proyección.
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Claves foráneas: `user_id` (`cascadeOnDelete`), `exercise_id` (`cascadeOnDelete`), `max_weight_set_id` (`nullOnDelete`), `max_estimated_1rm_set_id` (`nullOnDelete`) y `last_workout_exercise_id` (`nullOnDelete`).
+  - Restricción de unicidad compuesta: `UNIQUE (user_id, exercise_id)` (una única proyección vigente por ejercicio y usuario).
+
+### zenith_training_schedules
+
+UUIDv7 generado por `HasUuidV7`. Plan semanal vigente (uno por cuenta) y plantillas reutilizables bajo el mismo modelo diferenciados por `kind` (Fase 8.3).
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `kind`: cadena (VARCHAR 20) con el tipo de programación: `'active'` (plan vigente) o `'template'` (plantilla reutilizable). Restricción CHECK.
+  - `name`: cadena (VARCHAR 160) nullable con el nombre identificativo (obligatorio en plantillas).
+  - `weeks_count`: entero corto (SMALLINT) con el número de semanas del ciclo (entre 1 y 12). Por defecto 1. Restricción CHECK.
+  - `start_date`: fecha (DATE) nullable desde la que se cuentan las semanas del ciclo (obligatoria en el plan vigente).
+  - `manual_active_week`: entero corto (SMALLINT) nullable que fija manualmente la semana activa en lugar de calcularla por fecha (debe ser nula en plantillas; en el plan vigente, entre 0 y `weeks_count - 1`). Restricción CHECK.
+  - `created_at`, `updated_at`: TIMESTAMPTZ (`timestampsTz`).
+  - `deleted_at`: TIMESTAMPTZ nullable para borrado lógico (`softDeletesTz`).
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Clave foránea `user_id` con `restrictOnDelete`.
+  - Restricciones CHECK en base de datos:
+    - `zenith_training_schedules_kind_check`: `CHECK (kind IN ('active', 'template'))`.
+    - `zenith_training_schedules_weeks_check`: `CHECK (weeks_count BETWEEN 1 AND 12)`.
+    - `zenith_training_schedules_manual_week_check`: `CHECK (manual_active_week IS NULL OR (manual_active_week >= 0 AND manual_active_week < weeks_count))`.
+    - `zenith_training_schedules_shape_check`: `CHECK ((kind = 'active' AND start_date IS NOT NULL) OR (kind = 'template' AND name IS NOT NULL AND manual_active_week IS NULL))`.
+  - Índices:
+    - Índice compuesto sobre `(user_id, kind)`.
+    - Índice único parcial: `CREATE UNIQUE INDEX zenith_training_schedules_one_active_index ON zenith_training_schedules (user_id) WHERE kind = 'active' AND deleted_at IS NULL` (garantiza como máximo un único plan vigente activo por usuario).
+
+### zenith_training_schedule_days
+
+UUIDv7 generado por `HasUuidV7`. Rutina asignada a cada día de cada semana del ciclo del plan o plantilla (Fase 8.3). Un día sin fila representa un día de descanso programado.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `schedule_id`: UUIDv7, clave foránea referenciando a `zenith_training_schedules.id` con borrado en cascada (`cascadeOnDelete`).
+  - `week_index`: entero corto (SMALLINT) con el índice de la semana del ciclo (entre 0 y 11).
+  - `day_of_week`: entero corto (SMALLINT) con el día de la semana (0 domingo a 6 sábado).
+  - `routine_id`: UUIDv7, clave foránea referenciando a la rutina planificada (`zenith_routines.id`) con borrado en cascada (`cascadeOnDelete`).
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Claves foráneas: `schedule_id` (`cascadeOnDelete`) y `routine_id` (`cascadeOnDelete`).
+  - Restricción CHECK en base de datos:
+    - `zenith_training_schedule_days_range_check`: `CHECK (week_index BETWEEN 0 AND 11 AND day_of_week BETWEEN 0 AND 6)`.
+  - Restricción de unicidad compuesta: `UNIQUE (schedule_id, week_index, day_of_week)` (como máximo una rutina por día y semana del plan).
+  - Índice sobre `routine_id`.
+
+### zenith_streak_protections
+
+UUIDv7 generado por `HasUuidV7`. Justificante de ausencia o descanso para una fecha concreta (Fase 8.3). Reduce el objetivo semanal en 1 para mantener la racha de entrenamientos. Máximo un justificante por día y usuario.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `protected_date`: fecha (DATE) del día justificado.
+  - `reason`: cadena (VARCHAR 20) con el motivo del justificante (`sick`, `vacation`, `personal`, `other`). Restricción CHECK.
+  - `notes`: cadena (VARCHAR 500) nullable con observaciones adicionales.
+  - `created_at`, `updated_at`: TIMESTAMPTZ (`timestampsTz`).
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Clave foránea `user_id` con `restrictOnDelete`.
+  - Restricción CHECK en base de datos:
+    - `zenith_streak_protections_reason_check`: `CHECK (reason IN ('sick', 'vacation', 'personal', 'other'))`.
+  - Restricción de unicidad compuesta: `UNIQUE (user_id, protected_date)` (un único justificante por usuario y fecha).
+
+### zenith_achievements
+
+UUIDv7 generado por `HasUuidV7`. Niveles de logro alcanzados y concedidos formalmente a la cuenta (Fase 8.3). El progreso se deriva dinámicamente del historial de entrenamientos; esta tabla solo registra cuándo se alcanzó cada nivel concedido.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con borrado en cascada (`cascadeOnDelete`).
+  - `achievement_code`: cadena (VARCHAR 100) con el identificador del logro (por ejemplo, `iron_baptism`, `ton_club`, `pr_slayer`, `weekly_fire`, `heavy_titan`, `iron_forge`).
+  - `level`: entero corto (SMALLINT) con el nivel alcanzado (nivel mayor o igual a 1). Restricción CHECK.
+  - `context`: JSONB nullable con metadatos contextuales al concederse el nivel (por ejemplo `{"tier": 1}`).
+  - `achieved_at`: TIMESTAMPTZ (`timestampTz`) con el instante exacto en que se alcanzó y registró el nivel.
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Clave foránea `user_id` con `cascadeOnDelete`.
+  - Restricción CHECK en base de datos:
+    - `zenith_achievements_level_check`: `CHECK (level >= 1)`.
+  - Restricción de unicidad compuesta: `UNIQUE (user_id, achievement_code, level)` (un único registro por usuario, logro y nivel).
+
+### migration_runs
+
+UUIDv7 generado por `HasUuidV7`. Registro de ejecuciones de procesos de importación y migración desde sistemas anteriores (Fase 8.4, ADR-0012). Tabla compartida con el importador de Flowt: se crea condicionalmente (`if (! Schema::hasTable('migration_runs'))`) para permitir que cualquier módulo se migre o integre en cualquier orden.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `source`: cadena (VARCHAR 60) con el identificador del sistema de origen (por ejemplo, `'zenith_firestore'`).
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `status`: cadena (VARCHAR 20) con el estado de la ejecución (`'running'`, `'completed'`, `'failed'`, `'rolled_back'`). Por defecto `'running'`. Restricción CHECK.
+  - `started_at`: TIMESTAMPTZ con el instante de inicio de la ejecución.
+  - `completed_at`: TIMESTAMPTZ nullable con el instante de finalización.
+  - `summary`: objeto JSONB nullable con el resumen cuantitativo e incidencias agregadas de la importación; no contiene datos personales ni identificadores de ejemplo.
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Clave foránea `user_id` con `restrictOnDelete`.
+  - Restricción CHECK en base de datos:
+    - `migration_runs_status_check`: `CHECK (status IN ('running', 'completed', 'failed', 'rolled_back'))`.
+  - Índice compuesto sobre `(user_id, source, started_at)`.
+- **Compartida con Flowt**: La migración de Flowt crea esta tabla con la misma estructura en su propia rama. En el método `down()`, la tabla solo se elimina si no existe `flowt_financial_accounts`, garantizando que no se destruyan datos si el otro módulo sigue en uso.
+
+### migration_id_mappings
+
+UUIDv7 generado por `HasUuidV7`. Correspondencias estables e idempotentes entre identificadores de entidades del sistema anterior y filas creadas en este backend (Fase 8.4, ADR-0012). Tabla compartida con el importador de Flowt: se crea condicionalmente (`if (! Schema::hasTable('migration_id_mappings'))`).
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `migration_run_id`: UUIDv7 nullable, clave foránea referenciando a `migration_runs.id` con puesta a nulo ante borrado (`nullOnDelete`), registrando la última ejecución que creó o actualizó la correspondencia.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `source`: cadena (VARCHAR 60) con el identificador del sistema de origen (por ejemplo, `'zenith_firestore'`).
+  - `source_entity`: cadena (VARCHAR 100) con el nombre de la entidad o colección de origen (por ejemplo, `'workouts'`, `'custom_exercises'`, `'routines'`).
+  - `source_id`: cadena (VARCHAR 512) con el identificador único de la entidad en el sistema de origen.
+  - `target_table`: cadena (VARCHAR 100) con el nombre de la tabla relacional de destino en este backend (por ejemplo, `'zenith_workouts'`).
+  - `target_id`: UUID con la clave primaria de la fila de destino.
+  - `source_hash`: cadena nullable (VARCHAR 128) con el hash SHA-256 del contenido canónico de origen para detección de cambios. Un valor nulo indica una entidad podada conservada como lápida (*tombstone*).
+  - `created_at`, `updated_at`: TIMESTAMPTZ (`timestampsTz`).
+- **Restricciones e índices**:
+  - Clave primaria `id` (UUIDv7).
+  - Claves foráneas: `migration_run_id` (`nullOnDelete`) y `user_id` (`restrictOnDelete`).
+  - Restricción de unicidad compuesta:
+    - `migration_id_mappings_source_unique`: `UNIQUE (source, source_entity, source_id, user_id)`. Asegura que la misma entidad de origen pertenezca siempre a la misma fila de destino para un usuario determinado, impidiendo duplicaciones.
+  - Índice compuesto sobre `(user_id, target_table, target_id)`.
+- **Compartida con Flowt**: La migración de Flowt crea esta tabla con la misma estructura en su propia rama. En el método `down()`, la tabla solo se elimina si no existe `flowt_financial_accounts`, garantizando que no se destruyan datos si el otro módulo sigue en uso.
+
 ### Tablas del framework
 
 - `sessions`: `user_id` es UUID nullable e indexado, sin clave foránea declarada. En desarrollo, `.env.example` selecciona Redis para sesiones, aunque exista la tabla SQL.

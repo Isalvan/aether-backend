@@ -20,6 +20,22 @@ class SaveRoutineDocument
      */
     public function execute(Routine $routine, array $data, bool $replacing): Routine
     {
+        return $this->write($routine, $data, $replacing, false);
+    }
+
+    /** Explicit import-only path permits archived exercises referenced by legacy documents.
+     * Caller holds account and routine locks; HTTP availability checks remain unchanged.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function importDocument(Routine $routine, array $data, bool $replacing): Routine
+    {
+        return $this->write($routine, $data, $replacing, true);
+    }
+
+    /** @param array<string, mixed> $data */
+    private function write(Routine $routine, array $data, bool $replacing, bool $importing): Routine
+    {
         $routine->load(['slots.options', 'slots.sets']);
         $oldSlots = $routine->slots->keyBy('id');
         $oldSets = $routine->slots->flatMap(fn (RoutineSlot $slot) => $slot->sets)->keyBy('id');
@@ -40,7 +56,7 @@ class SaveRoutineDocument
             $seenExercises = [];
             foreach ($slotData['options'] as $optionIndex => $exerciseId) {
                 $exercise = $exercises->get($exerciseId);
-                if ($exercise === null || (! $exercise->is_active && ! ($oldSlot?->options->contains('exercise_id', $exerciseId) ?? false))) {
+                if ($exercise === null || (! $importing && ! $exercise->is_active && ! ($oldSlot?->options->contains('exercise_id', $exerciseId) ?? false))) {
                     throw ZenithException::invalid("slots.{$slotIndex}.options.{$optionIndex}", 'El ejercicio no está disponible para este hueco.');
                 }
                 if (in_array($exerciseId, $seenExercises, true)) {

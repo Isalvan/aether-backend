@@ -1535,6 +1535,1198 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
 
 ---
 
+### Formas de los recursos de entrenamientos y estadísticas
+
+#### Sesión de entrenamiento completa (`ZenithWorkout`)
+```json
+{
+  "id": "01928df7-a000-7000-8000-000000000001",
+  "session_type": "strength",
+  "name": "Torso Hipertrofia",
+  "local_date": "2026-10-14",
+  "started_at": "2026-10-14T10:00:00.000000Z",
+  "completed_at": "2026-10-14T11:05:00.000000Z",
+  "duration_seconds": 3900,
+  "cardio": null,
+  "status": "completed",
+  "notes": "Buenas sensaciones generales",
+  "effort_scale": "rpe",
+  "routine_id": "01928df7-8000-7000-8000-000000000001",
+  "cancelled_at": null,
+  "version": 2,
+  "total_volume_kg": 2450.0,
+  "completed_sets_count": 3,
+  "exercises": [
+    {
+      "id": "01928df7-a100-7000-8000-000000000001",
+      "position": 0,
+      "exercise_id": "01928df7-7000-7000-8000-000000000001",
+      "routine_slot_id": "01928df7-8100-7000-8000-000000000001",
+      "name": "PRESS DE BANCA",
+      "muscle_code": "chest",
+      "equipment_code": "barbell",
+      "notes": "Pausa en el pecho",
+      "sets": [
+        {
+          "id": "01928df7-a200-7000-8000-000000000001",
+          "position": 0,
+          "weight_kg": 80.0,
+          "reps": 8,
+          "rpe": 8.0,
+          "target_rpe": 8.0,
+          "set_type": "R",
+          "set_kind": "normal",
+          "completed_at": "2026-10-14T10:15:00.000000Z",
+          "routine_set_id": "01928df7-8300-7000-8000-000000000001",
+          "drops": []
+        },
+        {
+          "id": "01928df7-a200-7000-8000-000000000002",
+          "position": 1,
+          "weight_kg": 70.0,
+          "reps": 10,
+          "rpe": 10.0,
+          "target_rpe": 10.0,
+          "set_type": "F",
+          "set_kind": "dropset",
+          "completed_at": "2026-10-14T10:25:00.000000Z",
+          "routine_set_id": "01928df7-8300-7000-8000-000000000002",
+          "drops": [
+            {
+              "id": "01928df7-a300-7000-8000-000000000001",
+              "position": 0,
+              "weight_kg": 50.0,
+              "reps": 6,
+              "rpe": 10.0,
+              "target_rpe": null
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "created_at": "2026-10-14T10:00:00.000000Z",
+  "updated_at": "2026-10-14T11:05:00.000000Z"
+}
+```
+
+#### Resumen de sesión de entrenamiento (`ZenithWorkoutSummary`)
+```json
+{
+  "id": "01928df7-a000-7000-8000-000000000001",
+  "session_type": "strength",
+  "name": "Torso Hipertrofia",
+  "local_date": "2026-10-14",
+  "started_at": "2026-10-14T10:00:00.000000Z",
+  "completed_at": "2026-10-14T11:05:00.000000Z",
+  "duration_seconds": 3900,
+  "cardio": null,
+  "total_volume_kg": 2450.0,
+  "completed_sets_count": 3,
+  "exercises_count": 1
+}
+```
+
+#### Historial de ejercicio (`ZenithExerciseHistory`)
+```json
+{
+  "workout_id": "01928df7-a000-7000-8000-000000000001",
+  "local_date": "2026-10-14",
+  "sets": [
+    {
+      "id": "01928df7-a200-7000-8000-000000000001",
+      "position": 0,
+      "weight_kg": 80.0,
+      "reps": 8,
+      "rpe": 8.0,
+      "target_rpe": 8.0,
+      "set_type": "R",
+      "set_kind": "normal",
+      "completed_at": "2026-10-14T10:15:00.000000Z",
+      "routine_set_id": "01928df7-8300-7000-8000-000000000001",
+      "drops": []
+    }
+  ],
+  "volume_kg": 640.0,
+  "best_set": {
+    "weight_kg": 80.0,
+    "reps": 8,
+    "estimated_1rm_kg": 99.31
+  }
+}
+```
+
+#### Marca personal por ejercicio (`ZenithPersonalBest`)
+```json
+{
+  "exercise": {
+    "id": "01928df7-7000-7000-8000-000000000001",
+    "name": "PRESS DE BANCA",
+    "muscle_code": "chest",
+    "equipment_code": "barbell",
+    "is_system": true,
+    "is_active": true
+  },
+  "max_weight_kg": 100.0,
+  "max_weight_reps": 5,
+  "max_weight_date": "2026-10-14",
+  "max_estimated_1rm_kg": 112.5,
+  "max_estimated_1rm_date": "2026-10-14",
+  "calculated_at": "2026-10-14T11:05:00.000000Z"
+}
+```
+
+#### Resumen estadístico (`ZenithStatsSummary`)
+```json
+{
+  "workouts_count": 12,
+  "strength_count": 10,
+  "cardio_count": 2,
+  "training_days_count": 11,
+  "total_volume_kg": 28450.0,
+  "completed_sets_count": 48,
+  "effective_sets_count": 36,
+  "total_duration_seconds": 43200,
+  "cardio_distance_meters": 10000,
+  "by_muscle": [
+    {
+      "muscle_code": "chest",
+      "effective_sets_count": 12,
+      "volume_kg": 11200.0
+    },
+    {
+      "muscle_code": "back",
+      "effective_sets_count": 14,
+      "volume_kg": 12400.0
+    }
+  ],
+  "by_week": [
+    {
+      "week_start": "2026-10-05",
+      "workouts_count": 4,
+      "training_days_count": 4,
+      "total_volume_kg": 9800.0
+    },
+    {
+      "week_start": "2026-10-12",
+      "workouts_count": 3,
+      "training_days_count": 3,
+      "total_volume_kg": 8650.0
+    }
+  ]
+}
+```
+
+---
+
+### Conceptos y reglas de dominio de entrenamientos
+
+- **Una sola sesión en curso (HTTP 409)**:
+  - Cada cuenta de usuario puede tener como máximo **una única sesión con estado `in_progress`** a la vez.
+  - La restricción se impone a nivel transaccional bajo bloqueo pesimista (`User::query()->lockForUpdate()`) y en la base de datos mediante el índice único parcial `CREATE UNIQUE INDEX zenith_workouts_one_in_progress_index ON zenith_workouts (user_id) WHERE status = 'in_progress'`.
+  - Si se intenta iniciar una nueva sesión (`POST /api/v1/zenith/workouts`) cuando ya existe una en curso, la API responde **HTTP 409 Conflict** (`WorkoutAlreadyInProgress`):
+    ```json
+    {
+      "message": "Ya hay un entrenamiento en curso.",
+      "data": {
+        "workout_id": "01928df7-a000-7000-8000-000000000001"
+      }
+    }
+    ```
+  - Para abrir otra sesión, la sesión activa debe ser completada (`complete`), cancelada (`cancel`) o eliminada (`destroy` tras cancelarla).
+
+- **Guardado del documento completo con versión (HTTP 409)**:
+  - Las modificaciones de un entrenamiento (`PUT /api/v1/zenith/workouts/{workout}`) envían el documento completo de la sesión junto con el campo obligatorio `version` (entero).
+  - Control de concurrencia optimista: si la versión proporcionada por el cliente no coincide con la versión persistida en la base de datos, la operación se cancela y responde **HTTP 409 Conflict** (`WorkoutVersionConflict`):
+    ```json
+    {
+      "message": "El entrenamiento ha cambiado. Recarga la versión actual.",
+      "data": {
+        "current_version": 2
+      }
+    }
+    ```
+  - Cada guardado exitoso incrementa atómicamente la versión (`version + 1`).
+  - Conservación de identificadores: el cliente puede enviar los UUIDs previamente existentes de ejercicios (`exercises.*.id`), series principales (`sets.*.id`) y descensos (`drops.*.id`). El backend valida su pertenencia a la jerarquía y los conserva, actualizando posiciones ordinales mediante una fase intermedia negativa (`-position - 1`) que previene colisiones con los índices únicos. Los elementos omitidos en el payload son eliminados.
+
+- **Series completadas y marca temporal (`completed_at`)**:
+  - Una serie principal se considera completada si tiene un número de repeticiones estrictamente positivo (`reps > 0`).
+  - En cada serie completada:
+    - Si el cliente envía `completed_at` (timestamp ISO 8601), se valida y almacena en UTC.
+    - Si la serie ya estaba completada con anterioridad y no se envía un nuevo timestamp, se preserva el valor existente.
+    - Si la serie se completa por primera vez y no se envía timestamp, se asigna automáticamente el instante del guardado (`now()`).
+    - Si `reps` es nulo o menor o igual que cero, `completed_at` se limpia a `null`.
+  - El campo `completed_sets_count` en el documento del entrenamiento y en los listados contabiliza únicamente las series principales con `reps > 0`.
+
+- **Series descendentes (`dropset`) y descensos**:
+  - Una serie con `set_kind = 'dropset'` puede contener un array `drops` de hasta 14 descensos (`max_drops_per_set`).
+  - Cada descenso se almacena como una fila en `zenith_workout_sets` con `parent_set_id` apuntando a la serie principal.
+  - Reglas de integridad: una serie de calentamiento (`set_type = 'W'`) no puede ser descendente; una serie normal (`set_kind = 'normal'`) no puede incluir descensos. Los descensos heredan el `set_type` de la serie principal (`'R'` o `'F'`), tienen `set_kind = 'normal'` y no poseen `completed_at` individual.
+
+- **Limpieza al terminar la sesión (`CleanCompletedWorkout`)**:
+  - Al completar un entrenamiento (`POST /api/v1/zenith/workouts/{workout}/complete`) o al registrar un entrenamiento pasado (`POST /api/v1/zenith/workouts/log`):
+    1. Se eliminan todas las series principales incompletas (`reps IS NULL` o `reps <= 0`).
+    2. Se eliminan los descensos completamente vacíos (sin peso, sin repeticiones y sin RPE); se conservan descensos anotados parcialmente.
+    3. Se eliminan los ejercicios que se hayan quedado sin ninguna serie (`whereDoesntHave('allSets')`).
+    4. Se verifica que exista al menos una serie principal completada; en caso contrario, la operación se rechaza con **HTTP 422 Unprocessable Entity** (`"No hay ninguna serie completada."`).
+    5. Se compactan y renumeran contiguamente desde 0 las posiciones (`position`) de los ejercicios restantes, de sus series principales y de sus descensos.
+
+- **Fecha local del entrenamiento (`local_date`)**:
+  - Campo de fecha (`DATE`, `YYYY-MM-DD`) derivado en el inicio de la sesión a partir de `started_at` convertido a la zona horaria del usuario (`UserPreference::forUser($user->id)->timezone`).
+  - Inmutable: cambiar la zona horaria de la cuenta con posterioridad no reescribe la fecha local almacenada.
+  - Es el valor canónico para filtros de calendario, agrupaciones semanales de estadísticas y cálculo de rachas.
+
+- **Cálculo de volumen (`total_volume_kg`)**:
+  - En cada serie o descenso individual: `volumen = (weight_kg > 0 AND reps > 0) ? round(weight_kg * reps, 2) : 0.0`.
+  - El volumen de un ejercicio es la suma de los volúmenes de todas sus series y descensos.
+  - El volumen total del entrenamiento (`total_volume_kg`) es la suma de los volúmenes de todos sus ejercicios, redondeada a dos decimales.
+
+- **Fórmula de 1RM estimada (repetición máxima)**:
+  - Implementada en `EstimatedOneRepMax::calculate(float $weight, int $reps): float`.
+  - Si `weight <= 0` o `reps <= 0`, devuelve `0.0`.
+  - Si `reps === 1`, devuelve `weight`.
+  - Si `reps > 1`, aplica la fórmula de **Brzycki** acotando las repeticiones a un máximo de 30:
+    $$\text{1RM} = \text{peso} \times \frac{36}{37 - \min(\text{reps}, 30)}$$
+  - El cálculo opera en centésimas enteras de kilogramo con redondeo simétrico (*half-up*):
+    `$hundredths = (int) round($weight * 100, 0, PHP_ROUND_HALF_UP);`
+    `$denominator = 37 - min($reps, 30);`
+    `$rounded = intdiv($hundredths * 36 * 2 + $denominator, $denominator * 2);`
+    `return $rounded / 100;`
+
+- **Marcas personales como proyección materializada y reconstruible**:
+  - Las mejores marcas se persisten en `zenith_personal_best_projections` (`max_weight_kg`, `max_weight_reps`, `max_estimated_1rm_kg`, etc.).
+  - Son una **proyección derivada**: la verdad canónica reside en las series completadas de `zenith_workout_sets`.
+  - Solo computan series efectivas: principales (`parent_set_id IS NULL`), no de calentamiento (`set_type <> 'W'`), con peso y repeticiones mayores que cero, pertenecientes a sesiones completadas (`status = 'completed'`).
+  - Se recalculan automáticamente para los ejercicios afectados al completar, registrar, editar o eliminar una sesión.
+  - El endpoint `POST /api/v1/zenith/personal-bests/rebuild` (con límite estricto `throttle:sensitive`) permite reconstruir de forma idempotente todas las marcas personales de la cuenta escaneando el historial completo bajo bloqueo pesimista del usuario.
+
+---
+
+### Endpoints de entrenamientos (`/api/v1/zenith/workouts`)
+
+- `GET /api/v1/zenith/workouts`: lista paginada del historial de sesiones completadas del usuario autenticado ordenadas por fin e id descendentes (`completed_at DESC, id DESC`).
+  - Parámetros de consulta:
+    - `per_page`: entero entre 1 y 100 (por defecto 20).
+    - `page`: número de página (entero >= 1).
+    - `session_type`: opcional, `"strength"` o `"cardio"`.
+    - `from`: opcional, fecha inicial `"YYYY-MM-DD"`.
+    - `to`: opcional, fecha final `"YYYY-MM-DD"` (posterior o igual a `from`).
+    - `routine_id`: opcional, UUID de rutina base.
+    - `exercise_id`: opcional, UUID de ejercicio contenido en la sesión.
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": [
+        {
+          "id": "01928df7-a000-7000-8000-000000000001",
+          "session_type": "strength",
+          "name": "Torso Hipertrofia",
+          "local_date": "2026-10-14",
+          "started_at": "2026-10-14T10:00:00.000000Z",
+          "completed_at": "2026-10-14T11:05:00.000000Z",
+          "duration_seconds": 3900,
+          "cardio": null,
+          "total_volume_kg": 2450.0,
+          "completed_sets_count": 3,
+          "exercises_count": 1
+        }
+      ],
+      "meta": {
+        "current_page": 1,
+        "per_page": 20,
+        "total": 1,
+        "last_page": 1
+      }
+    }
+    ```
+  - Errores: HTTP 401 (sin sesión), HTTP 403 (sin aplicación activada), HTTP 422 (filtros inválidos).
+
+- `POST /api/v1/zenith/workouts`: inicia una nueva sesión de entrenamiento de fuerza en curso.
+  - Bloqueo de concurrencia: bloquea la fila del usuario (`lockForUpdate`). Si ya existe una sesión con `status = 'in_progress'`, responde HTTP 409 Conflict con el ID de la sesión activa.
+  - Precarga de rutina: si se envía `routine_id`, copia en orden los ejercicios principales de cada hueco, generando sus instantáneas inmutables del catálogo, las series planificadas con su peso objetivo y los descensos vacíos (`drops`).
+  - Límites: máximo 50 ejercicios por entrenamiento (`max_exercises_per_workout`), 30 series por ejercicio (`max_sets_per_exercise`), 14 descensos por serie (`max_drops_per_set`) y hora de inicio no anterior a 12 horas (`max_workout_hours`).
+  - Cuerpo JSON:
+    - `name`: opcional, cadena de hasta 200 caracteres (se aplica trim; por defecto el nombre de la rutina o `"Entrenamiento"`).
+    - `routine_id`: opcional, UUID nullable.
+    - `started_at`: opcional, timestamp ISO 8601 pasado y dentro de las últimas 12 horas (por defecto `now()`).
+  - Ejemplo de petición:
+    ```json
+    {
+      "name": "Torso Fuerza e Hipertrofia",
+      "routine_id": "01928df7-8000-7000-8000-000000000001",
+      "started_at": "2026-10-14T10:00:00Z"
+    }
+    ```
+  - Respuesta HTTP 201 Created con el recurso `ZenithWorkout` (`status: "in_progress"`, `version: 1`, `duration_seconds: null`).
+  - Respuesta HTTP 409 Conflict si ya hay una sesión en curso:
+    ```json
+    {
+      "message": "Ya hay un entrenamiento en curso.",
+      "data": {
+        "workout_id": "01928df7-a000-7000-8000-000000000001"
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 409, HTTP 422.
+
+- `GET /api/v1/zenith/workouts/current`: obtiene la sesión de entrenamiento actualmente en curso del usuario, con todos sus ejercicios y series precargados, o `null` si no existe ninguna.
+  - Respuesta HTTP 200 OK con `{ "data": ZenithWorkout }` o `{ "data": null }`.
+  - Errores: HTTP 401, HTTP 403.
+
+- `GET /api/v1/zenith/workouts/{workout}`: obtiene el documento completo de una sesión de entrenamiento por su UUID.
+  - Parámetros de ruta: `workout` (UUIDv7).
+  - Respuesta HTTP 200 OK con `{ "data": ZenithWorkout }`.
+  - Errores: HTTP 401, HTTP 403, HTTP 404 (si no existe o pertenece a otro usuario).
+
+- `PUT /api/v1/zenith/workouts/{workout}`: guardado y reemplazo completo del documento de un entrenamiento de fuerza con control de concurrencia optimista (`version`).
+  - Parámetros de ruta: `workout` (UUIDv7).
+  - Restricciones de estado: solo admisible en entrenamientos de tipo `"strength"` y con estado distinto de `"cancelled"`. En caso contrario responde HTTP 409 Conflict (`"Este entrenamiento no admite un documento de fuerza."`).
+  - Sesión terminada: al corregir una sesión con estado `"completed"` debe quedar al menos una serie completada; si no, responde HTTP 422 en `exercises` y no cambia nada.
+  - Control de versión: requiere enviar el campo obligatorio `version`. Si no coincide con la versión en base de datos, responde HTTP 409 Conflict (`WorkoutVersionConflict`).
+  - Conservación de entidades: valida que los UUIDs enviados en `exercises.*.id`, `sets.*.id` y `drops.*.id` pertenezcan a la jerarquía de la sesión. Los conserva actualizando sus posiciones y atributos; los elementos omitidos son eliminados.
+  - Reglas de validación:
+    - No permite cambiar el `exercise_id` de un ejercicio ya persistido (HTTP 422).
+    - Asigna `completed_at` en series con `reps > 0` (el timestamp enviado o el actual en UTC).
+    - Series de calentamiento (`W`) no admiten descensos; series normales no pueden tener descensos.
+  - Si la sesión ya estaba completada (`status = 'completed'`), recalcula las marcas de los ejercicios afectados.
+  - Incrementa `version` en 1. No genera auditoría.
+  - Ejemplo de petición:
+    ```json
+    {
+      "version": 1,
+      "name": "Torso Hipertrofia",
+      "notes": "Buen calentamiento y congestión",
+      "started_at": "2026-10-14T10:00:00Z",
+      "exercises": [
+        {
+          "id": "01928df7-a100-7000-8000-000000000001",
+          "exercise_id": "01928df7-7000-7000-8000-000000000001",
+          "notes": "Pausa en el pecho",
+          "sets": [
+            {
+              "id": "01928df7-a200-7000-8000-000000000001",
+              "set_type": "R",
+              "set_kind": "normal",
+              "weight_kg": 80.0,
+              "reps": 8,
+              "rpe": 8.0,
+              "target_rpe": 8.0
+            },
+            {
+              "id": "01928df7-a200-7000-8000-000000000002",
+              "set_type": "F",
+              "set_kind": "dropset",
+              "weight_kg": 70.0,
+              "reps": 10,
+              "rpe": 10.0,
+              "target_rpe": 10.0,
+              "drops": [
+                {
+                  "weight_kg": 50.0,
+                  "reps": 6,
+                  "rpe": 10.0
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+    ```
+  - Respuesta HTTP 200 OK con el recurso `ZenithWorkout` actualizado y `version: 2`.
+  - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 409, HTTP 422.
+
+- `POST /api/v1/zenith/workouts/{workout}/complete`: finaliza un entrenamiento de fuerza en curso, limpiando el documento, recalculando marcas y auditando la acción.
+  - Parámetros de ruta: `workout` (UUIDv7).
+  - Restricciones: la sesión debe tener `status = "in_progress"` y `session_type = "strength"`. Si no, responde HTTP 409 Conflict.
+  - Control de versión: valida el campo obligatorio `version`; ante desincronización responde HTTP 409 Conflict.
+  - Cuerpo JSON:
+    - `version`: entero obligatorio (`>= 1`).
+    - `completed_at`: timestamp ISO 8601 opcional (por defecto `now()`; debe ser posterior o igual a `started_at` y respetar la duración máxima de 12 horas).
+  - Proceso de finalización:
+    1. Ejecuta `CleanCompletedWorkout`: purga series principales con repeticiones no anotadas o nulas, descensos vacíos y ejercicios sin series; compacta posiciones contiguamente desde 0; exige al menos una serie principal completada (si no, HTTP 422 `"No hay ninguna serie completada."`).
+    2. Cambia `status = 'completed'`, fija `completed_at` e incrementa `version`.
+    3. Actualiza `zenith_personal_best_projections` para los ejercicios realizados.
+    4. Audita `zenith.workout.completed` con metadatos vacíos.
+  - Ejemplo de petición:
+    ```json
+    {
+      "version": 2,
+      "completed_at": "2026-10-14T11:05:00Z"
+    }
+    ```
+  - Respuesta HTTP 200 OK con el documento limpio y las marcas batidas:
+    ```json
+    {
+      "data": {
+        "id": "01928df7-a000-7000-8000-000000000001",
+        "session_type": "strength",
+        "status": "completed",
+        "name": "Torso Hipertrofia",
+        "local_date": "2026-10-14",
+        "started_at": "2026-10-14T10:00:00.000000Z",
+        "completed_at": "2026-10-14T11:05:00.000000Z",
+        "duration_seconds": 3900,
+        "version": 3,
+        "total_volume_kg": 2450.0,
+        "completed_sets_count": 3,
+        "exercises": [ ... ]
+      },
+      "meta": {
+        "personal_bests": [
+          {
+            "exercise_id": "01928df7-7000-7000-8000-000000000001",
+            "name": "PRESS DE BANCA",
+            "kind": "max_weight",
+            "value_kg": 80.0,
+            "previous_value_kg": 75.0
+          }
+        ]
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 409, HTTP 422.
+
+- `POST /api/v1/zenith/workouts/{workout}/cancel`: cancela un entrenamiento que se encontraba en curso.
+  - Parámetros de ruta: `workout` (UUIDv7).
+  - Cuerpo JSON: Vacío.
+  - Comportamiento: solo permitido si `status === 'in_progress'`. Establece `status = 'cancelled'`, asigna `cancelled_at = now()`, incrementa `version` y audita `zenith.workout.cancelled`. Si ya estaba completado o cancelado, responde HTTP 409 Conflict.
+  - Respuesta HTTP 200 OK con el recurso actualizado (`status: "cancelled"`).
+  - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 409.
+
+- `POST /api/v1/zenith/workouts/log`: registra un entrenamiento de fuerza pasado ya finalizado en una única llamada atómica.
+  - Cuerpo JSON: idéntico al de reemplazo de entrenamiento, pero:
+    - `started_at`: timestamp ISO 8601 obligatorio.
+    - `completed_at`: timestamp ISO 8601 obligatorio (posterior a `started_at` y duración máxima de 12 horas).
+    - `routine_id`: UUID opcional nullable.
+    - No se envía `version` (se inicializa en versión 1).
+  - Aplica `CleanCompletedWorkout`, exige al menos una serie principal completada (HTTP 422), recalcula marcas personales y audita `zenith.workout.logged`.
+  - Ejemplo de petición:
+    ```json
+    {
+      "name": "Sesión pasada de piernas",
+      "notes": "Entrenamiento de ayer",
+      "started_at": "2026-10-13T18:00:00Z",
+      "completed_at": "2026-10-13T19:15:00Z",
+      "exercises": [
+        {
+          "exercise_id": "01928df7-7000-7000-8000-000000000003",
+          "sets": [
+            {
+              "set_type": "R",
+              "set_kind": "normal",
+              "weight_kg": 100.0,
+              "reps": 5,
+              "rpe": 8.5
+            }
+          ]
+        }
+      ]
+    }
+    ```
+  - Respuesta HTTP 201 Created con el recurso `ZenithWorkout` (`status: "completed"`).
+  - Errores: HTTP 401, HTTP 403, HTTP 422.
+
+- `POST /api/v1/zenith/workouts/cardio`: registra una sesión de ejercicio cardiovascular.
+  - Cuerpo JSON:
+    - `activity_type`: obligatorio, código de actividad (`treadmill`, `running`, `cycling`, `stationary_bike`, `rowing`, `elliptical`, `walking`, `other`).
+    - `started_at`: timestamp ISO 8601 obligatorio (pasado, hasta 12 horas de antigüedad).
+    - `duration_seconds`: entero obligatorio (entre 1 y 43200 segundos [12 horas]).
+    - `distance_meters`: entero opcional nullable (metros recorridos, >= 0).
+    - `calories`: entero opcional nullable (kcal, >= 0).
+    - `average_heart_rate`: entero corto opcional nullable (ppm, entre 20 y 260).
+    - `steps`: entero opcional nullable (recuento de pasos, >= 0).
+    - `notes`: texto opcional nullable (hasta 5000 caracteres).
+  - Comportamiento:
+    - Crea la sesión con `session_type = 'cardio'`, `status = 'completed'`, nombre `"Cardio: " . etiqueta`, calcula `completed_at = started_at + duration_seconds` y persiste `zenith_cardio_details`.
+    - Audita `zenith.workout.logged` con metadatos vacíos.
+  - Ejemplo de petición:
+    ```json
+    {
+      "activity_type": "running",
+      "started_at": "2026-10-14T08:00:00Z",
+      "duration_seconds": 2100,
+      "distance_meters": 6200,
+      "calories": 380,
+      "average_heart_rate": 152,
+      "steps": 5100,
+      "notes": "Carrera matutina al aire libre"
+    }
+    ```
+  - Respuesta HTTP 201 Created con el recurso `ZenithWorkout` con su bloque `cardio` poblado:
+    ```json
+    {
+      "data": {
+        "id": "01928df7-b000-7000-8000-000000000001",
+        "session_type": "cardio",
+        "name": "Cardio: Correr",
+        "local_date": "2026-10-14",
+        "started_at": "2026-10-14T08:00:00.000000Z",
+        "completed_at": "2026-10-14T08:35:00.000000Z",
+        "duration_seconds": 2100,
+        "cardio": {
+          "activity_type": "running",
+          "duration_seconds": 2100,
+          "distance_meters": 6200,
+          "calories": 380,
+          "average_heart_rate": 152,
+          "steps": 5100
+        },
+        "status": "completed",
+        "notes": "Carrera matutina al aire libre",
+        "effort_scale": "rpe",
+        "routine_id": null,
+        "cancelled_at": null,
+        "version": 1,
+        "total_volume_kg": 0.0,
+        "completed_sets_count": 0,
+        "exercises": []
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 422.
+
+- `PUT /api/v1/zenith/workouts/{workout}/cardio`: corrige o actualiza una sesión de cardio completada existente con control de concurrencia optimista (`version`).
+  - Parámetros de ruta: `workout` (UUIDv7).
+  - Cuerpo JSON: mismos campos que la creación de cardio, añadiendo `version` (entero obligatorio `>= 1`).
+  - Comportamiento:
+    - Exige que el entrenamiento sea de tipo `"cardio"` y esté `"completed"`; en otro caso responde HTTP 409 Conflict.
+    - Valida `version`; ante discrepancia responde HTTP 409 Conflict (`WorkoutVersionConflict`).
+    - Actualiza el inicio, fin, notas y métricas en `zenith_cardio_details` e incrementa `version`. No genera auditoría.
+  - Respuesta HTTP 200 OK con el recurso actualizado.
+  - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 409, HTTP 422.
+
+- `DELETE /api/v1/zenith/workouts/{workout}`: elimina un entrenamiento completado o cancelado.
+  - Parámetros de ruta: `workout` (UUIDv7).
+  - Comportamiento:
+    - Si el entrenamiento se encuentra en curso (`status === 'in_progress'`), rechaza la petición con **HTTP 409 Conflict** (`"El entrenamiento en curso se debe cancelar antes de borrarlo."`).
+    - Elimina la sesión en cascada de la base de datos (`zenith_workouts`, ejercicios, series y detalles de cardio).
+    - Recalcula automáticamente las marcas personales de todos los ejercicios afectados (`RebuildPersonalBests`).
+    - Audita `zenith.workout.deleted` con metadatos vacíos.
+  - Respuesta HTTP 204 No Content.
+  - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 409.
+
+---
+
+### Endpoints de historial por ejercicio, marcas y estadísticas
+
+- `GET /api/v1/zenith/exercises/{exercise}/history`: historial paginado de sesiones completadas en las que participó un ejercicio específico, ordenadas por fin e id descendentes (`completed_at DESC, id DESC`).
+  - Parámetros de ruta: `exercise` (UUIDv7). Debe pertenecer a los ejercicios visibles del usuario (catálogo del sistema o propio no eliminado). Si no existe o es ajeno, responde HTTP 404.
+  - Parámetros de consulta:
+    - `per_page`: entero entre 1 y 50 (por defecto 10).
+    - `page`: número de página (entero >= 1).
+  - Comportamiento:
+    - Agrupa todas las series del ejercicio dentro de cada entrenamiento en orden de documento (incluso si el ejercicio figuraba en múltiples huecos de la misma sesión).
+    - Calcula el volumen total levantado en el ejercicio para esa sesión (`volume_kg`).
+    - Determina la mejor serie de la sesión (`best_set`) evaluando la mayor 1RM estimada (Brzycki) entre todas las series efectivas no de calentamiento con peso y repeticiones mayores que cero.
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": [
+        {
+          "workout_id": "01928df7-a000-7000-8000-000000000001",
+          "local_date": "2026-10-14",
+          "sets": [
+            {
+              "id": "01928df7-a200-7000-8000-000000000001",
+              "position": 0,
+              "weight_kg": 80.0,
+              "reps": 8,
+              "rpe": 8.0,
+              "target_rpe": 8.0,
+              "set_type": "R",
+              "set_kind": "normal",
+              "completed_at": "2026-10-14T10:15:00.000000Z",
+              "routine_set_id": "01928df7-8300-7000-8000-000000000001",
+              "drops": []
+            }
+          ],
+          "volume_kg": 640.0,
+          "best_set": {
+            "weight_kg": 80.0,
+            "reps": 8,
+            "estimated_1rm_kg": 99.31
+          }
+        }
+      ],
+      "meta": {
+        "current_page": 1,
+        "per_page": 10,
+        "total": 1,
+        "last_page": 1
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 404 (ejercicio no encontrado o no visible), HTTP 422 (paginación inválida).
+
+- `GET /api/v1/zenith/exercises/{exercise}/last`: obtiene el registro de la sesión completada más reciente en la que se ejecutó el ejercicio especificado, o `null` si el usuario aún no lo ha realizado en ningún entrenamiento completado.
+  - Parámetros de ruta: `exercise` (UUIDv7).
+  - Respuesta HTTP 200 OK con `{ "data": ZenithExerciseHistory }` o `{ "data": null }`.
+  - Errores: HTTP 401, HTTP 403, HTTP 404.
+
+- `GET /api/v1/zenith/personal-bests`: listado de las marcas personales vigentes de la cuenta obtenidas de la proyección materializada `zenith_personal_best_projections`, ordenadas alfabéticamente por nombre de ejercicio (`exercises.name`, `exercises.id`).
+  - Parámetros de consulta:
+    - `muscle`: opcional, grupo muscular (`chest`, `back`, `legs`, `shoulders`, `arms`, `core`, `other`).
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": [
+        {
+          "exercise": {
+            "id": "01928df7-7000-7000-8000-000000000001",
+            "name": "PRESS DE BANCA",
+            "muscle_code": "chest",
+            "equipment_code": "barbell",
+            "is_system": true,
+            "is_active": true
+          },
+          "max_weight_kg": 100.0,
+          "max_weight_reps": 5,
+          "max_weight_date": "2026-10-14",
+          "max_estimated_1rm_kg": 112.5,
+          "max_estimated_1rm_date": "2026-10-14",
+          "calculated_at": "2026-10-14T11:05:00.000000Z"
+        }
+      ]
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (músculo inválido).
+
+- `POST /api/v1/zenith/personal-bests/rebuild`: reconstrucción idempotente y atómica de todas las proyecciones de marcas personales de la cuenta a partir del historial completo de entrenamientos completados.
+  - Middleware: `throttle:sensitive` (límite de 6 peticiones por minuto por cuenta).
+  - Cuerpo JSON: Vacío.
+  - Comportamiento:
+    - Adquiere bloqueo pesimista `User::query()->lockForUpdate()`.
+    - Escanea todas las series de trabajo y fallo (`set_type <> 'W'`), principales (`parent_set_id IS NULL`), con `weight_kg > 0` y `reps > 0` de todas las sesiones completadas (`status = 'completed'`).
+    - Recalcula los vencedores en peso máximo levantado y en 1RM estimada (Brzycki) para cada ejercicio.
+    - Preserva identificadores existentes y fecha `calculated_at` si los valores no cambian (`isDirty() = false`).
+    - Elimina proyecciones de ejercicios que ya no dispongan de series válidas.
+    - Devuelve la lista completa y actualizada de marcas personales (`ZenithPersonalBest`).
+  - Respuesta HTTP 200 OK con `{ "data": [ZenithPersonalBest] }`.
+  - Errores: HTTP 401, HTTP 403, HTTP 429 (límite sensible superado).
+
+- `GET /api/v1/zenith/stats/summary`: resumen estadístico agregado de entrenamientos y evolución temporal para un rango de fechas locales inclusivo.
+  - Parámetros de consulta:
+    - `from`: opcional, fecha inicial `"YYYY-MM-DD"`. Por defecto: 27 días naturales antes de hoy en la zona horaria del usuario (cubriendo un ciclo de 28 días inclusivos).
+    - `to`: opcional, fecha final `"YYYY-MM-DD"`. Por defecto: hoy en la zona horaria del usuario.
+  - Restricciones: `to` debe ser posterior o igual a `from`, y el intervalo entre ambas fechas no puede superar 365 días (`from->diffInDays(to) <= 365`, es decir, máximo 366 días naturales inclusivos). Ante incumplimiento responde HTTP 422 Unprocessable Entity (`"El rango debe estar ordenado y contener como máximo 366 días."`).
+  - Comportamiento:
+    - Agrega todas las sesiones completadas con `local_date` dentro del rango.
+    - `training_days_count`: días naturales distintos en los que hubo al menos un entrenamiento (`COUNT(DISTINCT local_date)`).
+    - `total_volume_kg`: suma total de volumen de todas las series.
+    - `completed_sets_count`: suma de series principales completadas (`reps > 0`).
+    - `effective_sets_count`: suma de series principales completadas de trabajo o fallo (`reps > 0` y `set_type <> 'W'`).
+    - `total_duration_seconds`: suma de duraciones en segundos de las sesiones en el periodo (`completed_at - started_at`).
+    - `cardio_distance_meters`: distancia total acumulada en sesiones de cardio.
+    - `by_muscle`: array con el desglose de series efectivas y volumen agrupado por la instantánea de grupo muscular (`muscle_code_snapshot`).
+    - `by_week`: array con la evolución temporal agrupada de lunes a domingo mediante PostgreSQL `date_trunc('week', local_date::timestamp)::date`, conteniendo `week_start`, `workouts_count`, `training_days_count` y `total_volume_kg`.
+  - Respuesta HTTP 200 OK con el objeto `ZenithStatsSummary`.
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (rango inválido o superior a 366 días).
+
+---
+
+### Endpoints de plan semanal y plantillas
+
+El plan semanal organiza la asignación de rutinas en un ciclo recurrente de semanas (entre 1 y 12 semanas, configurado por `zenith.max_schedule_weeks`). El sistema soporta un único plan activo vigente por cuenta y un catálogo de hasta 50 plantillas reutilizables (`zenith.max_schedule_templates`).
+
+#### Estructura y formato del campo `weeks`
+
+Tanto el plan activo como las plantillas estructuran su calendario a través de la lista `weeks`:
+- Es una lista de objetos JSON cuyo número de elementos debe coincidir exactamente con `weeks_count`.
+- Cada objeto de la lista representa una semana y debe contener obligatoriamente las claves numéricas como cadenas `"0"` a `"6"`, donde:
+  - `"0"`: Domingo
+  - `"1"`: Lunes
+  - `"2"`: Martes
+  - `"3"`: Miércoles
+  - `"4"`: Jueves
+  - `"5"`: Viernes
+  - `"6"`: Sábado
+- En las peticiones de entrada (`ZenithPlanInput` y `ZenithPlanTemplateInput`), el valor de cada día puede ser el identificador UUID de una rutina propia del usuario (activa o archivada, pero no eliminada) o `null` para definir un día de descanso. No se permiten claves ajenas ni días fuera del rango 0–6.
+- En las respuestas (`ZenithPlan` y `ZenithPlanTemplate`), cada día con rutina asignada devuelve un objeto con el identificador y nombre `{ "id": UUID, "name": string }`, y los días de descanso devuelven `null`.
+
+#### Cálculo de la semana activa (`active_week_index`)
+
+El índice de la semana activa (`active_week_index`) determina qué semana del ciclo aplica a una fecha dada:
+- **Modo manual**: Si `manual_active_week` contiene un entero (`0 <= manual_active_week < weeks_count`), la rotación automática se desactiva y el sistema fija permanentemente la semana activa en ese valor.
+- **Modo automático por calendario**: Si `manual_active_week` es `null`, la semana activa se deriva dinámicamente mediante `ActiveScheduleWeek::calculate`:
+  1. Si la fecha local consultada (`date`) es anterior a la fecha de inicio del plan (`start_date`), devuelve la semana `0`.
+  2. En caso contrario, se alinea la fecha de inicio al lunes de su semana (`startOfWeek(CarbonInterface::MONDAY)`) y la fecha consultada al lunes de su correspondiente semana.
+  3. Se calcula la diferencia en días naturales entre ambos lunes y se divide de forma entera entre 7 (`intdiv`).
+  4. Al número de semanas transcurridas se le aplica la operación módulo sobre el total de semanas del plan: `(semanas_transcurridas) % weeks_count`.
+
+#### Rutas de planificación
+
+- `GET /api/v1/zenith/plan`: obtiene el plan semanal vigente del usuario autenticado.
+  - Comportamiento: Si el usuario aún no ha guardado ningún plan en base de datos, devuelve un plan predeterminado no persistido con `weeks_count: 1`, `start_date` fijado a hoy local, `manual_active_week: null`, una semana vacía con descansos (`null` de 0 a 6), `active_week_index: 0` y `updated_at: null`.
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": {
+        "weeks_count": 2,
+        "start_date": "2026-10-12",
+        "manual_active_week": null,
+        "weeks": [
+          {
+            "0": null,
+            "1": {
+              "id": "01928df7-8000-7000-8000-000000000001",
+              "name": "Torso Hipertrofia"
+            },
+            "2": null,
+            "3": {
+              "id": "01928df7-8000-7000-8000-000000000002",
+              "name": "Pierna Pesada"
+            },
+            "4": null,
+            "5": null,
+            "6": null
+          },
+          {
+            "0": null,
+            "1": {
+              "id": "01928df7-8000-7000-8000-000000000001",
+              "name": "Torso Hipertrofia"
+            },
+            "2": null,
+            "3": null,
+            "4": null,
+            "5": null,
+            "6": null
+          }
+        ],
+        "active_week_index": 0,
+        "updated_at": "2026-10-14T10:00:00.000000Z"
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403.
+
+- `PUT /api/v1/zenith/plan`: reemplaza íntegramente de forma atómica el plan semanal vigente bajo bloqueo pesimista de cuenta.
+  - Cuerpo JSON (`ZenithPlanInput`):
+    - `weeks_count`: entero obligatorio entre 1 y 12.
+    - `weeks`: array obligatorio de exactamente `weeks_count` objetos con claves de `"0"` a `"6"`.
+    - `start_date`: fecha opcional `"YYYY-MM-DD"` (por defecto conserva la fecha previa o toma hoy local).
+    - `manual_active_week`: entero opcional nullable (`0 <= manual_active_week < weeks_count`). Omitir o enviar `null` activa la rotación automática.
+  - Ejemplo de petición:
+    ```json
+    {
+      "weeks_count": 1,
+      "start_date": "2026-10-12",
+      "manual_active_week": null,
+      "weeks": [
+        {
+          "0": null,
+          "1": "01928df7-8000-7000-8000-000000000001",
+          "2": null,
+          "3": "01928df7-8000-7000-8000-000000000002",
+          "4": null,
+          "5": null,
+          "6": null
+        }
+      ]
+    }
+    ```
+  - Respuesta HTTP 200 OK con el recurso `ZenithPlan` actualizado.
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (formato incorrecto, rutina ajena, inexistente o eliminada).
+
+- `GET /api/v1/zenith/plan/day`: consulta la rutina asignada para un día específico según el plan vigente y comprueba si ya se ha completado fuerza.
+  - Parámetros de consulta:
+    - `date`: fecha opcional `"YYYY-MM-DD"` (por defecto hoy en la zona horaria del usuario).
+  - Comportamiento: Determina el día de la semana (0 domingo a 6 sábado) y la semana activa correspondiente a esa fecha, extrae la rutina programada y evalúa si existe al menos un entrenamiento completado en `zenith_workouts` con `session_type = 'strength'` y `local_date = date`.
+  - Respuesta HTTP 200 OK:
+    ```json
+    {
+      "data": {
+        "date": "2026-10-14",
+        "day_of_week": 3,
+        "active_week_index": 0,
+        "routine": {
+          "id": "01928df7-8000-7000-8000-000000000002",
+          "name": "Pierna Pesada"
+        },
+        "completed": true
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (fecha no válida).
+
+- `POST /api/v1/zenith/plan/save-as-template`: copia la estructura del plan semanal vigente actual a una nueva plantilla reutilizable.
+  - Cuerpo JSON:
+    - `name`: cadena obligatoria entre 1 y 160 caracteres (se recortan espacios en blanco automáticamente).
+  - Ejemplo de petición:
+    ```json
+    {
+      "name": "Fuerza 2 días base"
+    }
+    ```
+  - Comportamiento: Si no existe plan persistido, crea una plantilla vacía de 1 semana. Valida no superar el límite de 50 plantillas activas.
+  - Respuesta HTTP 201 Created con el recurso `ZenithPlanTemplate`:
+    ```json
+    {
+      "data": {
+        "id": "01928df7-c000-7000-8000-000000000001",
+        "name": "Fuerza 2 días base",
+        "weeks_count": 1,
+        "assigned_days_count": 2,
+        "weeks": [
+          {
+            "0": null,
+            "1": {
+              "id": "01928df7-8000-7000-8000-000000000001",
+              "name": "Torso Hipertrofia"
+            },
+            "2": null,
+            "3": {
+              "id": "01928df7-8000-7000-8000-000000000002",
+              "name": "Pierna Pesada"
+            },
+            "4": null,
+            "5": null,
+            "6": null
+          }
+        ],
+        "created_at": "2026-10-14T10:00:00.000000Z",
+        "updated_at": "2026-10-14T10:00:00.000000Z"
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (nombre inválido o límite de 50 plantillas superado).
+
+- `GET /api/v1/zenith/plan-templates`: lista resumida de todas las plantillas del usuario ordenadas alfabéticamente por nombre e identificador (`name ASC, id ASC`).
+  - Respuesta HTTP 200 OK con un array de resúmenes (`ZenithPlanTemplateSummary`, sin incluir el array detallado `weeks`):
+    ```json
+    {
+      "data": [
+        {
+          "id": "01928df7-c000-7000-8000-000000000001",
+          "name": "Fuerza 2 días base",
+          "weeks_count": 1,
+          "assigned_days_count": 2,
+          "created_at": "2026-10-14T10:00:00.000000Z",
+          "updated_at": "2026-10-14T10:00:00.000000Z"
+        }
+      ]
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403.
+
+- `POST /api/v1/zenith/plan-templates`: crea una nueva plantilla de entrenamiento directamente.
+  - Cuerpo JSON (`ZenithPlanTemplateInput`):
+    - `name`: cadena obligatoria entre 1 y 160 caracteres.
+    - `weeks_count`: entero obligatorio entre 1 y 12.
+    - `weeks`: lista obligatoria de `weeks_count` objetos con claves `"0"` a `"6"`.
+  - Ejemplo de petición:
+    ```json
+    {
+      "name": "Torso Pierna 4 días",
+      "weeks_count": 1,
+      "weeks": [
+        {
+          "0": null,
+          "1": "01928df7-8000-7000-8000-000000000001",
+          "2": "01928df7-8000-7000-8000-000000000002",
+          "3": null,
+          "4": "01928df7-8000-7000-8000-000000000001",
+          "5": "01928df7-8000-7000-8000-000000000002",
+          "6": null
+        }
+      ]
+    }
+    ```
+  - Respuesta HTTP 201 Created con el recurso `ZenithPlanTemplate`.
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (límite alcanzado, nombre o rutina no válida).
+
+- `GET /api/v1/zenith/plan-templates/{template}`: obtiene el detalle completo de una plantilla específica, incluyendo su estructura de semanas.
+  - Parámetros de ruta: `template` (UUIDv7).
+  - Respuesta HTTP 200 OK con el recurso `ZenithPlanTemplate`.
+  - Errores: HTTP 401, HTTP 403, HTTP 404 (si no existe o pertenece a otro usuario).
+
+- `PUT /api/v1/zenith/plan-templates/{template}`: reemplaza el nombre y la estructura completa de una plantilla existente.
+  - Parámetros de ruta: `template` (UUIDv7).
+  - Cuerpo JSON: `ZenithPlanTemplateInput` (`name`, `weeks_count`, `weeks`).
+  - Respuesta HTTP 200 OK con el recurso `ZenithPlanTemplate` actualizado.
+  - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 422.
+
+- `DELETE /api/v1/zenith/plan-templates/{template}`: elimina una plantilla de entrenamiento de forma lógica (`soft delete`).
+  - Parámetros de ruta: `template` (UUIDv7).
+  - Comportamiento: Establece `deleted_at = now()`. La plantilla eliminada lógicamente deja de computar para el límite máximo de 50 plantillas.
+  - Respuesta HTTP 204 No Content.
+  - Errores: HTTP 401, HTTP 403, HTTP 404.
+
+- `POST /api/v1/zenith/plan-templates/{template}/apply`: aplica la plantilla sobre el plan semanal vigente de la cuenta.
+  - Parámetros de ruta: `template` (UUIDv7).
+  - Cuerpo JSON:
+    - `start_date`: fecha opcional `"YYYY-MM-DD"` para el inicio del ciclo (por defecto hoy local).
+  - Ejemplo de petición:
+    ```json
+    {
+      "start_date": "2026-10-14"
+    }
+    ```
+  - Comportamiento: Copia el número de semanas y las rutinas asignadas al plan vigente con `kind = 'active'`, resetea `manual_active_week = null` y fija `start_date`.
+  - Respuesta HTTP 200 OK con el recurso `ZenithPlan` actualizado.
+  - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 422 (fecha no válida).
+
+---
+
+### Endpoints de justificantes y racha
+
+La racha reproduce las reglas de la aplicación actual con una diferencia deliberada: la fecha de cada entrenamiento es su día local de inicio (`local_date`), no la fecha de creación del registro.
+
+#### Reglas de cálculo de la racha paso a paso
+
+El cálculo se ejecuta en memoria mediante `StreakCalculator` a partir de consultas acotadas y se rige por las siguientes reglas:
+
+1. **Días entrenados (`trained`)**: se consideran exclusivamente entrenamientos completados (`status = 'completed'`) de fuerza (`session_type = 'strength'`). Se ignoran sesiones canceladas, en curso y de tipo cardio. La fecha computada para cada entrenamiento es estrictamente su día local de inicio (`local_date`), tomando los días naturales únicos hasta la fecha local de hoy inclusive (`local_date <= today`).
+2. **Días protegidos (`protected`)**: se obtienen los justificantes registrados en `zenith_streak_protections` hasta hoy inclusive (`protected_date <= today`). Si un mismo día coincide un entrenamiento completado y un justificante, el entrenamiento prevalece y el día no se computa como protegido (`protected = array_diff_key(protections, trained)`).
+3. **Objetivo semanal y semanas naturales**: las semanas se agrupan de lunes a domingo mediante `startOfWeek(CarbonInterface::MONDAY)`. El objetivo base semanal es el valor de `weekly_workout_goal` configurado en los ajustes del usuario (mínimo 1, por defecto 4).
+4. **Objetivo efectivo de la semana (`effective_target`)**: cada día protegido en la semana reduce el objetivo semanal en 1, hasta un mínimo de 0: `effective_target = max(0, weekly_goal - protected_days)`.
+5. **Semana completada (`completed`) y semana puente (`bridge`)**: una semana se considera completada si los días entrenados alcanzan o superan el objetivo efectivo (`training_days >= effective_target`) o si constituye una semana puente.
+   - Una **semana puente** (`bridge`) se produce cuando el objetivo efectivo es 0 y los días entrenados son 0 (`effective_target === 0 && training_days === 0`, por ejemplo una semana completa cubierta por justificantes de enfermedad o vacaciones).
+   - La semana puente mantiene la continuidad de la racha evitando que se interrumpa, pero **no suma** como semana completada ni a la racha actual (`current_weeks`) ni al récord histórico (`best_weeks`).
+6. **Semana viva (`alive`)**: para la semana actual en curso, se calculan:
+   - Entrenamientos necesarios: `needed = max(0, effective_target - training_days)`.
+   - Días restantes con oportunidad de entrenar: `remaining_days = 7 - día_semana_iso - (hoy entrenado o protegido ? 1 : 0) + 1`.
+   - La semana está viva (`alive = true`) si `needed <= remaining_days`. Si los entrenamientos necesarios superan los días restantes, la semana no se puede salvar (`alive = false`) y la racha actual se considera rota.
+7. **Racha de días y de semanas (`current_days` y `current_weeks`)**:
+   - Si la semana actual no está viva (`alive = false`), la racha actual se reinicia: `current_days = 0` y `current_weeks = 0`.
+   - Si la semana actual está viva (`alive = true`):
+     - Comienza acumulando los días entrenados de la semana en curso (`current_days = training_days`). Si la semana actual ya está completada y no es puente, suma `current_weeks = 1`; si no, `0`.
+     - Recorre retrospectivamente las semanas anteriores (hacia atrás semana a semana): mientras la semana precedente esté completada (`completed = true`), suma sus días entrenados a `current_days` y, si no fue semana puente (`!bridge`), suma 1 a `current_weeks`. El recorrido se detiene en cuanto encuentra la primera semana incompleta.
+8. **Mejor racha histórica de semanas (`best_weeks`)**:
+   - Evalúa cronológicamente todas las semanas desde la primera fecha con actividad registrada (`trained` o `protected`) hasta la semana actual.
+   - Para cada semana: si no está completada, la racha consecutiva se pone a cero (`chain = 0`); si está completada y no es puente, se incrementa (`chain++`); si es puente, se preserva el valor acumulado sin incrementarlo.
+   - `best_weeks` toma el máximo valor alcanzado por `chain` en todo el historial.
+
+#### Rutas de justificantes y racha
+
+- `GET /api/v1/zenith/streak`: obtiene el estado completo de la racha y el desglose de la semana en curso.
+  - Respuesta HTTP 200 OK (`ZenithStreak`):
+    ```json
+    {
+      "data": {
+        "today": "2026-10-14",
+        "weekly_goal": 4,
+        "current_days": 5,
+        "current_weeks": 2,
+        "best_weeks": 3,
+        "current_week": {
+          "week_start": "2026-10-12",
+          "training_days": 1,
+          "protected_days": 1,
+          "effective_target": 3,
+          "needed": 2,
+          "remaining_days": 5,
+          "completed": false,
+          "bridge": false,
+          "alive": true,
+          "days": [
+            {
+              "date": "2026-10-12",
+              "trained": true,
+              "protected": false,
+              "future": false
+            },
+            {
+              "date": "2026-10-13",
+              "trained": false,
+              "protected": true,
+              "future": false
+            },
+            {
+              "date": "2026-10-14",
+              "trained": false,
+              "protected": false,
+              "future": false
+            },
+            {
+              "date": "2026-10-15",
+              "trained": false,
+              "protected": false,
+              "future": true
+            },
+            {
+              "date": "2026-10-16",
+              "trained": false,
+              "protected": false,
+              "future": true
+            },
+            {
+              "date": "2026-10-17",
+              "trained": false,
+              "protected": false,
+              "future": true
+            },
+            {
+              "date": "2026-10-18",
+              "trained": false,
+              "protected": false,
+              "future": true
+            }
+          ]
+        }
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403.
+
+- `GET /api/v1/zenith/streak-protections`: lista los justificantes del usuario en orden descendente por fecha.
+  - Parámetros de consulta:
+    - `from`: fecha opcional `"YYYY-MM-DD"`. Por defecto: 89 días naturales antes de `to` (cubriendo 90 días inclusivos).
+    - `to`: fecha opcional `"YYYY-MM-DD"`. Por defecto: hoy en la zona horaria del usuario.
+  - Restricciones: `to` debe ser mayor o igual a `from`, y la diferencia máxima permitida entre ambas fechas es de 399 días naturales (máximo 400 días inclusivos). Ante incumplimiento responde HTTP 422.
+  - Respuesta HTTP 200 OK con un array de `ZenithStreakProtection`:
+    ```json
+    {
+      "data": [
+        {
+          "id": "01928df7-d000-7000-8000-000000000001",
+          "date": "2026-10-13",
+          "reason": "sick",
+          "notes": "Reposo por gripe",
+          "created_at": "2026-10-13T10:00:00.000000Z",
+          "updated_at": "2026-10-13T10:00:00.000000Z"
+        }
+      ]
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403, HTTP 422.
+
+- `PUT /api/v1/zenith/streak-protections/{date}`: crea o actualiza un justificante para una fecha específica (máximo uno por día).
+  - Parámetros de ruta: `date` (fecha `"YYYY-MM-DD"`, restringida entre `1900-01-01` y hoy local + 366 días).
+  - Cuerpo JSON (`ZenithStreakProtectionInput`):
+    - `reason`: obligatorio, uno de los motivos admitidos: `'sick'` (enfermedad), `'vacation'` (vacaciones), `'personal'` (asuntos personales), `'other'` (otros).
+    - `notes`: cadena opcional nullable (hasta 500 caracteres). Al actualizar un justificante existente, omitir el campo conserva la nota previa; enviar `null` la borra.
+  - Ejemplo de petición:
+    ```json
+    {
+      "reason": "sick",
+      "notes": "Reposo por gripe"
+    }
+    ```
+  - Respuesta: HTTP 201 Created si la protección no existía previamente, o HTTP 200 OK si se actualizó una existente, con el recurso `ZenithStreakProtection`.
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (fecha fuera de límites o motivo no válido).
+
+- `DELETE /api/v1/zenith/streak-protections/{date}`: elimina el justificante de una fecha específica.
+  - Parámetros de ruta: `date` (fecha `"YYYY-MM-DD"`).
+  - Respuesta HTTP 204 No Content.
+  - Errores: HTTP 401, HTTP 403, HTTP 404 (si no existe justificante para esa fecha), HTTP 422 (formato de fecha no válido).
+
+---
+
+### Endpoints de logros
+
+Los logros son provisionales: el propietario quiere rediseñarlos. Su progreso se deriva del historial y la tabla solo guarda cuándo se alcanzó cada nivel, así que cambiar las definiciones no exige migrar datos.
+
+#### Catálogo y métricas de logros
+
+Las definiciones y niveles residen en `config/zenith.php`:
+- `iron_baptism` (Legión Zenith): métrica `sessions_total` (total de entrenamientos completados, tanto fuerza como cardio), niveles `[1, 10, 50, 100, 500]`.
+- `ton_club` (Leviatán del Volumen): métrica `max_session_volume_kg` (mayor volumen total acumulado en una única sesión de fuerza completada), niveles `[2500, 5000, 10000, 20000]`.
+- `pr_slayer` (Rompe-Límites): métrica `personal_bests_beaten` (conteo histórico de mejoras de récord en peso máximo o 1RM estimada evaluadas sesión a sesión, acotando repeticiones a 30), niveles `[1, 10, 50, 100, 250]`.
+- `weekly_fire` (Fuego Semanal): métrica `weekly_streak_best` (mejor racha histórica de semanas consecutivas completadas), niveles `[4, 12, 24, 52]`.
+- `heavy_titan` (Titán del Hierro): métrica `max_weight_lifted_kg` (mayor peso individual levantado en cualquier serie de trabajo o fallo de fuerza), niveles `[40, 80, 120, 160, 200]`.
+- `iron_forge` (Forja de Hierro): métrica `completed_sets_total` (suma total de series principales completadas en sesiones de fuerza), niveles `[100, 500, 1000, 2500, 5000]`.
+
+#### Relación entre `GET /achievements` y `POST /achievements/sync`
+
+- `GET /api/v1/zenith/achievements`: endpoint de **solo lectura**. Calcula en tiempo real el valor de cada métrica derivada del historial del usuario (`value`), determina qué nivel le correspondería en base a los umbrales configurados (`level`), y lista qué niveles ya han sido concedidos y persistidos formalmente en `zenith_achievements` (`unlocked`). No modifica la base de datos ni persiste niveles.
+- `POST /api/v1/zenith/achievements/sync`: endpoint mutante de **sincronización idempotente**. Ejecuta la misma evaluación que el `GET`, identifica qué niveles alcanzados (`1 <= level`) aún no existen en `zenith_achievements`, y los persiste en una transacción bajo bloqueo de cuenta con `achieved_at = now()->startOfSecond()` y `context = ['tier' => tier]`.
+  - La concesión es estrictamente aditiva: **nunca revoca ni degrada niveles concedidos** si las métricas disminuyen posteriormente en el historial (por ejemplo, si el usuario elimina sesiones de entrenamiento o su racha se interrumpe).
+  - Devuelve en `data` la lista completa de logros y en `meta.newly_unlocked` el array con los niveles recién persistidos en la llamada.
+
+#### Rutas de logros
+
+- `GET /api/v1/zenith/achievements`: consulta el progreso y estado de todos los logros configurados.
+  - Respuesta HTTP 200 OK con un array de `ZenithAchievement`:
+    ```json
+    {
+      "data": [
+        {
+          "code": "iron_baptism",
+          "name": "Legión Zenith",
+          "metric": "sessions_total",
+          "value": 3,
+          "tiers": [1, 10, 50, 100, 500],
+          "level": 1,
+          "next_tier": 10,
+          "unlocked": [
+            {
+              "level": 1,
+              "tier": 1,
+              "achieved_at": "2026-10-14T10:00:00.000000Z"
+            }
+          ]
+        },
+        {
+          "code": "ton_club",
+          "name": "Leviatán del Volumen",
+          "metric": "max_session_volume_kg",
+          "value": 3200.0,
+          "tiers": [2500, 5000, 10000, 20000],
+          "level": 1,
+          "next_tier": 5000,
+          "unlocked": []
+        }
+      ]
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403.
+
+- `POST /api/v1/zenith/achievements/sync`: sincroniza de forma idempotente y persiste los nuevos niveles alcanzados.
+  - Cuerpo JSON: Vacío.
+  - Respuesta HTTP 200 OK con el listado completo y la relación de niveles recién otorgados:
+    ```json
+    {
+      "data": [
+        {
+          "code": "iron_baptism",
+          "name": "Legión Zenith",
+          "metric": "sessions_total",
+          "value": 3,
+          "tiers": [1, 10, 50, 100, 500],
+          "level": 1,
+          "next_tier": 10,
+          "unlocked": [
+            {
+              "level": 1,
+              "tier": 1,
+              "achieved_at": "2026-10-14T10:00:00.000000Z"
+            }
+          ]
+        },
+        {
+          "code": "ton_club",
+          "name": "Leviatán del Volumen",
+          "metric": "max_session_volume_kg",
+          "value": 3200.0,
+          "tiers": [2500, 5000, 10000, 20000],
+          "level": 1,
+          "next_tier": 5000,
+          "unlocked": [
+            {
+              "level": 1,
+              "tier": 2500,
+              "achieved_at": "2026-10-14T11:00:00.000000Z"
+            }
+          ]
+        }
+      ],
+      "meta": {
+        "newly_unlocked": [
+          {
+            "code": "ton_club",
+            "level": 1,
+            "tier": 2500
+          }
+        ]
+      }
+    }
+    ```
+  - Errores: HTTP 401, HTTP 403.
+
+---
+
 ## Recorrido manual de la Fase 8.1 desde la consola de pruebas
 
 Para verificar de forma interactiva en la consola de pruebas (`http://localhost:8000/console`) el funcionamiento de ajustes, catálogo de ejercicios, rutinas con alternativas y series descendentes, concurrencia y registro de peso corporal:
@@ -1596,3 +2788,89 @@ Para verificar de forma interactiva en la consola de pruebas (`http://localhost:
    - Regresar a la vista **Zenith · Ejercicios**, localizar ese ejercicio propio que ahora está en uso dentro de la rutina y pulsar "Eliminar".
    - Confirmar el diálogo en pantalla.
    - **Resultado esperado**: Respuesta HTTP 200 OK. El backend detecta que el ejercicio está en uso en `zenith_routine_slot_options` e impide su eliminación, archivándolo automáticamente con `is_active = false`. La consola muestra el aviso indicando que el ejercicio está en uso en rutinas y ha sido archivado en lugar de eliminarse, pasando su distintivo a "Archivado". En esa fila el usuario puede pulsar "Recuperar" o "Archivar" para alternar su estado.
+
+---
+
+## Recorrido manual de la Fase 8.2 desde la consola de pruebas
+
+Para verificar de forma interactiva en la consola de pruebas (`http://localhost:8000/console`) el funcionamiento de los entrenamientos de fuerza, series descendentes, concurrencia, finalización con marcas batidas, historial, cardio y estadísticas:
+
+1. **Empezar una sesión desde una rutina**:
+   - Iniciar sesión en la consola con un usuario que tenga concedida y activada la aplicación `zenith`.
+   - Navegar a la vista **Zenith · Entrenar**.
+   - En el formulario para empezar entrenamiento, seleccionar en el desplegable de rutina base la rutina `Torso fuerza e hipertrofia`.
+   - Enviar el formulario para iniciar la sesión.
+   - **Resultado esperado**: Notificación de éxito HTTP 201 Created. La llamada `POST /api/v1/zenith/workouts` precarga el documento completo con los ejercicios, las series planificadas y los descensos vacíos, estableciendo la versión inicial en 1 y el estado en curso. El editor de entrenamiento se despliega en pantalla mostrando los bloques de ejercicios.
+   - Si se intentara iniciar otra sesión simultáneamente, la API respondería HTTP 409 Conflict con el identificador del entrenamiento en curso.
+
+2. **Anotar series (una descendente con un descenso) y pulsar "Guardar"**:
+   - En la vista **Zenith · Entrenar**, dentro del editor de la sesión en curso:
+     - En el primer ejercicio (`PRESS DE BANCA`), rellenar la primera serie regular: teclear un peso de `85 kg`, `8` repeticiones y un RPE de `8,0`.
+     - En el segundo ejercicio (`REMO CON BARRA`), en la serie descendente: teclear en la serie principal un peso de `75 kg`, `10` repeticiones y un RPE de `10,0`. En su descenso asociado, teclear un peso de `55 kg`, `6` repeticiones y un RPE de `10,0`.
+     - Dejar el resto de series planificadas sin repeticiones anotadas.
+   - Pulsar el botón **Guardar**.
+   - **Resultado esperado**: Notificación de éxito HTTP 200 OK. La llamada `PUT /api/v1/zenith/workouts/{workout}` persiste el documento completo, conservando los identificadores de ejercicios, series y descensos, fijando la fecha de completado en las series con repeticiones anotadas e incrementando la versión a 2.
+
+3. **Pulsar "Terminar" y ver las marcas batidas**:
+   - En la vista **Zenith · Entrenar**, pulsar el botón **Terminar**.
+   - **Resultado esperado**: Notificación de éxito HTTP 200 OK. La llamada `POST /api/v1/zenith/workouts/{workout}/complete` ejecuta la limpieza del entrenamiento: elimina las series principales que quedaron sin repeticiones, elimina los descensos vacíos, reordena de forma contigua las posiciones desde 0, cambia el estado a completado y actualiza las marcas personales en la base de datos.
+   - El bloque de marcas personales batidas se despliega en la interfaz, mostrando los nuevos récords conseguidos en la sesión (peso máximo y 1RM estimada superados para `PRESS DE BANCA` y `REMO CON BARRA`).
+
+4. **Ver la sesión en el historial con "Ver"**:
+   - Navegar a la vista **Zenith · Historial**.
+   - La tabla de historial muestra las sesiones completadas ordenadas descendentemente por fecha y hora de finalización, reflejando el entrenamiento de fuerza recién concluido con su duración, volumen total y series completadas.
+   - En la fila correspondiente a esa sesión, pulsar el botón **Ver**.
+   - **Resultado esperado**: Se abre el panel con el detalle completo de la sesión (`GET /api/v1/zenith/workouts/{workout}`), mostrando cada ejercicio realizado, sus series efectivas y el descenso completado.
+
+5. **Registrar un cardio**:
+   - En la misma vista **Zenith · Historial**, situarse en el formulario para registrar cardio.
+   - Seleccionar la actividad `Correr`, fijar la fecha y hora de inicio de hoy a las `08:00`, teclear una duración de `35` minutos, una distancia de `6,20` km, `380` calorías, `152` pulsaciones medias y `5100` pasos.
+   - Enviar el formulario.
+   - **Resultado esperado**: Notificación de éxito HTTP 201 Created. La llamada `POST /api/v1/zenith/workouts/cardio` almacena la sesión con tipo cardio y estado completado. El listado de historial se actualiza de inmediato mostrando la nueva fila de cardio con su distancia y duración.
+
+6. **Ver el resumen y la tabla de marcas**:
+   - Navegar a la vista **Zenith · Marcas y estadísticas**.
+   - En la parte superior, la llamada `GET /api/v1/zenith/stats/summary` presenta el resumen estadístico con el total de sesiones de fuerza y cardio, los días entrenados, el volumen total acumulado en kilogramos, las series efectivas, la duración total y la distancia de cardio (`6,20 km`), junto con los desgloses por grupo muscular y evolución semanal.
+   - En la sección inferior, la tabla de marcas muestra los récords vigentes por ejercicio (`GET /api/v1/zenith/personal-bests`), detallando para cada uno el peso máximo alcanzado (con sus repeticiones y fecha) y la 1RM estimada (calculada mediante la fórmula de Brzycki) con su fecha respectiva.
+
+7. **Pulsar "Reconstruir marcas"**:
+   - En la vista **Zenith · Marcas y estadísticas**, pulsar el botón **Reconstruir marcas**.
+   - **Resultado esperado**: Notificación de éxito HTTP 200 OK. La llamada `POST /api/v1/zenith/personal-bests/rebuild` adquiere bloqueo exclusivo sobre la cuenta, analiza íntegramente todas las series de todos los entrenamientos completados, recalcula de forma idempotente las marcas de cada ejercicio y actualiza la proyección en base de datos. La tabla de marcas en pantalla se recarga confirmando que todos los récords coinciden con el historial de sesiones.
+
+---
+
+## Recorrido manual de la Fase 8.3 desde la consola de pruebas
+
+Para verificar de forma interactiva en la consola de pruebas (`http://localhost:8000/console`) el funcionamiento del plan semanal, plantillas reutilizables, justificantes de racha y logros:
+
+1. **Asignar rutinas a dos días y "Guardar plan"**:
+   - Iniciar sesión en la consola con un usuario que disponga de la aplicación `zenith` concedida y activada.
+   - Navegar a la vista **Zenith · Plan semanal**.
+   - En el formulario del plan de entrenamiento, escribir en número de semanas `1`.
+   - En la tabla de planificación, seleccionar en el desplegable del martes la rutina `Torso Hipertrofia` y en el desplegable del jueves la rutina `Torso Fuerza e Hipertrofia`. Dejar el resto de días sin rutina seleccionada (días de descanso).
+   - Pulsar el botón **Guardar plan**.
+   - **Resultado esperado**: Notificación de éxito HTTP 200 OK. La llamada `PUT /api/v1/zenith/plan` almacena el plan vigente asignando las rutinas a los dos días indicados y estableciendo el resto como descanso.
+
+2. **Ver "Hoy"**:
+   - En la misma vista **Zenith · Plan semanal**, observar la tarjeta **Hoy**.
+   - **Resultado esperado**: Notificación de éxito HTTP 200 OK. La llamada `GET /api/v1/zenith/plan/day` muestra la fecha de hoy, la rutina programada para el día actual según la rotación activa y el estado indicando si ya se ha completado algún entrenamiento de fuerza en la fecha local.
+
+3. **"Guardar como plantilla" y "Aplicar"**:
+   - En la vista **Zenith · Plan semanal**, en el campo de texto para plantilla junto al guardado, teclear `Ciclo de 2 días de fuerza`.
+   - Pulsar el botón **Guardar como plantilla**.
+   - **Resultado esperado**: Notificación de éxito HTTP 201 Created. La llamada `POST /api/v1/zenith/plan/save-as-template` genera una copia independiente del plan vigente. La nueva plantilla figura en la tabla "Plantillas de plan" con 1 semana y 2 días asignados.
+   - A continuación, en la fila correspondiente a esa plantilla en la tabla, pulsar el botón **Aplicar**.
+   - **Resultado esperado**: Notificación de éxito HTTP 200 OK. La llamada `POST /api/v1/zenith/plan-templates/{template}/apply` aplica la plantilla sobre el plan activo, fija la semana manual en automática y toma como fecha de inicio el día de hoy.
+
+4. **Registrar un justificante y ver cómo cambia el objetivo de la semana**:
+   - Navegar a la vista **Zenith · Racha**.
+   - En el bloque superior, comprobar el objetivo semanal configurado (por ejemplo `4` días) y el panel de la semana actual con las casillas de lunes a domingo y los indicadores de entrenamientos hechos, pendientes y días restantes.
+   - En el formulario para registrar un justificante, seleccionar la fecha de ayer (o de hoy si no se ha entrenado), seleccionar en motivo `Enfermedad (sick)` y en nota escribir `Gripe estacional`.
+   - Enviar el formulario para registrar el justificante.
+   - **Resultado esperado**: Notificación de éxito HTTP 201 Created. La llamada `PUT /api/v1/zenith/streak-protections/{date}` guarda la protección. En el bloque de la semana actual, la casilla del día pasa a estar marcada como protegida, el objetivo efectivo semanal disminuye de 4 a 3 días y la cifra de entrenamientos que faltan se reduce en 1, manteniendo viva la racha.
+
+5. **"Comprobar logros"**:
+   - Navegar a la vista **Zenith · Logros**.
+   - La tabla muestra la lista de logros configurados con el valor actual de cada métrica obtenido a partir del historial y los niveles alcanzados.
+   - Pulsar el botón **Comprobar logros**.
+   - **Resultado esperado**: Notificación de éxito HTTP 200 OK. La llamada `POST /api/v1/zenith/achievements/sync` guarda de forma idempotente en la base de datos los niveles alcanzados que aún no estuvieran concedidos a la cuenta y muestra el aviso con los nuevos niveles desbloqueados.

@@ -1,0 +1,88 @@
+<?php
+
+namespace Zenith\Workouts\Http;
+
+use Illuminate\Http\Request;
+use Zenith\Shared\Http\Validation;
+
+class ValidateWorkoutDocument
+{
+    /** @return list<mixed> */
+    public static function timestamp(bool $required = false): array
+    {
+        return [$required ? 'required' : 'sometimes', 'date', 'regex:/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/'];
+    }
+
+    /** @return array<string, mixed> */
+    public function execute(Request $request, bool $replacing): array
+    {
+        if (is_string($request->input('name'))) {
+            $request->merge(['name' => trim($request->input('name'))]);
+        }
+        $rules = [
+            'name' => ['required', 'string', 'min:1', 'max:200'],
+            'notes' => ['sometimes', 'nullable', 'string', 'max:5000'],
+            'started_at' => self::timestamp(! $replacing),
+            'exercises' => ['present', 'array', 'list', 'max:'.min(32767, (int) config('zenith.max_exercises_per_workout'))],
+            'exercises.*' => ['required', 'array'],
+            'exercises.*.id' => ['sometimes', 'uuid'],
+            'exercises.*.exercise_id' => ['required', 'uuid'],
+            'exercises.*.notes' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            'exercises.*.sets' => ['present', 'array', 'list', 'max:'.min(32767, (int) config('zenith.max_sets_per_exercise'))],
+            'exercises.*.sets.*' => ['present', 'array'],
+            'exercises.*.sets.*.id' => ['sometimes', 'uuid'],
+            'exercises.*.sets.*.set_type' => ['required', 'string', 'in:W,R,F'],
+            'exercises.*.sets.*.set_kind' => ['required', 'string', 'in:normal,dropset'],
+            'exercises.*.sets.*.completed_at' => ['nullable', ...self::timestamp()],
+            'exercises.*.sets.*.drops' => ['sometimes', 'array', 'list', 'max:'.min(32767, (int) config('zenith.max_drops_per_set'))],
+            'exercises.*.sets.*.drops.*' => ['present', 'array'],
+            'exercises.*.sets.*.drops.*.id' => ['sometimes', 'uuid'],
+        ];
+        foreach (['exercises.*.sets.*', 'exercises.*.sets.*.drops.*'] as $prefix) {
+            $rules[$prefix.'.weight_kg'] = ['sometimes', 'nullable', Validation::number(2, 0, 9999.99)];
+            $rules[$prefix.'.reps'] = ['sometimes', 'nullable', Validation::integer(), 'integer', 'min:0', 'max:1000'];
+            foreach (['rpe', 'target_rpe'] as $field) {
+                $rules[$prefix.'.'.$field] = ['sometimes', 'nullable', Validation::number(1, 0, 10)];
+            }
+        }
+        if ($replacing) {
+            $rules['version'] = ['required', Validation::integer(), 'integer', 'min:1'];
+        } else {
+            $rules['completed_at'] = self::timestamp(true);
+            $rules['routine_id'] = ['sometimes', 'nullable', 'uuid'];
+        }
+        $data = $request->validate($rules, [...Validation::messages(), 'date' => 'El campo :attribute debe ser una fecha-hora ISO 8601 válida.']);
+        $data['exercises'] ??= [];
+        foreach ($data['exercises'] as $ei => &$exercise) {
+            foreach (['id', 'exercise_id'] as $field) {
+                if (isset($exercise[$field])) {
+                    $exercise[$field] = strtolower($exercise[$field]);
+                }
+            }
+            $exercise['sets'] ??= [];
+            foreach ($exercise['sets'] as $si => &$set) {
+                if (isset($set['id'])) {
+                    $set['id'] = strtolower($set['id']);
+                }
+                $set['drops'] ??= [];
+                // Like routine series, empty drop objects can be omitted by validated().
+                $sent = $request->input("exercises.{$ei}.sets.{$si}.drops");
+                foreach (is_array($sent) ? array_keys($sent) : [] as $di) {
+                    $set['drops'][$di] ??= [];
+                }
+                ksort($set['drops']);
+                $set['drops'] = array_values($set['drops']);
+                foreach ($set['drops'] as &$drop) {
+                    if (isset($drop['id'])) {
+                        $drop['id'] = strtolower($drop['id']);
+                    }
+                }
+                unset($drop);
+            }
+            unset($set);
+        }
+        unset($exercise);
+
+        return $data;
+    }
+}

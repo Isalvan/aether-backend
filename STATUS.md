@@ -42,8 +42,8 @@ Se incorporan las preferencias comunes de la cuenta (idioma, zona horaria y tema
 - **Entrega 7.0**: verificada localmente; pendiente de integración en `main`.
 - **Fase 6**: integrada; el despliegue público queda para cuando el propietario contrate un VPS.
 - **Fase 7 (Flowt)**: entregas 7.1 a 7.5 según `PLAN.md`. Decisiones pendientes del propietario en `docs/flowt/inventario-legacy.md`.
-- **Fase 8 (Zenith)**: en un stack de ramas separado del de Flowt, desde `main`. 8.1 verificada (issue #33); 8.2 entrenamientos y marcas (en curso, issue #34); 8.3 planificación, racha y logros; 8.4 importador.
-- **Fase 9**: Ecosistema (incluye las penalizaciones entre Zenith y Flowt).
+- **Fase 8 (Zenith)**: en un stack de ramas separado del de Flowt, desde `main`. 8.1 verificada (issue #33, PR #35); 8.2 entrenamientos, marcas y estadísticas verificada (issue #34), apilada sobre la 8.1; 8.3 plan semanal, racha y logros verificada (issue #38, PR #40); 8.4 importador verificada con datos sintéticos (issue #41), apilada sobre la 8.3. Con ella queda completa la fase 8; la importación de los datos reales la decide el propietario.
+- **Fase 9**: Ecosistema. 9.1 cumplimiento semanal de Zenith verificada (issue #48), apilada sobre la 8.4; plan y decisiones del propietario en [docs/ecosistema/plan-fase-9.md](docs/ecosistema/plan-fase-9.md). Las multas en Flowt (9.2 y 9.3) necesitan la fusión de los dos stacks.
 - El middleware `app.access` todavía no protege rutas reales (llegará con la 7.1).
 
 ## Diferencias y riesgos vigentes
@@ -55,6 +55,47 @@ Se incorporan las preferencias comunes de la cuenta (idioma, zona horaria y tema
 4. **Trampa de `REDIS_HOST` en entorno local**: Si `.env` define `REDIS_HOST` dos veces (por ejemplo, manteniendo el bloque por defecto de Laravel con `127.0.0.1` al final), el health devuelve 503 y las sesiones fallan en el contenedor. Debe mantenerse un único `REDIS_HOST=redis`.
 
 ## Verificaciones
+
+### Entrega 9.1 de cumplimiento semanal (verificación local 2026-10-14)
+
+Verificación en Docker desde la rama `feat/48/fase-9-1-cumplimiento-semanal` (issue #48), apilada sobre la 8.4 de Zenith:
+- **Pest**: 1481 pruebas y 8557 aserciones, todas pasan. **Larastan nivel 5**: sin errores. **Pint**: correcto.
+- **Reglas del propietario cubiertas por pruebas**: objetivo = días del plan activo de esa semana (sin plan, 0) y solo cuentan los entrenamientos de fuerza, también en la racha; el ajuste `weekly_workout_goal` se elimina por duplicado; objetivo fijado el lunes y cambios desde la semana siguiente; justificantes; déficit por imposibilidad y al vencer (lunes siguiente, 23:59:59); resolución retroactiva sin límite; idempotencia de los eventos; aislamiento entre cuentas; zona horaria y cambio de hora.
+- **Corregido al integrar**: una prueba comparaba el modelo en memoria con el releído de la base.
+- **No verificado**: en el navegador (la base de desarrollo está en el stack de Flowt).
+- **Estado de entrega**: verificada localmente; rama apilada pendiente de revisión.
+
+### Entrega 8.4 de Zenith (verificación local 2026-10-14)
+
+Verificación en Docker desde la rama `feat/41/fase-8-4-zenith-importador` (issue #41), apilada sobre la 8.3:
+- **Pest**: 560 pruebas de Zenith y la suite completa de la rama, todas pasan. **Larastan nivel 5**: sin errores. **Pint**: correcto.
+- **Ejecutando el comando con una exportación sintética** (ajustes, ejercicio propio, rutina con alternativa y serie descendente, plan, plantilla, una sesión de fuerza con una serie incompleta, una de cardio, peso y justificante) contra una cuenta de pruebas nueva: simulación sin cambios; importación real; repetición con todo "sin cambios"; marcas reconstruidas; salida 2 porque se omitió la serie incompleta, como debe.
+- **Claves de cardio** contrastadas con la aplicación original (`type`, `duration`, `distance`, `calories`, `heartRate`, `steps`).
+- **Revisión independiente de seguridad**: no consiguió romper el aislamiento, la reversión, la simulación ni el cierre de los caminos de importación frente a HTTP. Dos hallazgos de gravedad alta corregidos con prueba (la poda podía borrar pesajes, justificantes o ejercicios creados desde la aplicación que el importador solo había reutilizado; dos ejercicios de origen que compartían destino se pisaban al cambiar uno), uno bajo corregido (identificadores manipulados llegaban literales al informe) y uno medio aceptado y documentado, igual que en Flowt (claves JSON duplicadas).
+- **Tablas comunes con Flowt**: `migration_runs` y `migration_id_mappings` se crean en las dos ramas solo si no existen; ensayada la fusión de los dos stacks (ver más abajo).
+- **No verificado**: el script de exportación no se ha ejecutado contra Firebase; ninguna prueba con datos reales; la unidad de peso real de la aplicación actual (por eso existe `--weight-unit`).
+- **Estado de entrega**: verificada localmente; rama apilada pendiente de revisión.
+
+### Entrega 8.3 de Zenith (verificación local 2026-10-14)
+
+Verificación en Docker desde la rama `feat/38/fase-8-3-zenith-plan-racha-y-logros` (issue #38), apilada sobre la 8.2:
+- **Pest**: 1353 pruebas y 7523 aserciones, todas pasan (509 de Zenith). **Larastan nivel 5**: sin errores. **Pint**: correcto.
+- **Accionando la consola contra el backend**: plan de una semana con lunes y jueves; "Hoy" muestra el día local y si ya está hecho; guardar el plan como plantilla, vaciarlo y aplicar la plantilla lo devuelve igual; la racha cuenta 1 día entrenado de un objetivo de 5 (faltan 4, quedan 5 días); un justificante de hoy baja el objetivo a 4 y los días restantes a 4, y al borrarlo vuelve a 5; "Comprobar logros" concede los niveles alcanzados (2 sesiones, 1 récord, peso máximo de 82,5 kg en nivel 2).
+- **Revisión independiente de seguridad**: no consiguió romper el aislamiento, la concurrencia de los tres escritores, el cálculo de la racha ni la semana activa. Un hallazgo de gravedad baja corregido con prueba (una fecha del año 0000 llegaba a la base y daba error 500; ahora se rechazan las anteriores a 1900).
+- **Diferencia deliberada con la aplicación actual**: la fecha de cada entrenamiento para la racha es su día local de inicio, no la fecha de creación del registro.
+- **Logros provisionales**: el propietario quiere rediseñarlos; se dejan como los de la aplicación actual, sin más ajuste.
+- **No verificado**: concurrencia con conexiones simultáneas reales; ciclos de varias semanas accionados a mano (cubiertos por pruebas automáticas).
+- **Estado de entrega**: verificada localmente; rama apilada pendiente de revisión.
+
+### Entrega 8.2 de Zenith (verificación local 2026-10-13)
+
+Verificación en Docker desde la rama `feat/34/fase-8-2-zenith-entrenamientos-y-marcas` (issue #34), apilada sobre la 8.1:
+- **Pest**: 1205 pruebas y 6689 aserciones, todas pasan (361 de Zenith). **Larastan nivel 5**: sin errores. **Pint**: correcto en 418 archivos.
+- **Accionando la consola contra el backend**: sesión empezada desde una rutina con sus ejercicios y series precargados; cinco series anotadas (una de calentamiento y una descendente de 82,5 kg × 6 con un descenso de 60 kg × 5), guardado (versión 2) y terminado; volumen 2.035 kg, comprobado a mano; marcas batidas mostradas al terminar (peso máximo 82,5 kg y 1RM estimada 99,31 kg, que sale de la serie de 80 kg × 8); las dominadas sin peso no generan marca; la sesión aparece en el historial con su detalle; cardio de 32 minutos y 5,2 km registrado; el resumen cuenta 2 sesiones, 1 día entrenado, 4 series efectivas y el desglose por músculo y semana.
+- **Corregido al integrar**: una prueba esperaba microsegundos que la base no guarda; dos avisos de análisis estático.
+- **Revisión independiente de seguridad** (acotada a unos 15 minutos): no consiguió romper el aislamiento, la sesión única en curso, el control de versión, la exclusión de calentamientos y descensos de las marcas ni las instantáneas del catálogo. Tres hallazgos: dos de gravedad media corregidos (una sesión terminada podía quedarse sin series al editarla; el documento podía leerse a medias durante un guardado simultáneo) y uno de gravedad baja aceptado (la hora de una serie no se valida contra el intervalo de la sesión, y al registrar una sesión pasada sin horas de serie se les pone la hora actual).
+- **No verificado**: concurrencia con conexiones simultáneas reales; edición de una sesión ya terminada, registro de una sesión pasada completa y "Reconstruir marcas" desde la consola (cubiertos por pruebas automáticas, no accionados a mano); la consola no tiene pantalla para editar una sesión terminada.
+- **Estado de entrega**: verificada localmente; rama apilada pendiente de revisión.
 
 ### Entrega 8.1 de Zenith (verificación local 2026-10-13)
 

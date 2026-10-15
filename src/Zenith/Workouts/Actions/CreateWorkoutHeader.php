@@ -1,0 +1,42 @@
+<?php
+
+namespace Zenith\Workouts\Actions;
+
+use Zenith\Routines\Models\Routine;
+use Zenith\Settings\Actions\GetSettings;
+use Zenith\Shared\Exceptions\ZenithException;
+use Zenith\Workouts\Models\Workout;
+
+class CreateWorkoutHeader
+{
+    public function __construct(private WorkoutDates $dates, private GetSettings $settings) {}
+
+    public function routine(string $userId, ?string $id): ?Routine
+    {
+        if ($id === null) {
+            return null;
+        }
+
+        return Routine::query()->where('user_id', $userId)->whereKey($id)->with(['slots.options.exercise', 'slots.sets'])->first()
+            ?? throw ZenithException::invalid('routine_id', 'La rutina no está disponible.');
+    }
+
+    /** @param array<string, mixed> $data */
+    public function execute(string $userId, array $data, bool $completed = false, string $type = 'strength'): Workout
+    {
+        $routine = $this->routine($userId, $data['routine_id'] ?? null);
+        $workout = new Workout(['name' => $data['name'] ?? $routine->name ?? 'Entrenamiento', 'notes' => $data['notes'] ?? null]);
+        $workout->user_id = $userId;
+        $workout->routine_id = $routine?->id;
+        $workout->effort_scale = $this->settings->execute($userId)->getAttribute('effort_scale');
+        $workout->session_type = $type;
+        $this->dates->start($workout, $data['started_at'] ?? now()->toISOString(), ! $completed);
+        if ($completed) {
+            $this->dates->end($workout, $data['completed_at']);
+            $workout->status = 'completed';
+        }
+        $workout->save();
+
+        return $workout;
+    }
+}
