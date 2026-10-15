@@ -6,6 +6,7 @@ use Flowt\Transactions\Models\FinancialAccount;
 use Illuminate\Database\Eloquent\Collection;
 use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Models\User;
+use Platform\Realtime\Actions\NotifyChange;
 
 class AnchorBank
 {
@@ -20,6 +21,8 @@ class AnchorBank
             $bank->last_offset_minor = $offset;
             $bank->save();
             $this->audit->execute('flowt.bank.anchored', $actor, $bank);
+
+            app(NotifyChange::class)->execute($actor->id, 'flowt', 'banks', 'updated', [$bank->id]);
 
             return $bank;
         });

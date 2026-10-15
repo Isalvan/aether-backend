@@ -7,6 +7,7 @@ use Flowt\Wallets\Models\Wallet;
 use Illuminate\Database\Eloquent\Collection;
 use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Models\User;
+use Platform\Realtime\Actions\NotifyChange;
 
 class CreateWallet
 {
@@ -32,6 +33,8 @@ class CreateWallet
             $this->mutation->validate($wallet, $wallets);
             $wallet->save();
             $this->audit->execute('flowt.wallet.created', $user, $wallet);
+
+            app(NotifyChange::class)->execute($user->id, 'flowt', 'wallets', 'created', [$wallet->id]);
 
             return $wallet;
         });

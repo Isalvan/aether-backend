@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Platform\Identity\Models\User;
+use Platform\Realtime\Actions\NotifyChange;
 
 class WalletMutation
 {
@@ -90,6 +91,7 @@ class WalletMutation
         ])->values()->each(function (Wallet $wallet, int $order): void {
             if ($wallet->sort_order !== $order) {
                 $wallet->update(['sort_order' => $order]);
+                app(NotifyChange::class)->execute($wallet->user_id, 'flowt', 'wallets', 'updated', [$wallet->id]);
             }
         });
     }

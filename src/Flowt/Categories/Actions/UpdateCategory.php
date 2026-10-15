@@ -6,6 +6,7 @@ use Flowt\Categories\Exceptions\CategoryException;
 use Flowt\Categories\Models\Category;
 use Flowt\Transactions\Models\Transaction;
 use Platform\Identity\Models\User;
+use Platform\Realtime\Actions\NotifyChange;
 
 class UpdateCategory
 {
@@ -29,6 +30,8 @@ class UpdateCategory
                 throw CategoryException::field('kind', 'No se puede cambiar el tipo de una categoría usada en movimientos.');
             }
             $category->update($attributes);
+
+            app(NotifyChange::class)->execute($user->id, 'flowt', 'categories', 'updated', [$category->id]);
 
             return $category;
         });

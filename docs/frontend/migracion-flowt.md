@@ -43,7 +43,73 @@ Comprobado desde el origen `http://localhost:5173` con CORS: cookie CSRF, inicio
 - Errores de validación: 422 con `message` y `errors` por campo (mensajes en español). Un recurso ajeno o inexistente: 404. Sin sesión: 401. Sin Flowt activado: 403.
 - Fechas y horas en ISO 8601 UTC. Los filtros por día (`from`, `to`) se interpretan en la zona horaria de la cuenta (`GET/PUT /api/v1/account/preferences`).
 - Identificadores UUID. Los de Firestore **no** existen aquí (salvo tras importar, guardados internamente): no uses ids de Firestore en URLs ni claves de la interfaz cuando el origen sea la API.
-- Tiempo real: no hay. Lo que hoy es `onSnapshot` pasa a pedir los datos al entrar y **volver a pedirlos tras cada escritura** (o al recuperar el foco). Las escrituras que modifican un recurso lo devuelven actualizado; los borrados (y establecer o quitar el PIN) responden 204 sin cuerpo.
+
+## Tiempo real
+
+El frontend recibe por websocket un aviso mínimo cuando cambia un recurso que le pertenece y vuelve a pedir ese recurso por la API.
+
+### Conexión con `laravel-echo` y `pusher-js`
+
+La conexión se establece utilizando `laravel-echo` y `pusher-js`. En desarrollo local conecta al servicio Reverb en el puerto 6001 del equipo:
+
+```javascript
+import Echo from 'laravel-echo';
+import Pusher from 'pusher-js';
+
+window.Pusher = Pusher;
+
+const echo = new Echo({
+    broadcaster: 'reverb',
+    key: 'aether-local-key',
+    wsHost: 'localhost',
+    wsPort: 6001,
+    forceTLS: false,
+    authEndpoint: 'http://localhost:8000/broadcasting/auth',
+    auth: {
+        headers: {
+            'X-XSRF-TOKEN': decodeURIComponent(getXsrfCookie()),
+        },
+    },
+});
+```
+
+- **Autenticación del canal**: `authEndpoint` apunta a `/broadcasting/auth` (o `http://localhost:8000/broadcasting/auth` si no se usa proxy). La petición de autorización debe enviar la cookie de sesión (con credenciales incluidas) y la cabecera `X-XSRF-TOKEN` con el valor de la cookie CSRF obtenida previamente en `/sanctum/csrf-cookie`.
+- **Canal privado**: cada cuenta se suscribe a su propio canal privado `users.{id}` (donde `{id}` es el id de la cuenta autenticada devuelto por `/api/v1/auth/me`):
+  ```javascript
+  echo.private(`users.${user.id}`)
+      .listen('.resource.changed', (event) => {
+          // Tratar la invalidación
+      });
+  ```
+- **Evento único `resource.changed`**: recibe una carga mínima con la estructura:
+  ```json
+  {
+    "app": "flowt",
+    "resource": "transactions",
+    "action": "created",
+    "ids": ["019273c5-9f5a-7b3b-8f2e-4b69d0c6491a"]
+  }
+  ```
+  Nunca viajan importes, nombres ni conceptos en el evento: el frontend siempre vuelve a pedir el recurso por la API REST, que aplica los permisos correspondientes.
+
+### Qué recurso invalidar por cada evento
+
+Al recibir el evento `resource.changed`, el frontend invalida la caché local y vuelve a pedir los datos correspondientes por la API:
+
+| Recurso (`resource`) | Acción en el frontend |
+| --- | --- |
+| `transactions` | Volver a pedir movimientos (`GET /api/v1/flowt/transactions`). Un cambio en un movimiento emite también `wallets` con acción `updated` (y `banks` con acción `updated` si tiene banco asignado), por lo que también se actualizarán carteras y bancos. |
+| `wallets` | Volver a pedir carteras y saldos (`GET /api/v1/flowt/wallets`). |
+| `banks` | Volver a pedir cuentas bancarias y saldo estimado (`GET /api/v1/flowt/banks`). |
+| `subscriptions` | Volver a pedir suscripciones (`GET /api/v1/flowt/subscriptions`). |
+| `categories` | Volver a pedir categorías (`GET /api/v1/flowt/categories`). |
+| `settings` | Volver a pedir ajustes de la cuenta (`GET /api/v1/flowt/settings`). |
+| `notifications` | Volver a pedir notificaciones de plataforma (`GET /api/v1/notifications`). |
+| `*` (con `action: "imported"`) | Emitido en importaciones completas de Flowt (`{"app":"flowt","resource":"*","action":"imported","ids":[]}`): invalidar y recargar todos los recursos de Flowt (`wallets`, `transactions`, `banks`, `subscriptions`, `categories`, `settings`). |
+
+### Funcionamiento sin conexión
+
+El aviso por websocket es un extra: el frontend debe seguir funcionando sin él. Si la conexión se interrumpe o el servidor de websockets no está disponible, el cliente debe seguir volviendo a pedir los datos al recuperar el foco de la ventana (`focus`) y tras cada escritura propia. Las escrituras que modifican un recurso lo devuelven actualizado; los borrados (y establecer o quitar el PIN) responden 204 sin cuerpo.
 
 ## Cambios de comportamiento que el frontend tiene que asumir
 

@@ -3,6 +3,7 @@
 namespace Flowt\Transactions\Actions;
 
 use Flowt\Transactions\Models\Transaction;
+use Flowt\Transactions\TransactionChanges;
 use Flowt\Wallets\Models\WalletDebtEntry;
 use Flowt\Wallets\Models\WalletExtraApplication;
 use Illuminate\Support\Facades\DB;
@@ -42,6 +43,8 @@ class RecordTransaction
             foreach ($allocation->extras ?? [] as $extra) {
                 WalletExtraApplication::query()->create(['user_id' => $userId, 'transaction_id' => $transaction->id, ...$extra]);
             }
+
+            app(TransactionChanges::class)->execute($transaction, 'created');
 
             return $transaction;
         });

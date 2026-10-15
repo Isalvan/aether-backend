@@ -6,6 +6,7 @@ use Flowt\Wallets\Exceptions\WalletException;
 use Flowt\Wallets\Models\Wallet;
 use Illuminate\Database\Eloquent\Collection;
 use Platform\Identity\Models\User;
+use Platform\Realtime\Actions\NotifyChange;
 
 class ReorderWallets
 {
@@ -22,7 +23,9 @@ class ReorderWallets
                 throw WalletException::field('wallet_ids', 'Incluye todas las carteras activas de tu cuenta, sin repetir.');
             }
             foreach ($ids as $order => $id) {
-                $this->mutation->find($wallets, $id)->update(['sort_order' => $order]);
+                $wallet = $this->mutation->find($wallets, $id);
+                $wallet->update(['sort_order' => $order]);
+                app(NotifyChange::class)->execute($wallet->user_id, 'flowt', 'wallets', 'updated', [$wallet->id]);
             }
         });
     }

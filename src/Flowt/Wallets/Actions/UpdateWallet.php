@@ -8,6 +8,7 @@ use Flowt\Wallets\WalletDebts;
 use Illuminate\Database\Eloquent\Collection;
 use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Models\User;
+use Platform\Realtime\Actions\NotifyChange;
 
 class UpdateWallet
 {
@@ -42,6 +43,8 @@ class UpdateWallet
                 }
                 $this->audit->execute($wallet->is_active ? 'flowt.wallet.restored' : 'flowt.wallet.archived', $user, $wallet);
             }
+
+            app(NotifyChange::class)->execute($user->id, 'flowt', 'wallets', 'updated', [$wallet->id]);
 
             return $wallet;
         });

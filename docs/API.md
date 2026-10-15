@@ -363,6 +363,83 @@ Endpoints que gestionan la bandeja de notificaciones internas del usuario autent
   - Respuesta HTTP 204 No Content.
   - Errores: HTTP 401, HTTP 404, HTTP 419, HTTP 429.
 
+### Tiempo real y WebSockets (`/broadcasting/auth`)
+
+Sincronización en tiempo real mediante WebSockets con Laravel Reverb (ADR-0013) para avisos mínimos de invalidación de recursos al frontend.
+
+#### `POST /broadcasting/auth`
+
+Autoriza la suscripción del cliente a canales privados de WebSockets.
+
+- **Middleware**: `web`, `account.session`, `auth:sanctum`.
+- **Cabeceras**:
+  - `Cookie`: sesión web autenticada de Sanctum (`aether_backend_session`).
+  - `X-XSRF-TOKEN`: token CSRF obtenido previamente de `GET /sanctum/csrf-cookie`.
+  - `Content-Type`: `application/x-www-form-urlencoded` o `application/json`.
+- **Cuerpo**:
+  - `socket_id`: identificador de conexión asignado por el servidor WebSocket al cliente.
+  - `channel_name`: nombre del canal que se desea autorizar. Formato para cuentas: `private-users.{id}`.
+- **Comportamiento**:
+  - Verifica que exista una sesión activa válida y que la cuenta no esté inhabilitada ni eliminada (`account.session`).
+  - Evalúa la autorización del canal privado en `routes/channels.php`: comprueba que `{id}` coincida con el identificador de la cuenta autenticada (`$user->getKey() === $id`). Solo el dueño de la cuenta puede suscribirse a su propio canal.
+  - Si no hay sesión o la cuenta está inactiva, responde HTTP 401 Unauthorized.
+  - Si el usuario intenta autorizar la suscripción al canal de otro usuario, responde HTTP 403 Forbidden.
+  - Solo acepta POST (GET responde 405) y canales que empiecen por `private-users.`; cualquier otro (presencia, públicos, otros prefijos) responde HTTP 403.
+- **Respuesta HTTP 200 OK**:
+  Firma de autenticación requerida por el protocolo Pusher:
+  ```json
+  {
+    "auth": "aether-local-key:firma..."
+  }
+  ```
+- **Errores**:
+  - HTTP 401: Sin sesión activa o cuenta inactiva.
+  - HTTP 403: Intento de suscribirse a un canal ajeno.
+  - HTTP 419: Token CSRF (`X-XSRF-TOKEN`) ausente o inválido.
+
+#### Evento `resource.changed` (WebSockets)
+
+Aviso mínimo emitido por el backend a través del canal privado `users.{id}` cuando se produce una mutación en un recurso perteneciente a la cuenta del usuario.
+
+- **Canal**: `private-users.{id}` (donde `{id}` es el UUID de la cuenta autenticada).
+- **Nombre del evento**: `resource.changed`.
+- **Momento de emisión y garantías**:
+  - Se difunde tras la confirmación de la transacción de base de datos en PostgreSQL (`afterCommit`).
+  - Si la transacción revierte (`rollback`), no se emite ningún evento.
+  - Si el servidor Reverb o WebSockets falla, la petición HTTP original no falla (se registra el error).
+  - El aviso es un extra: el frontend debe seguir funcionando sin él (volviendo a pedir los datos al recuperar el foco de la ventana o tras cada escritura).
+- **Carga útil (*payload*)**:
+  ```json
+  {
+    "app": "flowt",
+    "resource": "transactions",
+    "action": "created",
+    "ids": ["019273c5-9f5a-7b3b-8f2e-4b69d0c6491a"]
+  }
+  ```
+- **Campos de la carga útil**:
+  - `app`: aplicación propietaria del recurso (`"flowt"` o `"platform"`).
+  - `resource`: recurso afectado.
+    - En Flowt: `"transactions"`, `"wallets"`, `"banks"`, `"subscriptions"`, `"categories"`, `"settings"`.
+    - En Platform: `"notifications"`.
+    - En importaciones completas: `"*"`.
+  - `action`: mutación producida (`"created"`, `"updated"`, `"deleted"`, `"voided"`, `"imported"`).
+  - `ids`: array de identificadores UUID de los recursos afectados (vacío `[]` cuando `resource: "*"`).
+- **Reglas de emisión y efectos colaterales**:
+  - Un cambio en un movimiento (`resource: "transactions"`) emite también `wallets` con acción `"updated"` (para reflejar cambios de saldos) y, si el movimiento está asociado a un banco, emite además `banks` con acción `"updated"`.
+  - Una importación real de Flowt emite:
+    ```json
+    {
+      "app": "flowt",
+      "resource": "*",
+      "action": "imported",
+      "ids": []
+    }
+    ```
+- **Uso en el cliente y privacidad**:
+  - Nunca viajan importes, nombres ni conceptos en el payload del evento.
+  - El cliente utiliza el aviso exclusivamente como señal de invalidación de caché para volver a solicitar el recurso por la API REST, que es la única que aplica las reglas de autorización, permisos y serialización canónica.
+
 ### Endpoints de administración (`/api/v1/admin`)
 
 Rutas administrativas agrupadas bajo el prefijo `/api/v1/admin`. Aplican los middleware `web`, `account.session`, `auth:sanctum`, `can:platform.admin` y `throttle:session` (120 peticiones por minuto por cuenta). Requieren autenticación válida con cuenta activa y rol `admin`; las solicitudes de usuarios sin dicho permiso responden HTTP 403 Forbidden.
