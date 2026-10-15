@@ -49,6 +49,13 @@ Route::prefix('v1/notifications')
         require __DIR__.'/notifications.php';
     });
 
+// Automatizaciones configurables de la cuenta autenticada.
+Route::prefix('v1/automation')
+    ->middleware(['web', 'account.session', 'auth:sanctum', 'throttle:session'])
+    ->group(function () {
+        require __DIR__.'/automation.php';
+    });
+
 // Flowt: exige además tener la aplicación disponible y activada. Ser administrador no da acceso.
 Route::prefix('v1/flowt')
     ->middleware(['web', 'account.session', 'auth:sanctum', 'app.access:flowt', 'throttle:session'])
