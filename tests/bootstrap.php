@@ -55,6 +55,19 @@ if (is_file($cachedConfig)) {
     throw new RuntimeException('Ejecución abortada: elimina la caché de configuración antes de ejecutar pruebas.');
 }
 
+// La carpeta compartida de Docker Desktop en Windows puede truncar la lectura de directorios de PHP
+// (la que usa PHPUnit para descubrir pruebas) sin error: se perderían pruebas en silencio.
+$directories = [__DIR__];
+while ($directories !== []) {
+    $directory = array_pop($directories);
+    $expected = count(glob($directory.'/{,.}[!.]*', GLOB_BRACE) ?: []);
+    $listed = iterator_count(new FilesystemIterator($directory));
+    if ($listed !== $expected) {
+        throw new RuntimeException("Ejecución abortada: PHP solo ve {$listed} de {$expected} entradas en {$directory}; el sistema de ficheros trunca la lectura y se perderían pruebas. Reparte la carpeta en subcarpetas.");
+    }
+    array_push($directories, ...(glob($directory.'/*', GLOB_ONLYDIR) ?: []));
+}
+
 $host = $environment('DB_HOST', 'postgres');
 $port = $environment('DB_PORT', '5432');
 $database = $environment('DB_DATABASE');
