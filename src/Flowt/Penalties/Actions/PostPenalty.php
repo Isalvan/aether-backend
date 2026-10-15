@@ -25,14 +25,24 @@ class PostPenalty
     {
         DB::transaction(function () use ($data, $requestedAt): void {
             $userId = $data['user_id'];
-            if (User::query()->whereKey($userId)->lockForUpdate()->first() === null) {
-                return;
+            $user = User::withTrashed()->whereKey($userId)->lockForUpdate()->first();
+            if ($user === null) {
+                throw new InvalidArgumentException('La cuenta indicada no existe.');
             }
             $existing = PenaltyTransaction::query()->where('penalty_id', $data['penalty_id'])->lockForUpdate()->first();
             if ($existing !== null) {
                 if ($existing->user_id !== $userId) {
                     throw new InvalidArgumentException('La penalización no pertenece a la cuenta indicada.');
                 }
+
+                return;
+            }
+            if ($user->trashed()) {
+                $penalty = PenaltyTransaction::query()->create([
+                    'penalty_id' => $data['penalty_id'], 'user_id' => $userId,
+                    'status' => 'rejected', 'rejection_reason' => 'La cuenta está eliminada.',
+                ]);
+                $this->events->publish($penalty);
 
                 return;
             }

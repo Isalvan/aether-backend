@@ -16,11 +16,12 @@ class EvaluatePenalties
     public function execute(string $userId, string $weekStart, int $shortfall, int $previousShortfall): void
     {
         DB::transaction(function () use ($userId, $weekStart, $shortfall, $previousShortfall): void {
-            if (User::query()->whereKey($userId)->lockForUpdate()->first() === null) {
+            $user = User::withTrashed()->whereKey($userId)->lockForUpdate()->first();
+            if ($user === null || ($user->trashed() && $shortfall >= $previousShortfall)) {
                 return;
             }
             $rule = PenaltyRule::forUser($userId);
-            $eligible = $rule->enabled && $rule->activation_week_start !== null
+            $eligible = ! $user->trashed() && $rule->enabled && $rule->activation_week_start !== null
                 && $weekStart >= $rule->activation_week_start->toDateString();
 
             for ($unit = 1; $unit <= max($shortfall, $previousShortfall); $unit++) {
@@ -51,9 +52,13 @@ class EvaluatePenalties
                 $this->notify->execute($userId, 'automation', 'penalties', 'created', [$penalty->id]);
             }
 
-            // La devolución es independiente de la regla vigente y comienza por la unidad más alta.
+            if ($shortfall >= $previousShortfall) {
+                return;
+            }
+            // Solo devuelve las unidades resueltas por este descenso, de mayor a menor.
             $surplus = Penalty::query()->where('user_id', $userId)->where('week_start', $weekStart)
-                ->where('unit', '>', $shortfall)->whereIn('status', [Penalty::REQUESTED, Penalty::POSTED, Penalty::REJECTED])
+                ->where('unit', '>', $shortfall)->where('unit', '<=', $previousShortfall)
+                ->whereIn('status', [Penalty::REQUESTED, Penalty::POSTED, Penalty::REJECTED])
                 ->orderByDesc('unit')->lockForUpdate()->get();
             foreach ($surplus as $penalty) {
                 $penalty->update(['status' => Penalty::REFUND_REQUESTED, 'refund_requested_at' => now()->utc()]);
