@@ -31,6 +31,7 @@
           <button type="button" class="nav-item" id="nav-item-flowt-transactions" data-view="flowt-transactions">Flowt · Movimientos</button>
           <button type="button" class="nav-item" id="nav-item-flowt-subscriptions" data-view="flowt-subscriptions">Flowt · Suscripciones</button>
           <button type="button" class="nav-item" id="nav-item-flowt-settings" data-view="flowt-settings">Flowt · Ajustes</button>
+          <button type="button" class="nav-item" id="nav-item-flowt-mail" data-view="flowt-mail">Correos bancarios</button>
         </div>
         <div class="nav-group-title">Zenith</div>
         <button type="button" class="nav-item" data-view="zenith-exercises">Zenith · Ejercicios</button>
@@ -85,6 +86,48 @@
 
       <!-- Contenido de vistas -->
       <main class="content-body">
+        <section id="view-flowt-mail" class="view-section">
+          <div class="card">
+            <div class="card-header"><h2>Correos bancarios</h2><p class="card-desc">Gmail de solo lectura. Se leerán avisos desde la conexión, con sondeo cada cinco minutos; los dudosos requieren revisión.</p></div>
+            <p id="mail-connection-status" role="status"></p>
+            <div class="form-actions">
+              <button type="button" id="mail-connect" class="btn btn-primary">Conectar Gmail</button>
+              <button type="button" id="mail-disconnect" class="btn btn-outline">Desconectar Gmail</button>
+              <button type="button" id="mail-refresh" class="btn btn-outline">Actualizar</button>
+            </div>
+            <form id="form-mail-settings" class="form-vertical">
+              <div class="grid grid-2">
+                <div class="form-group"><label for="mail-api-key">Nueva clave de Gemini</label><input id="mail-api-key" type="password" class="form-control" autocomplete="off"><span id="mail-key-status" class="text-muted"></span></div>
+                <div class="form-group"><label for="mail-model">Modelo</label><input id="mail-model" class="form-control" value="gemini-3.5-flash" required maxlength="100"></div>
+                <div class="form-group"><label for="mail-senders">Remitentes del banco (uno por línea)</label><textarea id="mail-senders" class="form-control" rows="3"></textarea></div>
+                <div class="form-group"><label for="mail-retention">Retención del cuerpo en días</label><input id="mail-retention" class="form-control" type="number" min="1" max="3650" value="90" required></div>
+                <div class="form-group"><label for="mail-confidence">Umbral de confianza (también se exige confianza alta: 90)</label><input id="mail-confidence" class="form-control" type="number" min="0" max="100" value="90" required></div>
+              </div>
+              <label><input id="mail-enabled" type="checkbox"> Procesado automático activado</label>
+              <label><input id="mail-clear-key" type="checkbox"> Borrar la clave guardada</label>
+              <div class="form-actions"><button id="mail-save-settings" type="submit" class="btn btn-primary">Guardar ajustes</button></div>
+            </form>
+          </div>
+          <div class="card mt-4">
+            <div class="card-header"><h2>Avisos recibidos</h2></div>
+            <label for="mail-status-filter">Estado</label>
+            <select id="mail-status-filter" class="form-control">
+              <option value="">Todos</option><option value="needs_review">En revisión</option><option value="processed">Contabilizados</option><option value="failed">Fallidos</option><option value="pending">Pendientes</option><option value="processing">Procesando</option><option value="discarded">Descartados</option>
+            </select>
+            <div class="table-responsive"><table class="data-table"><thead><tr><th>Fecha</th><th>Remitente</th><th>Asunto</th><th>Estado</th><th>Acción</th></tr></thead><tbody id="mail-email-list"></tbody></table></div>
+            <div class="form-actions"><button id="mail-prev" class="btn btn-outline" type="button">Anterior</button><span id="mail-page" role="status"></span><button id="mail-next" class="btn btn-outline" type="button">Siguiente</button></div>
+          </div>
+          <div id="mail-review" class="card mt-4 hidden">
+            <div class="card-header"><h2 id="mail-review-title">Revisar aviso</h2></div>
+            <p id="mail-review-reason" role="status"></p>
+            <a id="mail-gmail-link" target="_blank" rel="noopener noreferrer">Abrir en Gmail</a>
+            <pre id="mail-body" class="bank-mail-body"></pre>
+            <form id="form-mail-review" class="form-vertical">
+              <div id="mail-movements"></div>
+              <div class="form-actions"><button id="mail-add-movement" type="button" class="btn btn-outline">Añadir movimiento</button><button id="mail-approve" type="submit" class="btn btn-primary">Aprobar con correcciones</button><button id="mail-discard" type="button" class="btn btn-outline">Descartar</button><button id="mail-retry" type="button" class="btn btn-outline">Reintentar en el siguiente sondeo</button></div>
+            </form>
+          </div>
+        </section>
         <section id="view-realtime" class="view-section">
           <div class="card">
             <div class="card-header">

@@ -1562,3 +1562,10 @@ input[type="color"].form-control {
   margin-top: 4px;
 }
 
+.bank-mail-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 24rem;
+  overflow-y: auto;
+}
+

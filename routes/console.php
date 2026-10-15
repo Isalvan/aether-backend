@@ -15,3 +15,5 @@ Schedule::command('aether:notifications:prune')->dailyAt('03:10')->withoutOverla
 // cada cuarto de hora cubre todos los husos (enteros, de media hora y de 45 minutos).
 Schedule::command('flowt:subscriptions:sync')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('zenith:compliance:evaluate')->hourly()->withoutOverlapping();
+Schedule::command('flowt:mail:sync')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('flowt:mail:prune')->dailyAt('03:20')->withoutOverlapping();

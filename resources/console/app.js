@@ -503,6 +503,7 @@ async function apiFetch(url, options = {}) {
 // -----------------------------------------------------------------------------
 
 function setSessionUser(user) {
+  if (!user || user.id !== state.currentUser?.id) resetBankMail();
   if (!user || user.id !== state.currentUser?.id) disconnectRealtime(true);
   state.currentUser = user;
   const userBadge = document.getElementById('user-badge');
@@ -570,7 +571,7 @@ function navigateTo(viewId) {
   }
 
   // Comprobar si la vista requiere sesión iniciada
-  if ((viewId === 'realtime' || viewId === 'notifications' || viewId === 'flowt-wallets' || viewId === 'flowt-transactions' || viewId === 'flowt-subscriptions' || viewId === 'flowt-settings') && !state.currentUser) {
+  if ((viewId === 'realtime' || viewId === 'notifications' || viewId === 'flowt-wallets' || viewId === 'flowt-transactions' || viewId === 'flowt-subscriptions' || viewId === 'flowt-settings' || viewId === 'flowt-mail') && !state.currentUser) {
     showAlert('warning', 'Inicia sesión para acceder a esta sección.');
     viewId = 'auth';
   }
@@ -625,6 +626,7 @@ function navigateTo(viewId) {
   if (viewId === 'flowt-settings') {
     loadFlowtSettingsView();
   }
+  if (viewId === 'flowt-mail') loadBankMailView();
   if (viewId === 'admin-users') loadUsers();
   if (viewId === 'admin-invitations') loadInvitations();
   if (viewId === 'admin-apps') loadAdminApplications();
@@ -10691,6 +10693,7 @@ async function connectRealtime() {
     });
     channel.bind('resource.changed', (data) => {
       if (realtimeClient !== client || state.currentUser?.id !== userId) return;
+      if (state.activeView === 'flowt-mail' && data?.app === 'flowt' && data?.resource === 'bank_emails') loadBankMailList();
       const list = document.getElementById('realtime-events');
       if (!list) return;
       list.prepend(el('li', { text: `${new Date().toLocaleTimeString('es-ES')} · ${JSON.stringify(data)}` }));
@@ -10701,7 +10704,202 @@ async function connectRealtime() {
   }
 }
 
+// Correos bancarios: ningún dato remoto se inserta como HTML.
+const bankMail = { selected: null, page: 1, lastPage: 1, version: 0, controlSequence: 0, wallets: [], categories: [] };
+
+function resetBankMail() {
+  bankMail.selected = null;
+  bankMail.page = 1;
+  bankMail.version++;
+  bankMail.wallets = [];
+  bankMail.categories = [];
+  document.getElementById('form-mail-settings')?.reset();
+  document.getElementById('mail-review')?.classList.add('hidden');
+  for (const id of ['mail-email-list', 'mail-body', 'mail-movements', 'mail-connection-status', 'mail-key-status']) {
+    document.getElementById(id)?.replaceChildren();
+  }
+}
+
+function bankMailError(response) {
+  if (response.ok) return false;
+  const errors = response.data?.errors;
+  showAlert('danger', errors ? Object.values(errors).flat().join(' ') : (response.data?.message || 'No se pudo completar la operación.'));
+  return true;
+}
+
+async function loadBankMailView() {
+  const userId = state.currentUser?.id;
+  const response = await apiFetch('/api/v1/flowt/mail/settings');
+  if (state.currentUser?.id !== userId || bankMailError(response)) return;
+  const settings = response.data.data;
+  document.getElementById('mail-model').value = settings.model;
+  document.getElementById('mail-senders').value = settings.senders.join('\n');
+  document.getElementById('mail-retention').value = settings.retention_days;
+  document.getElementById('mail-confidence').value = settings.confidence_threshold;
+  document.getElementById('mail-enabled').checked = settings.enabled;
+  document.getElementById('mail-key-status').textContent = settings.has_gemini_api_key ? 'Hay una clave guardada.' : 'Falta la clave de Gemini.';
+  const connection = response.data.connection;
+  document.getElementById('mail-connection-status').textContent = connection
+    ? `${connection.gmail_account} · ${connection.status} · Desde: ${formatDate(connection.read_from_at)} · Última consulta: ${formatDate(connection.last_read_at)}` : 'Gmail sin conectar.';
+  document.getElementById('mail-disconnect').disabled = connection?.status !== 'active';
+  await loadBankMailList();
+}
+
+async function loadBankMailList(page = bankMail.page) {
+  const userId = state.currentUser?.id;
+  const version = ++bankMail.version;
+  const params = new URLSearchParams({ page: String(page), per_page: '25' });
+  const filter = document.getElementById('mail-status-filter').value;
+  if (filter) params.set('status', filter);
+  const response = await apiFetch(`/api/v1/flowt/mail/emails?${params}`);
+  if (version !== bankMail.version || state.currentUser?.id !== userId || bankMailError(response)) return;
+  bankMail.page = response.data.meta.current_page;
+  bankMail.lastPage = response.data.meta.last_page;
+  const tbody = document.getElementById('mail-email-list');
+  tbody.replaceChildren();
+  for (const email of response.data.data) {
+    const open = el('button', { text: 'Ver / revisar', className: 'btn btn-sm btn-outline', attrs: { type: 'button', id: `mail-open-${email.id}` } });
+    open.addEventListener('click', () => openBankMail(email.id));
+    tbody.appendChild(el('tr', { children: [
+      el('td', { text: formatDate(email.received_at || email.created_at) }), el('td', { text: email.sender }),
+      el('td', { text: email.subject }), el('td', { text: `${email.status} · ${email.attempts} intento(s)` }), el('td', { children: [open] }),
+    ] }));
+  }
+  if (!tbody.childElementCount) tbody.appendChild(el('tr', { children: [el('td', { text: 'No hay correos con este filtro.', attrs: { colspan: 5 } })] }));
+  document.getElementById('mail-page').textContent = `${bankMail.page} / ${bankMail.lastPage} · ${response.data.meta.total} correos`;
+  document.getElementById('mail-prev').disabled = bankMail.page <= 1;
+  document.getElementById('mail-next').disabled = bankMail.page >= bankMail.lastPage;
+}
+
+async function openBankMail(id) {
+  const userId = state.currentUser?.id;
+  const [response, wallets, categories] = await Promise.all([
+    apiFetch(`/api/v1/flowt/mail/emails/${encodeURIComponent(id)}`), apiFetch('/api/v1/flowt/wallets?include_inactive=false'), apiFetch('/api/v1/flowt/categories'),
+  ]);
+  if (state.currentUser?.id !== userId || bankMailError(response) || bankMailError(wallets) || bankMailError(categories)) return;
+  bankMail.selected = response.data.data;
+  bankMail.wallets = wallets.data.data;
+  bankMail.categories = categories.data.data;
+  renderBankMailReview();
+}
+
+function renderBankMailReview() {
+  const email = bankMail.selected;
+  if (!email) return;
+  document.getElementById('mail-review').classList.remove('hidden');
+  document.getElementById('mail-review-title').textContent = `${email.subject} · ${email.status}`;
+  document.getElementById('mail-review-reason').textContent = email.error_reason || '';
+  document.getElementById('mail-body').textContent = email.body ?? 'Cuerpo eliminado por retención o todavía no disponible.';
+  document.getElementById('mail-gmail-link').href = `https://mail.google.com/mail/u/0/#all/${encodeURIComponent(email.gmail_message_id)}`;
+  const reviewable = email.status === 'needs_review';
+  document.getElementById('mail-approve').disabled = !reviewable;
+  document.getElementById('mail-add-movement').disabled = !reviewable;
+  document.getElementById('mail-discard').disabled = !['needs_review', 'pending', 'failed'].includes(email.status);
+  document.getElementById('mail-retry').disabled = email.status !== 'failed';
+  document.getElementById('mail-movements').replaceChildren();
+  const extracted = Array.isArray(email.extracted_movements) && email.extracted_movements.length ? email.extracted_movements : [{}];
+  for (const movement of extracted) addBankMailMovement(movement, !reviewable);
+}
+
+function addBankMailMovement(movement = {}, disabled = false) {
+  const container = document.getElementById('mail-movements');
+  if (container.childElementCount >= 20) return;
+  const index = bankMail.controlSequence++;
+  const fieldset = el('fieldset', { className: 'card mt-4', attrs: { 'data-mail-movement': index } });
+  fieldset.disabled = disabled;
+  fieldset.appendChild(el('legend', { text: Number.isInteger(movement.confidence) ? `Movimiento · confianza ${movement.confidence}` : 'Movimiento corregido' }));
+  const grid = el('div', { className: 'grid grid-2' });
+  function control(name, label, type, value, choices) {
+    const id = `mail-movement-${index}-${name}`;
+    const input = el(choices ? 'select' : 'input', { className: 'form-control', attrs: { id, name, ...(choices ? {} : { type }) } });
+    if (choices) {
+      for (const [optionValue, text] of choices) input.appendChild(el('option', { text, attrs: { value: optionValue } }));
+    }
+    input.value = value ?? '';
+    input.required = !['wallet_id', 'category_id'].includes(name);
+    if (name === 'concept') input.maxLength = 100;
+    grid.appendChild(el('div', { className: 'form-group', children: [el('label', { text: label, attrs: { for: id } }), input] }));
+  }
+  control('kind', 'Tipo', '', movement.kind || 'expense', [['expense', 'Gasto'], ['income', 'Ingreso']]);
+  control('concept', 'Concepto', 'text', movement.description || '');
+  control('amount', 'Importe EUR (por ejemplo 12,50)', 'text', movement.amount || '');
+  const now = new Date();
+  const localNow = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(movement.date || '') ? `${movement.date}T12:00` : localNow;
+  control('date', 'Fecha y hora local del navegador', 'datetime-local', date);
+  control('wallet_id', 'Cartera', '', '', [['', 'Suscripción o principal automáticamente'], ...bankMail.wallets.filter((wallet) => wallet.currency === 'EUR' && wallet.is_active).map((wallet) => [wallet.id, wallet.name])]);
+  control('category_id', 'Categoría', '', movement.category_id || '', [['', 'Sin categoría'], ...bankMail.categories.map((category) => [category.id, category.label])]);
+  fieldset.appendChild(grid);
+  const remove = el('button', { text: 'Quitar movimiento', className: 'btn btn-sm btn-outline', attrs: { type: 'button', id: `mail-remove-${index}` } });
+  remove.addEventListener('click', () => fieldset.remove());
+  fieldset.appendChild(remove);
+  container.appendChild(fieldset);
+}
+
+async function bankMailAction(action, body) {
+  const id = bankMail.selected?.id;
+  const userId = state.currentUser?.id;
+  if (!id) return;
+  const response = await apiFetch(`/api/v1/flowt/mail/emails/${encodeURIComponent(id)}/${action}`, { method: 'POST', body });
+  if (state.currentUser?.id !== userId || bankMailError(response)) return;
+  bankMail.selected = response.data.data;
+  renderBankMailReview();
+  await loadBankMailList();
+}
+
+function setupBankMailEvents() {
+  document.getElementById('mail-refresh').addEventListener('click', loadBankMailView);
+  document.getElementById('mail-status-filter').addEventListener('change', () => loadBankMailList(1));
+  document.getElementById('mail-prev').addEventListener('click', () => loadBankMailList(bankMail.page - 1));
+  document.getElementById('mail-next').addEventListener('click', () => loadBankMailList(bankMail.page + 1));
+  document.getElementById('mail-add-movement').addEventListener('click', () => addBankMailMovement());
+  document.getElementById('mail-discard').addEventListener('click', () => bankMailAction('discard'));
+  document.getElementById('mail-retry').addEventListener('click', () => bankMailAction('retry'));
+  document.getElementById('mail-connect').addEventListener('click', async () => {
+    const response = await apiFetch('/api/v1/flowt/mail/gmail/connect', { method: 'POST' });
+    if (bankMailError(response)) return;
+    const url = new URL(response.data.data.url);
+    if (url.origin === 'https://accounts.google.com') window.location.assign(url.href);
+  });
+  document.getElementById('mail-disconnect').addEventListener('click', async () => {
+    const response = await apiFetch('/api/v1/flowt/mail/gmail', { method: 'DELETE' });
+    if (!bankMailError(response)) loadBankMailView();
+  });
+  document.getElementById('form-mail-settings').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const keyInput = document.getElementById('mail-api-key');
+    const body = {
+      model: document.getElementById('mail-model').value,
+      senders: document.getElementById('mail-senders').value.split(/[\n,]+/).map((sender) => sender.trim()).filter(Boolean),
+      retention_days: Number(document.getElementById('mail-retention').value),
+      confidence_threshold: Number(document.getElementById('mail-confidence').value), enabled: document.getElementById('mail-enabled').checked,
+    };
+    if (document.getElementById('mail-clear-key').checked) body.gemini_api_key = null;
+    else if (keyInput.value) body.gemini_api_key = keyInput.value;
+    const response = await apiFetch('/api/v1/flowt/mail/settings', { method: 'PUT', body });
+    keyInput.value = '';
+    document.getElementById('mail-clear-key').checked = false;
+    if (!bankMailError(response)) { showAlert('success', 'Ajustes de correos guardados.'); loadBankMailView(); }
+  });
+  document.getElementById('form-mail-review').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const movements = [];
+    for (const fieldset of document.querySelectorAll('[data-mail-movement]')) {
+      const value = (name) => fieldset.querySelector(`[name="${name}"]`).value;
+      const amount = value('amount').replace(',', '.');
+      if (!/^(?:0|[1-9]\d{0,4})(?:\.\d{1,2})?$/.test(amount)) { showAlert('warning', 'Revisa los importes: usa coma o punto decimal sin separadores de miles.'); return; }
+      const [whole, decimals = ''] = amount.split('.');
+      const date = new Date(value('date'));
+      if (Number.isNaN(date.getTime())) { showAlert('warning', 'Revisa la fecha.'); return; }
+      movements.push({ kind: value('kind'), concept: value('concept'), amount_minor: Number(whole) * 100 + Number(decimals.padEnd(2, '0')), currency: 'EUR', occurred_at: date.toISOString(), wallet_id: value('wallet_id') || null, category_id: value('category_id') || null });
+    }
+    if (!movements.length) { showAlert('warning', 'Añade al menos un movimiento.'); return; }
+    await bankMailAction('approve', { movements });
+  });
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
+  setupBankMailEvents();
   document.getElementById('btn-realtime-connect')?.addEventListener('click', connectRealtime);
   document.getElementById('btn-realtime-disconnect')?.addEventListener('click', () => disconnectRealtime());
   document.getElementById('btn-realtime-clear')?.addEventListener('click', () => {
@@ -10711,7 +10909,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupGlobalEvents();
   const isGoogleOk = handleGoogleCallbackParams();
   const user = await checkSession();
-  if (user) {
+  const gmailResult = new URLSearchParams(window.location.search).get('gmail');
+  if (gmailResult) {
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete('gmail');
+    window.history.replaceState({}, '', cleanUrl);
+    showAlert(gmailResult === 'connected' ? 'success' : 'warning', gmailResult === 'connected' ? 'Gmail conectado.' : 'No se pudo conectar Gmail. Vuelve a intentarlo.');
+  }
+  if (user && gmailResult) {
+    navigateTo('flowt-mail');
+  } else if (user) {
     navigateTo('account');
   } else if (isGoogleOk) {
     navigateTo('account');

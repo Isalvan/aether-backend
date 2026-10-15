@@ -4,6 +4,12 @@ return [
     // Clave de Flowt en el catálogo de aplicaciones de Platform (middleware app.access).
     'application_key' => 'flowt',
 
+    'mail' => [
+        // El mismo cliente OAuth de Google, con un callback e intención independientes del acceso.
+        'redirect_uri' => env('FLOWT_GMAIL_REDIRECT_URI', rtrim((string) env('APP_URL', 'http://localhost:8000'), '/').'/api/v1/flowt/mail/gmail/callback'),
+        'return_url' => env('FLOWT_GMAIL_RETURN_URL'),
+    ],
+
     // Divisas admitidas en carteras y movimientos (ISO 4217). La primera es la de por defecto.
     'currencies' => ['EUR', 'USD', 'GBP'],
 

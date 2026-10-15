@@ -1,0 +1,34 @@
+<?php
+
+namespace Flowt\Mail;
+
+class RegexBankEmailParser
+{
+    /** @return list<array<string, mixed>> */
+    public function parse(string $text, string $receivedDate): array
+    {
+        if (preg_match('/recarga|pendiente|fallid[oa]|rechazad[oa]|anulad[oa]|traspaso interno|transferencia interna/iu', $text) === 1
+            || preg_match('/(?<![\d.,])((?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2})?|\d+\.\d{2})\s*(?:EUR|€)/iu', $text, $amount) !== 1) {
+            return [];
+        }
+        $value = str_contains($amount[1], ',') ? str_replace(['.', ','], ['', '.'], $amount[1]) : $amount[1];
+        if (preg_match('/^\d{1,3}(?:\.\d{3})+$/D', $value) === 1) {
+            $value = str_replace('.', '', $value);
+        }
+        if (! str_contains($value, '.')) {
+            $value .= '.00';
+        }
+        $date = $receivedDate;
+        if (preg_match('/\b(\d{2})\/(\d{2})\/(\d{4}|\d{2})\b/', $text, $parts) === 1) {
+            $date = (strlen($parts[3]) === 2 ? '20'.$parts[3] : $parts[3]).'-'.$parts[2].'-'.$parts[1];
+        }
+        $description = preg_match('/(?:concepto|comercio|en)\s*[:\-]?\s*([^\r\n.;]{2,100})/iu', $text, $concept) === 1
+            ? trim($concept[1]) : 'Movimiento bancario por revisar';
+
+        return [[
+            'kind' => preg_match('/ingreso|abono|nómina|recibid[oa]/iu', $text) === 1 ? 'income' : 'expense',
+            'amount' => $value, 'currency' => 'EUR', 'date' => $date,
+            'description' => mb_substr($description, 0, 100), 'confidence' => 25, 'category_id' => null,
+        ]];
+    }
+}
