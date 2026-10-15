@@ -32,5 +32,6 @@ Un ADR registra contexto, alternativas, decisión y consecuencias. Usar [TEMPLAT
 - [ADR-0005: Eventos de integración y notificaciones internas](0005-eventos-y-notificaciones.md) (aceptada, 2026-10-12).
 - [ADR-0006: Despliegue en servidor doméstico](0006-despliegue-en-casa.md) (aceptada, 2026-10-12).
 - [ADR-0010: Catálogo, rutinas y unidades de Zenith](0010-zenith-catalogo-rutinas-y-unidades.md) (aceptada, 2026-10-13).
+- [ADR-0012: Importador repetible de Zenith desde exportación de Firebase](0012-zenith-importador-repetible.md) (aceptada, 2026-10-14).
 
 Una propuesta solo pasa a aceptada con evidencia de la decisión del propietario o dentro de una elección técnica rutinaria autorizada y coherente con PROJECT. Citar fecha y motivo; actualizar la especificación afectada. No crear ADR aceptados retroactivamente inventando conversaciones.

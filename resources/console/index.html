@@ -28,6 +28,9 @@
         <div class="nav-group-title">Zenith</div>
         <button type="button" class="nav-item" data-view="zenith-exercises">Zenith · Ejercicios</button>
         <button type="button" class="nav-item" data-view="zenith-routines">Zenith · Rutinas</button>
+        <button type="button" class="nav-item" data-view="zenith-plan">Zenith · Plan semanal</button>
+        <button type="button" class="nav-item" data-view="zenith-streak">Zenith · Racha</button>
+        <button type="button" class="nav-item" data-view="zenith-achievements">Zenith · Logros</button>
         <button type="button" class="nav-item" data-view="zenith-workout">Zenith · Entrenar</button>
         <button type="button" class="nav-item" data-view="zenith-history">Zenith · Historial</button>
         <button type="button" class="nav-item" data-view="zenith-stats">Zenith · Marcas y estadísticas</button>
@@ -1245,6 +1248,296 @@
           </div>
         </section>
 
+        <!-- VISTA: ZENITH · PLAN SEMANAL -->
+        <section id="view-zenith-plan" class="view-section">
+          <!-- Tarjeta "Hoy" -->
+          <div class="card mb-4" id="card-zenith-plan-day">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Hoy</h2>
+                <p class="card-desc">Planificación para el día de hoy (GET /api/v1/zenith/plan/day).</p>
+              </div>
+              <button type="button" id="btn-refresh-zenith-plan-day" class="btn btn-sm btn-outline">Recargar</button>
+            </div>
+            <div class="events-stats-grid">
+              <div class="events-stat-card">
+                <span class="events-stat-label">Fecha</span>
+                <span id="zenith-plan-day-date" class="events-stat-value text-sm font-mono">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Rutina programada</span>
+                <span id="zenith-plan-day-routine" class="events-stat-value text-sm">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Estado</span>
+                <span id="zenith-plan-day-status" class="events-stat-value text-sm">—</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Editor del Plan Semanal -->
+          <div class="card mb-4" id="card-zenith-plan-editor">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Plan de entrenamiento</h2>
+                <p class="card-desc">Ciclo semanal y asignación de rutinas (GET /api/v1/zenith/plan · PUT /api/v1/zenith/plan).</p>
+              </div>
+              <button type="button" id="btn-refresh-zenith-plan" class="btn btn-sm btn-outline">Recargar plan</button>
+            </div>
+
+            <form id="form-zenith-plan" class="form-vertical" novalidate>
+              <div class="grid grid-3">
+                <div class="form-group">
+                  <label for="zenith-plan-weeks-count">Número de semanas (1–12)</label>
+                  <input type="number" id="zenith-plan-weeks-count" name="weeks_count" class="form-control" min="1" max="12" value="1" required>
+                  <div class="field-error" data-error-for="weeks_count"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-plan-start-date">Fecha de inicio</label>
+                  <input type="date" id="zenith-plan-start-date" name="start_date" class="form-control">
+                  <div class="field-error" data-error-for="start_date"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-plan-manual-active-week">Semana activa</label>
+                  <select id="zenith-plan-manual-active-week" name="manual_active_week" class="form-control">
+                    <option value="">Automática</option>
+                  </select>
+                  <div class="field-error" data-error-for="manual_active_week"></div>
+                </div>
+              </div>
+
+              <!-- Indicador de semana activa actual -->
+              <div id="zenith-plan-active-week-info" class="text-xs text-muted mb-3">Semana activa actual: —</div>
+
+              <!-- Tabla de semanas y días -->
+              <div class="table-responsive">
+                <table class="table" id="table-zenith-plan-weeks">
+                  <thead>
+                    <tr>
+                      <th style="width: 110px;">Semana</th>
+                      <th>Lunes</th>
+                      <th>Martes</th>
+                      <th>Miércoles</th>
+                      <th>Jueves</th>
+                      <th>Viernes</th>
+                      <th>Sábado</th>
+                      <th>Domingo</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-zenith-plan-weeks"></tbody>
+                </table>
+              </div>
+              <div class="field-error" data-error-for="weeks"></div>
+
+              <div class="form-actions mt-3 flex-between">
+                <button type="submit" id="btn-submit-zenith-plan" class="btn btn-primary">Guardar plan</button>
+                <div class="search-with-btn">
+                  <input type="text" id="zenith-plan-template-name" class="form-control form-control-sm" placeholder="Nombre para la plantilla..." maxlength="160" style="min-width: 220px;">
+                  <button type="button" id="btn-zenith-plan-save-as-template" class="btn btn-outline">Guardar como plantilla</button>
+                </div>
+              </div>
+            </form>
+          </div>
+
+          <!-- Bloque "Plantillas" -->
+          <div class="card" id="card-zenith-plan-templates">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Plantillas de plan</h2>
+                <p class="card-desc">Plantillas guardadas para aplicar al plan vigente (GET /api/v1/zenith/plan-templates).</p>
+              </div>
+              <button type="button" id="btn-refresh-zenith-plan-templates" class="btn btn-sm btn-outline">Recargar plantillas</button>
+            </div>
+
+            <div class="table-responsive">
+              <table class="table" id="table-zenith-plan-templates">
+                <thead>
+                  <tr>
+                    <th>Nombre</th>
+                    <th>Semanas</th>
+                    <th>Días asignados</th>
+                    <th class="text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-zenith-plan-templates"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VISTA: ZENITH · RACHA -->
+        <section id="view-zenith-streak" class="view-section">
+          <!-- Tarjeta con GET /streak -->
+          <div class="card mb-4" id="card-zenith-streak-summary">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Racha de entrenamiento</h2>
+                <p class="card-desc">Estado actual de la racha y semana en curso (GET /api/v1/zenith/streak).</p>
+              </div>
+              <button type="button" id="btn-refresh-zenith-streak" class="btn btn-sm btn-outline">Recargar racha</button>
+            </div>
+
+            <div class="events-stats-grid">
+              <div class="events-stat-card">
+                <span class="events-stat-label">Racha en días</span>
+                <span id="zenith-streak-current-days" class="events-stat-value">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Racha en semanas</span>
+                <span id="zenith-streak-current-weeks" class="events-stat-value">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Mejor racha (semanas)</span>
+                <span id="zenith-streak-best-weeks" class="events-stat-value">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Objetivo semanal</span>
+                <span id="zenith-streak-weekly-goal" class="events-stat-value">—</span>
+              </div>
+            </div>
+
+            <!-- Semana actual: casillas y resumen -->
+            <div class="card p-3 bg-light mt-3">
+              <div class="flex-between mb-2">
+                <h3 class="text-sm" style="font-weight: 700;">Semana actual</h3>
+                <div id="zenith-streak-week-status-badge"></div>
+              </div>
+
+              <!-- 7 casillas de lunes a domingo -->
+              <div id="zenith-streak-days-container" class="streak-days-grid mb-3"></div>
+
+              <!-- Textos de estado: "Hechos X de Y", "Faltan N", "Quedan N días" -->
+              <div class="flex-between text-sm">
+                <div>
+                  <span id="zenith-streak-done-text"><strong>Hechos:</strong> —</span> &nbsp;|&nbsp;
+                  <span id="zenith-streak-needed-text"><strong>Faltan:</strong> —</span> &nbsp;|&nbsp;
+                  <span id="zenith-streak-remaining-text"><strong>Quedan:</strong> —</span>
+                </div>
+                <div id="zenith-streak-week-explanation" class="text-xs text-muted"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-2">
+            <!-- Formulario de justificante -->
+            <div class="card" id="card-zenith-streak-protection-form">
+              <div class="card-header flex-between">
+                <div>
+                  <h2 id="zenith-streak-protection-title">Registrar justificante</h2>
+                  <p class="card-desc">Protege un día sin romper la racha (PUT /api/v1/zenith/streak-protections/{fecha}).</p>
+                </div>
+                <button type="button" id="btn-cancel-zenith-streak-protection" class="btn btn-sm btn-outline hidden">Cancelar edición</button>
+              </div>
+
+              <form id="form-zenith-streak-protection" class="form-vertical" novalidate>
+                <div class="form-group">
+                  <label for="zenith-protection-date">Fecha</label>
+                  <input type="date" id="zenith-protection-date" name="date" class="form-control" required>
+                  <div class="field-error" data-error-for="date"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-protection-reason">Motivo</label>
+                  <select id="zenith-protection-reason" name="reason" class="form-control" required>
+                    <option value="sick">Enfermedad (sick)</option>
+                    <option value="vacation">Vacaciones (vacation)</option>
+                    <option value="personal">Personal (personal)</option>
+                    <option value="other">Otro (other)</option>
+                  </select>
+                  <div class="field-error" data-error-for="reason"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-protection-notes">Nota (opcional, máx 500 caracteres)</label>
+                  <textarea id="zenith-protection-notes" name="notes" class="form-control" rows="3" maxlength="500" placeholder="Motivo o detalle de la protección..."></textarea>
+                  <div class="field-error" data-error-for="notes"></div>
+                </div>
+
+                <div class="form-actions">
+                  <button type="submit" id="btn-submit-zenith-streak-protection" class="btn btn-primary">Guardar justificante</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Tabla de justificantes -->
+            <div class="card" id="card-zenith-streak-protections-list">
+              <div class="card-header flex-between">
+                <div>
+                  <h2>Justificantes registrados</h2>
+                  <p class="card-desc">Historial de protecciones (GET /api/v1/zenith/streak-protections).</p>
+                </div>
+                <button type="button" id="btn-refresh-zenith-streak-protections" class="btn btn-sm btn-outline">Recargar</button>
+              </div>
+
+              <!-- Filtro de fechas -->
+              <form id="form-filter-zenith-streak-protections" class="filter-bar">
+                <div class="filter-group">
+                  <label for="filter-zenith-protection-from">Desde</label>
+                  <input type="date" id="filter-zenith-protection-from" class="form-control form-control-sm">
+                </div>
+                <div class="filter-group">
+                  <label for="filter-zenith-protection-to">Hasta</label>
+                  <input type="date" id="filter-zenith-protection-to" class="form-control form-control-sm">
+                </div>
+                <div class="filter-actions">
+                  <button type="submit" class="btn btn-sm btn-primary">Filtrar</button>
+                  <button type="button" id="btn-reset-zenith-protection-filter" class="btn btn-sm btn-outline">Limpiar</button>
+                </div>
+              </form>
+
+              <div class="table-responsive">
+                <table class="table" id="table-zenith-streak-protections">
+                  <thead>
+                    <tr>
+                      <th>Fecha</th>
+                      <th>Motivo</th>
+                      <th>Nota</th>
+                      <th class="text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-zenith-streak-protections"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VISTA: ZENITH · LOGROS -->
+        <section id="view-zenith-achievements" class="view-section">
+          <div class="card">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Logros de entrenamiento</h2>
+                <p class="card-desc">Hitos alcanzados a partir del historial (GET /api/v1/zenith/achievements).</p>
+              </div>
+              <div class="form-actions mt-0">
+                <button type="button" id="btn-sync-zenith-achievements" class="btn btn-sm btn-primary">Comprobar logros</button>
+                <button type="button" id="btn-refresh-zenith-achievements" class="btn btn-sm btn-outline">Recargar</button>
+              </div>
+            </div>
+
+            <!-- Contenedor para recién desbloqueados (si hay) -->
+            <div id="zenith-achievements-newly-unlocked" class="alert alert-success hidden"></div>
+
+            <div class="table-responsive">
+              <table class="table" id="table-zenith-achievements">
+                <thead>
+                  <tr>
+                    <th>Logro</th>
+                    <th>Valor actual</th>
+                    <th>Nivel</th>
+                    <th>Siguiente umbral</th>
+                    <th>Niveles guardados</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-zenith-achievements"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
         <!-- VISTA: ZENITH · ENTRENAR -->
         <section id="view-zenith-workout" class="view-section">
           <!-- Formulario: Sin sesión en curso (Iniciar entrenamiento) -->
@@ -1846,12 +2139,6 @@
                     <option value="rir">RIR (Repeticiones en recámara)</option>
                   </select>
                   <div class="field-error" data-error-for="effort_scale"></div>
-                </div>
-
-                <div class="form-group">
-                  <label for="zenith-settings-weekly-goal">Objetivo semanal (días)</label>
-                  <input type="number" id="zenith-settings-weekly-goal" name="weekly_workout_goal" class="form-control" min="1" max="7" value="3">
-                  <div class="field-error" data-error-for="weekly_workout_goal"></div>
                 </div>
               </div>
 

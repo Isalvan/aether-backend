@@ -1,0 +1,12 @@
+<?php
+
+namespace Zenith\Planning\Http\OpenApi;
+
+use OpenApi\Attributes as OA;
+
+#[OA\Schema(schema: 'ZenithPlanTemplateInput', type: 'object', required: ['name', 'weeks_count', 'weeks'], properties: [
+    new OA\Property(property: 'name', type: 'string', minLength: 1, maxLength: 160),
+    new OA\Property(property: 'weeks_count', type: 'integer', minimum: 1, maximum: 12),
+    new OA\Property(property: 'weeks', type: 'array', description: 'Exactamente weeks_count objetos; respeta max_schedule_weeks.', items: new OA\Items(ref: '#/components/schemas/ZenithPlanWeekInput')),
+])]
+class PlanTemplateInputSchema {}
