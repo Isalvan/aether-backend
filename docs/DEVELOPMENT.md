@@ -30,6 +30,7 @@ El Dockerfile no instala las dependencias PHP del proyecto en la imagen; el volu
 | Redis | 6379 |
 | RabbitMQ AMQP | 5672 |
 | RabbitMQ gestión | 15672 |
+| Reverb WebSockets | 6001 (8080 dentro de Docker) |
 
 Compose publica puertos sin restringirlos explícitamente a loopback. Revisar la exposición de red del equipo. No usar esta configuración como despliegue público.
 
@@ -59,10 +60,28 @@ Antes de cargar el framework o ejecutar cualquier prueba, la guardia en `tests/b
 
 Las pruebas de salud comprueban la disponibilidad de PostgreSQL, Redis y RabbitMQ; las pruebas de negocio utilizan cola sincrónica (`sync`).
 
+### Pruebas en paralelo
+
+La suite completa puede repartirse entre varios procesos. Cada proceso usa su propia base, `aether_backend_testing_test_N`, y su propio prefijo de RabbitMQ (`aether_testing_pN`, fijado en `tests/TestCase.php`), así que no se pisan entre sí:
+
+```sh
+docker compose exec app php artisan test --parallel --processes=12
+```
+
+- El usuario de pruebas no puede crear bases de datos (`NOCREATEDB`), así que las bases de cada proceso se crean de antemano con `docker/postgres/init-testing-parallel.sh`: 16 por defecto (`AETHER_TEST_DATABASES`), con los mismos permisos limitados que `aether_backend_testing`. En un volumen nuevo se ejecuta solo (montado como `21-testing-parallel.sh`); en uno existente:
+  ```sh
+  docker compose exec -T postgres sh < docker/postgres/init-testing-parallel.sh
+  ```
+- No pasar de 16 procesos sin crear antes más bases.
+- `brianium/paratest` queda fijado en 7.26.0: la 7.26.1 y posteriores cambian un constructor que Pest 5.3.1 todavía no usa, y fallan al arrancar en paralelo. Revisarlo al actualizar Pest.
+- Las pruebas que cambien `platform.events.prefix` deben partir de `config('platform.events.prefix')`, no de un literal, para conservar el prefijo del proceso.
+- `phpunit.xml` fija `memory_limit` en 512M: con todos los módulos, un solo proceso supera los 128 MB por defecto.
+
 ## Comandos de calidad y verificación
 
 ```sh
 docker compose exec app ./vendor/bin/pest
+docker compose exec app php artisan test --parallel --processes=12
 docker compose exec app ./vendor/bin/phpstan analyse --memory-limit=512M
 docker compose exec app ./vendor/bin/pint --test
 docker compose exec app php artisan l5-swagger:generate
@@ -220,6 +239,50 @@ Para incorporar un nuevo evento de integración y su correspondiente consumidor 
    ],
    ```
    Finalmente, ejecutar `php artisan aether:events:setup` en el contenedor para declarar la nueva cola y sus vinculaciones de enrutamiento (*bindings*) en RabbitMQ.
+
+## Tiempo real
+
+El backend incorpora soporte de tiempo real mediante WebSockets sobre Laravel Reverb 1.12 (ADR-0013) para enviar avisos mínimos de cambio de recursos al frontend.
+
+### Contenedor y servicio
+
+En el entorno de desarrollo local, el servicio `reverb` de `docker-compose.yml` ejecuta el servidor oficial de WebSockets de Laravel mediante el comando:
+```sh
+php artisan reverb:start --host=0.0.0.0 --port=8080
+```
+- **Protocolo**: Pusher sobre WebSocket; el servidor escucha en el 8080 dentro de la red de Docker y se publica en el 6001 del equipo.
+- **Conexión en desarrollo**: el navegador conecta directamente a `ws://localhost:6001`.
+- **Producción**: el contenedor `reverb` solo está presente en el Compose de desarrollo (`docker-compose.yml`); su inclusión en `compose.prod.yml` queda pendiente hasta el despliegue público (Fase 6).
+
+### Variables de entorno
+
+La configuración en `.env` (a partir de `.env.example`) utiliza las siguientes variables:
+
+| Variable | Descripción | Valor local por defecto |
+| --- | --- | --- |
+| `BROADCAST_CONNECTION` | Conexión de difusión activa | `reverb` |
+| `REVERB_APP_ID` | Identificador de la aplicación en Reverb | `aether-local` |
+| `REVERB_APP_KEY` | Clave pública de la aplicación para el protocolo Pusher | `aether-local-key` |
+| `REVERB_APP_SECRET` | Secreto del servidor (nunca exponer en el frontend) | `cambiar-en-cada-entorno` |
+| `REVERB_HOST` | Host para emisión desde los contenedores hacia Reverb | `reverb` |
+| `REVERB_PORT` | Puerto de emisión interno en la red Docker | `8080` |
+| `REVERB_SCHEME` | Esquema HTTP para la emisión interna | `http` |
+| `REVERB_SERVER_HOST` | Host de escucha del servidor Reverb | `0.0.0.0` |
+| `REVERB_SERVER_PORT` | Puerto de escucha del servidor Reverb | `8080` |
+| `REVERB_ALLOWED_ORIGINS` | Hosts del navegador autorizados, sin puerto: Reverb compara solo el host del origen (separados por coma, nunca `*`) | `localhost,127.0.0.1` |
+
+Los clientes no pueden emitir eventos entre sí (`accept_client_events_from = none`). Las credenciales de `.env.example` son únicamente para desarrollo local; en cada entorno se deben generar valores específicos.
+
+### Comprobar el funcionamiento
+
+Para verificar que el contenedor de WebSockets está levantado y escuchando correctamente:
+```sh
+docker compose logs reverb
+```
+O para seguir los registros en vivo:
+```sh
+docker compose logs -f reverb
+```
 
 ## Configurar Google en local
 

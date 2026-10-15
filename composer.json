@@ -9,6 +9,7 @@
         "php": "^8.5",
         "darkaonline/l5-swagger": "^11.1",
         "laravel/framework": "^13.0",
+        "laravel/reverb": "^1.12",
         "laravel/sanctum": "^4.0",
         "laravel/socialite": "^5.31",
         "laravel/tinker": "^3.0",
@@ -16,6 +17,7 @@
         "vladimir-yuldashev/laravel-queue-rabbitmq": "^15.0"
     },
     "require-dev": {
+        "brianium/paratest": "7.26.0",
         "fakerphp/faker": "^1.23",
         "larastan/larastan": "^3.10",
         "laravel/pail": "^1.2.2",

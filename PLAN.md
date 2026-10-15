@@ -149,7 +149,7 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 - **Dónde se prueba**: Consola de pruebas (`http://localhost:8000/console`) y Swagger UI. El frontend de Flowt se adapta en una tarea aparte, en su repositorio.
 - **Depende de**: Platform estabilizado, auditoría, pruebas aisladas y copias de seguridad restaurables. Verificar legacy antes de fijar el diseño final.
 - **Convivencia con Firebase**: la aplicación Flowt actual sigue en uso sobre Firebase y no se apaga; Firebase es de solo lectura para este proyecto y la importación debe poder repetirse. El criterio 6 (corte) queda aplazado hasta que el propietario lo decida.
-- **Entregas**: 7.0 preferencias de usuario e inventario (verificada el 2026-10-12 en rama `feat/24/fase-7-0-preferencias-e-inventario`, issue #24); 7.1 carteras, categorías y movimientos manuales; 7.2 importador repetible de solo lectura; 7.3 compensaciones, deudas y reglas de subsanar; 7.4 suscripciones y ajustes; 7.5 correos bancarios. Detalle y diferencias con el diseño en [docs/flowt/inventario-legacy.md](docs/flowt/inventario-legacy.md).
+- **Entregas**: 7.0 preferencias de usuario e inventario (integrada en `main`, issue #24, PR #25); 7.1 carteras, categorías y movimientos manuales (verificada el 2026-10-13 en rama `feat/26/fase-7-1-flowt-carteras-y-movimientos`, issue #26; quedan fuera la revisión asistida y el servidor MCP, por decisión del propietario); 7.3 deudas entre carteras, subsanar, aportaciones extra y compensaciones (verificada el 2026-10-13 en rama `feat/28/fase-7-3-flowt-deudas-y-compensaciones`, issue #28, apilada sobre la 7.1); 7.4 suscripciones, ajustes y PIN de privacidad (verificada el 2026-10-13 en rama `feat/30/fase-7-4-flowt-suscripciones-y-ajustes`, issue #30, apilada sobre la 7.3); 7.2 importador repetible desde una exportación (verificada el 2026-10-13 con datos sintéticos en rama `feat/31/fase-7-2-flowt-importador`, issue #31, apilada sobre la 7.4; guía en [docs/flowt/importacion.md](docs/flowt/importacion.md)); 7.5 correos bancarios. Detalle y diferencias con el diseño en [docs/flowt/inventario-legacy.md](docs/flowt/inventario-legacy.md).
 
 ### Criterios de aceptación
 
@@ -196,6 +196,6 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 
 ## Reanudar
 
-**Siguiente: Fase 7.1 — Flowt: carteras, categorías y movimientos manuales.**
+**Siguiente: revisión por el propietario del stack de Flowt (PR #27, #29, #32 y el de la 7.2) y, en paralelo, Zenith 8.2.**
 
-Las fases 0 a 6 están integradas en `main` (PR #11, #13, #15, #17, #19, #21 y #23). La entrega 7.0 (preferencias de usuario, perfil e inventario del Flowt actual) queda verificada localmente (2026-10-12) en la rama `feat/24/fase-7-0-preferencias-e-inventario` (issue #24), pendiente de fusión por Pull Request. Antes de fijar el alcance de la 7.1 el propietario debe resolver las decisiones pendientes de `docs/flowt/inventario-legacy.md`. No se inicia la 7.1 sin su visto bueno.
+Las fases 0 a 6 y la entrega 7.0 están integradas en `main`. Las entregas de Flowt van en ramas apiladas, sin fusionar hasta que el propietario las revise: 7.1 (`feat/26/...`, PR #27), 7.3 (`feat/28/...`, PR #29) y 7.4 (`feat/30/...`), cada una sobre la anterior. El importador (7.2, `feat/31/...`) cierra el stack; la importación de los datos reales la decide el propietario (exportación propia, copia de seguridad y simulación previa). Queda fuera la 7.5 (correos bancarios). Zenith irá en un stack separado desde `main`.
