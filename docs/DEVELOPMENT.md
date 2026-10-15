@@ -60,10 +60,28 @@ Antes de cargar el framework o ejecutar cualquier prueba, la guardia en `tests/b
 
 Las pruebas de salud comprueban la disponibilidad de PostgreSQL, Redis y RabbitMQ; las pruebas de negocio utilizan cola sincrónica (`sync`).
 
+### Pruebas en paralelo
+
+La suite completa puede repartirse entre varios procesos. Cada proceso usa su propia base, `aether_backend_testing_test_N`, y su propio prefijo de RabbitMQ (`aether_testing_pN`, fijado en `tests/TestCase.php`), así que no se pisan entre sí:
+
+```sh
+docker compose exec app php artisan test --parallel --processes=12
+```
+
+- El usuario de pruebas no puede crear bases de datos (`NOCREATEDB`), así que las bases de cada proceso se crean de antemano con `docker/postgres/init-testing-parallel.sh`: 16 por defecto (`AETHER_TEST_DATABASES`), con los mismos permisos limitados que `aether_backend_testing`. En un volumen nuevo se ejecuta solo (montado como `21-testing-parallel.sh`); en uno existente:
+  ```sh
+  docker compose exec -T postgres sh < docker/postgres/init-testing-parallel.sh
+  ```
+- No pasar de 16 procesos sin crear antes más bases.
+- `brianium/paratest` queda fijado en 7.26.0: la 7.26.1 y posteriores cambian un constructor que Pest 5.3.1 todavía no usa, y fallan al arrancar en paralelo. Revisarlo al actualizar Pest.
+- Las pruebas que cambien `platform.events.prefix` deben partir de `config('platform.events.prefix')`, no de un literal, para conservar el prefijo del proceso.
+- `phpunit.xml` fija `memory_limit` en 512M: con todos los módulos, un solo proceso supera los 128 MB por defecto.
+
 ## Comandos de calidad y verificación
 
 ```sh
 docker compose exec app ./vendor/bin/pest
+docker compose exec app php artisan test --parallel --processes=12
 docker compose exec app ./vendor/bin/phpstan analyse --memory-limit=512M
 docker compose exec app ./vendor/bin/pint --test
 docker compose exec app php artisan l5-swagger:generate

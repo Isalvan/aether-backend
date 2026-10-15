@@ -83,7 +83,7 @@ function consumePublish(Envelope $envelope, ?string $queue = null, array $header
 
 beforeEach(function () {
     config([
-        'platform.events.prefix' => 'aether_testing',
+        'platform.events.prefix' => config('platform.events.prefix'),
         'platform.events.retry_delays' => [0, 0],
         'platform.events.consumers' => [
             'tests.observable' => ['handler' => ConsumeObservableConsumer::class, 'events' => ['tests.observable']],
