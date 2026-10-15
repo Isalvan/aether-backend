@@ -5,12 +5,13 @@ namespace Zenith\Workouts\Actions;
 use Illuminate\Support\Facades\DB;
 use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Models\User;
+use Zenith\Compliance\Actions\EvaluateAffectedWeeks;
 use Zenith\PersonalBests\Actions\RebuildPersonalBests;
 use Zenith\Shared\Exceptions\ZenithException;
 
 class DeleteWorkout
 {
-    public function __construct(private GetWorkout $get, private RebuildPersonalBests $rebuild, private RecordAuditEntry $audit) {}
+    public function __construct(private GetWorkout $get, private RebuildPersonalBests $rebuild, private RecordAuditEntry $audit, private EvaluateAffectedWeeks $compliance) {}
 
     public function execute(User $user, string $id): void
     {
@@ -24,6 +25,9 @@ class DeleteWorkout
             $workout->delete();
             $this->rebuild->execute($user->id, $affected);
             $this->audit->execute('zenith.workout.deleted', $user, $workout);
+            if ($workout->status === 'completed') {
+                $this->compliance->execute($user->id, $workout->local_date->toDateString());
+            }
         });
     }
 }
