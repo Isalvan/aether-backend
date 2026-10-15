@@ -47,9 +47,20 @@ class WalletMutation
             ?? throw new WalletException('Cartera no encontrada.', 404);
     }
 
-    /** @param Collection<int, Wallet> $wallets */
-    public function validate(Wallet $wallet, Collection $wallets): void
+    /**
+     * `$historicalImport` permite una prestamista propia archivada en reglas históricas.
+     *
+     * @param  Collection<int, Wallet>  $wallets
+     */
+    public function validate(Wallet $wallet, Collection $wallets, bool $historicalImport = false): void
     {
+        if ($wallet->top_up_source_wallet_id !== null) {
+            $wallet->top_up_source_wallet_id = strtolower($wallet->top_up_source_wallet_id);
+            $lender = $wallets->firstWhere('id', $wallet->top_up_source_wallet_id);
+            if ($lender === null || $lender->id === $wallet->id || (! $lender->is_active && ! $historicalImport) || $lender->currency !== $wallet->currency) {
+                throw WalletException::field('top_up_source_wallet_id', 'Elige otra cartera propia, activa y de la misma divisa.');
+            }
+        }
         $fixed = $wallet->fixed_allocation_minor;
         $points = $wallet->allocation_basis_points;
         if ($wallet->allocation_type === 'fixed' && $fixed === null) {

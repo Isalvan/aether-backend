@@ -93,9 +93,26 @@ const state = {
   flowt: {
     wallets: [],
     categories: [],
+    subscriptions: [],
+    settings: null,
     editingWalletId: null,
+    editingSubscriptionId: null,
+    upcomingDays: 30,
   },
 };
+
+function isValidHexColor(color) {
+  return typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color.trim());
+}
+
+function formatYmdDate(ymd) {
+  if (!ymd) return '—';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(ymd)) {
+    const parts = ymd.split('-');
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+  return formatDate(ymd);
+}
 
 // -----------------------------------------------------------------------------
 // Utilidades del DOM (inserción segura: textContent o nodos, nunca innerHTML con datos)
@@ -142,6 +159,16 @@ function formatDate(isoString) {
   } catch {
     return isoString;
   }
+}
+
+const formatIsoDate = formatDate;
+
+function renderEmptyRow(tbody, colspan, message) {
+  tbody.appendChild(
+    el('tr', {
+      children: [el('td', { attrs: { colspan: String(colspan) }, text: message })],
+    })
+  );
 }
 
 function createBadge(type, label) {
@@ -289,6 +316,25 @@ function setFormErrors(form, errorsObj) {
 // Panel "Última petición" (depuración)
 // -----------------------------------------------------------------------------
 
+function maskSensitiveFields(obj) {
+  if (typeof obj === 'string') {
+    return obj.replace(/"(pin|current_pin|password|current_password|password_confirmation)"\s*:\s*"[^"]*"/g, '"$1":"********"');
+  }
+  if (!obj || typeof obj !== 'object') return obj;
+  if (Array.isArray(obj)) return obj.map(maskSensitiveFields);
+  const sanitized = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (k === 'pin' || k === 'current_pin' || k === 'password' || k === 'current_password' || k === 'password_confirmation') {
+      sanitized[k] = '********';
+    } else if (typeof v === 'object' && v !== null) {
+      sanitized[k] = maskSensitiveFields(v);
+    } else {
+      sanitized[k] = v;
+    }
+  }
+  return sanitized;
+}
+
 function updateDebugPanel(method, url, status, durationMs, body) {
   const badgeMethod = document.getElementById('debug-badge-method');
   const summaryUrl = document.getElementById('debug-summary-url');
@@ -323,12 +369,13 @@ function updateDebugPanel(method, url, status, durationMs, body) {
   if (detailDuration) detailDuration.textContent = `${durationMs} ms`;
 
   if (detailBody) {
-    if (body === null || body === undefined || body === '') {
+    const safeBody = maskSensitiveFields(body);
+    if (safeBody === null || safeBody === undefined || safeBody === '') {
       detailBody.textContent = '(Sin cuerpo de respuesta)';
-    } else if (typeof body === 'object') {
-      detailBody.textContent = JSON.stringify(body, null, 2);
+    } else if (typeof safeBody === 'object') {
+      detailBody.textContent = JSON.stringify(safeBody, null, 2);
     } else {
-      detailBody.textContent = String(body);
+      detailBody.textContent = String(safeBody);
     }
   }
 }
@@ -419,6 +466,8 @@ async function apiFetch(url, options = {}) {
       showAlert('warning', errorMsg || 'Conflicto de negocio en la operación.');
     } else if (response.status === 419) {
       showAlert('warning', errorMsg || 'Token CSRF no válido o expirado.');
+    } else if (response.status === 423) {
+      showAlert('danger', errorMsg || 'PIN bloqueado temporalmente. Inténtalo más tarde.');
     } else if (response.status === 429) {
       showAlert('danger', errorMsg || 'Límite de peticiones excedido (rate limiting).');
     } else if (response.status === 422) {
@@ -510,7 +559,7 @@ function navigateTo(viewId) {
   }
 
   // Comprobar si la vista requiere sesión iniciada
-  if ((viewId === 'notifications' || viewId === 'flowt-wallets' || viewId === 'flowt-transactions') && !state.currentUser) {
+  if ((viewId === 'notifications' || viewId === 'flowt-wallets' || viewId === 'flowt-transactions' || viewId === 'flowt-subscriptions' || viewId === 'flowt-settings') && !state.currentUser) {
     showAlert('warning', 'Inicia sesión para acceder a esta sección.');
     viewId = 'auth';
   }
@@ -557,6 +606,12 @@ function navigateTo(viewId) {
   }
   if (viewId === 'flowt-transactions') {
     loadFlowtTransactionsView();
+  }
+  if (viewId === 'flowt-subscriptions') {
+    loadFlowtSubscriptionsView();
+  }
+  if (viewId === 'flowt-settings') {
+    loadFlowtSettingsView();
   }
   if (viewId === 'admin-users') loadUsers();
   if (viewId === 'admin-invitations') loadInvitations();
@@ -3081,7 +3136,7 @@ async function loadFlowtWallets() {
     clearNode(tbody);
     tbody.appendChild(
       el('tr', {
-        children: [el('td', { attrs: { colspan: '8' }, text: 'Cargando carteras...' })],
+        children: [el('td', { attrs: { colspan: '9' }, text: 'Cargando carteras...' })],
       })
     );
   }
@@ -3099,7 +3154,7 @@ async function loadFlowtWallets() {
       clearNode(tbody);
       tbody.appendChild(
         el('tr', {
-          children: [el('td', { attrs: { colspan: '8' }, className: 'text-warning', text: msg })],
+          children: [el('td', { attrs: { colspan: '9' }, className: 'text-warning', text: msg })],
         })
       );
     }
@@ -3115,7 +3170,7 @@ async function loadFlowtWallets() {
       clearNode(tbody);
       tbody.appendChild(
         el('tr', {
-          children: [el('td', { attrs: { colspan: '8' }, className: 'text-danger', text: 'Error al consultar las carteras.' })],
+          children: [el('td', { attrs: { colspan: '9' }, className: 'text-danger', text: 'Error al consultar las carteras.' })],
         })
       );
     }
@@ -3125,6 +3180,10 @@ async function loadFlowtWallets() {
   state.flowt.wallets = res.data.data;
   renderFlowtWalletsTotals(res.data.meta?.totals || []);
   renderFlowtWalletsTable(state.flowt.wallets);
+  if (!state.flowt.editingWalletId) {
+    const currencySelect = document.getElementById('wallet-form-currency');
+    updateTopUpSourceOptions(currencySelect ? currencySelect.value : 'EUR');
+  }
 }
 
 function renderFlowtWalletsTotals(totals) {
@@ -3163,7 +3222,7 @@ function renderFlowtWalletsTable(wallets) {
   if (!Array.isArray(wallets) || wallets.length === 0) {
     tbody.appendChild(
       el('tr', {
-        children: [el('td', { attrs: { colspan: '8' }, text: 'No hay carteras registradas.' })],
+        children: [el('td', { attrs: { colspan: '9' }, text: 'No hay carteras registradas.' })],
       })
     );
     return;
@@ -3237,12 +3296,26 @@ function renderFlowtWalletsTable(wallets) {
       children: [el('strong', { text: formatCurrency(wallet.balance_minor, wallet.currency) })],
     });
 
-    // 7. Estado
+    // 7. Deuda
+    let debtNode;
+    if (wallet.debt && wallet.debt.outstanding_minor !== undefined && wallet.debt.outstanding_minor !== null) {
+      const debtAmount = formatCurrency(wallet.debt.outstanding_minor, wallet.currency);
+      const lenderName = wallet.debt.lender_wallet_name || 'otra cartera';
+      debtNode = el('span', {
+        className: 'text-warning font-bold',
+        text: `Debe ${debtAmount} a ${lenderName}`,
+      });
+    } else {
+      debtNode = el('span', { className: 'text-muted', text: '—' });
+    }
+    const tdDebt = el('td', { children: [debtNode] });
+
+    // 8. Estado
     const tdStatus = el('td', {
       children: [createBadge(wallet.is_active ? 'active' : 'revoked', wallet.is_active ? 'Activa' : 'Archivada')],
     });
 
-    // 8. Acciones
+    // 9. Acciones
     const tdActions = el('td', { className: 'text-right' });
     const actionsWrapper = el('div', { className: 'table-actions' });
 
@@ -3285,6 +3358,57 @@ function renderFlowtWalletsTable(wallets) {
         });
       }
       actionsWrapper.appendChild(btnDown);
+    }
+
+    // Subsanar
+    if (wallet.top_up_target_minor !== null && wallet.top_up_target_minor !== undefined && Number(wallet.balance_minor) < Number(wallet.top_up_target_minor)) {
+      const diffCents = wallet.top_up_target_minor - wallet.balance_minor;
+      const diffFormatted = formatCurrency(diffCents, wallet.currency);
+      const btnTopUp = el('button', {
+        className: 'btn btn-xs btn-outline',
+        text: 'Subsanar',
+        attrs: { type: 'button' },
+      });
+      btnTopUp.addEventListener('click', async () => {
+        if (!confirm(`¿Subsanar la cartera "${wallet.name}"? Se traspasarán ${diffFormatted}.`)) return;
+        const res = await apiFetch(`/api/v1/flowt/wallets/${wallet.id}/top-up`, { method: 'POST' });
+        if (res.ok) {
+          showAlert('success', 'Cartera subsanada correctamente.');
+          await loadFlowtWallets();
+        } else if (res.status === 422 || res.status === 409) {
+          await loadFlowtWallets();
+          const msg = res.data?.errors?.wallet?.[0] || res.data?.message || 'No se pudo subsanar la cartera.';
+          if (res.status === 422) {
+            showAlert('warning', msg);
+          }
+        }
+      });
+      actionsWrapper.appendChild(btnTopUp);
+    }
+
+    // Saldar deuda
+    if (wallet.debt !== null && wallet.debt !== undefined) {
+      const debtAmount = formatCurrency(wallet.debt.outstanding_minor, wallet.currency);
+      const btnSettle = el('button', {
+        className: 'btn btn-xs btn-outline',
+        text: 'Saldar deuda',
+        attrs: { type: 'button' },
+      });
+      btnSettle.addEventListener('click', async () => {
+        if (!confirm(`¿Saldar la deuda de "${wallet.name}" por importe de ${debtAmount}?`)) return;
+        const res = await apiFetch(`/api/v1/flowt/wallets/${wallet.id}/debt/settle`, { method: 'POST' });
+        if (res.ok) {
+          showAlert('success', 'Deuda saldada correctamente.');
+          await loadFlowtWallets();
+        } else if (res.status === 422 || res.status === 409) {
+          await loadFlowtWallets();
+          const msg = res.data?.errors?.wallet?.[0] || res.data?.message || 'No se pudo saldar la deuda.';
+          if (res.status === 422) {
+            showAlert('warning', msg);
+          }
+        }
+      });
+      actionsWrapper.appendChild(btnSettle);
     }
 
     // Editar
@@ -3360,6 +3484,7 @@ function renderFlowtWalletsTable(wallets) {
     tr.appendChild(tdAllocation);
     tr.appendChild(tdGoal);
     tr.appendChild(tdBalance);
+    tr.appendChild(tdDebt);
     tr.appendChild(tdStatus);
     tr.appendChild(tdActions);
     tbody.appendChild(tr);
@@ -3378,12 +3503,46 @@ async function reorderActiveWallets(activeWallets) {
   }
 }
 
+function updateTopUpSourceOptions(selectedCurrency, currentSourceWalletId = null, excludeWalletId = null) {
+  const select = document.getElementById('wallet-form-top-up-source');
+  if (!select) return;
+
+  const currentVal = currentSourceWalletId !== null ? currentSourceWalletId : select.value;
+  clearNode(select);
+  select.appendChild(el('option', { text: 'Automática', attrs: { value: '' } }));
+
+  const activeWallets = (state.flowt.wallets || []).filter((w) => {
+    if (!w.is_active) return false;
+    if (excludeWalletId && w.id === excludeWalletId) return false;
+    if (selectedCurrency && w.currency !== selectedCurrency) return false;
+    return true;
+  });
+
+  activeWallets.forEach((w) => {
+    const opt = el('option', {
+      text: `${w.name} (${formatCurrency(w.balance_minor, w.currency)})`,
+      attrs: { value: w.id },
+    });
+    if (w.id === currentVal) opt.selected = true;
+    select.appendChild(opt);
+  });
+}
+
 function setupFlowtWalletForm() {
   const form = document.getElementById('form-flowt-wallet');
   const allocSelect = document.getElementById('wallet-form-allocation-type');
   const fixedGroup = document.getElementById('group-wallet-fixed-allocation');
   const percentGroup = document.getElementById('group-wallet-percentage-allocation');
   const btnCancel = document.getElementById('btn-cancel-edit-wallet');
+  const currencySelect = document.getElementById('wallet-form-currency');
+
+  if (currencySelect) {
+    currencySelect.addEventListener('change', () => {
+      if (!state.flowt.editingWalletId) {
+        updateTopUpSourceOptions(currencySelect.value);
+      }
+    });
+  }
 
   function updateAllocationFields() {
     const val = allocSelect ? allocSelect.value : 'none';
@@ -3449,6 +3608,40 @@ function setupFlowtWalletForm() {
         goal_amount_minor = gRes.cents;
       }
 
+      let top_up_target_minor = null;
+      const topUpTargetText = form.top_up_target?.value?.trim();
+      if (topUpTargetText) {
+        const tRes = parseMoneyToCents(topUpTargetText, { fieldName: 'saldo mínimo' });
+        if (!tRes.valid) {
+          setFormErrors(form, { top_up_target_minor: [tRes.error] });
+          return;
+        }
+        top_up_target_minor = tRes.cents;
+      }
+
+      const top_up_source_wallet_id = form.top_up_source_wallet_id?.value || null;
+
+      let extra_allocation_minor = null;
+      const extraAllocText = form.extra_allocation?.value?.trim();
+      if (extraAllocText) {
+        const eRes = parseMoneyToCents(extraAllocText, { fieldName: 'aportación extra' });
+        if (!eRes.valid) {
+          setFormErrors(form, { extra_allocation_minor: [eRes.error] });
+          return;
+        }
+        extra_allocation_minor = eRes.cents;
+      }
+
+      const checkedMonths = [];
+      const monthCheckboxes = document.querySelectorAll('#wallet-form-extra-months-container input[type="checkbox"]:checked');
+      monthCheckboxes.forEach((cb) => {
+        const num = parseInt(cb.value, 10);
+        if (!isNaN(num) && num >= 1 && num <= 12) {
+          checkedMonths.push(num);
+        }
+      });
+      const extra_allocation_months = checkedMonths.length > 0 ? checkedMonths : null;
+
       let res;
       if (isEditing) {
         const payload = {
@@ -3459,6 +3652,10 @@ function setupFlowtWalletForm() {
           allocation_basis_points,
           goal_amount_minor,
           cap_at_goal,
+          top_up_target_minor,
+          top_up_source_wallet_id,
+          extra_allocation_minor,
+          extra_allocation_months,
         };
         res = await apiFetch(`/api/v1/flowt/wallets/${state.flowt.editingWalletId}`, {
           method: 'PATCH',
@@ -3474,6 +3671,10 @@ function setupFlowtWalletForm() {
           allocation_basis_points,
           goal_amount_minor,
           cap_at_goal,
+          top_up_target_minor,
+          top_up_source_wallet_id,
+          extra_allocation_minor,
+          extra_allocation_months,
         };
         res = await apiFetch('/api/v1/flowt/wallets', {
           method: 'POST',
@@ -3541,6 +3742,28 @@ function startEditWallet(wallet) {
     capCheckbox.checked = Boolean(wallet.cap_at_goal);
   }
 
+  const topUpTargetInput = document.getElementById('wallet-form-top-up-target');
+  if (topUpTargetInput) {
+    topUpTargetInput.value = wallet.top_up_target_minor !== null && wallet.top_up_target_minor !== undefined
+      ? (wallet.top_up_target_minor / 100).toFixed(2).replace('.', ',')
+      : '';
+  }
+
+  updateTopUpSourceOptions(wallet.currency, wallet.top_up_source_wallet_id, wallet.id);
+
+  const extraAllocInput = document.getElementById('wallet-form-extra-allocation');
+  if (extraAllocInput) {
+    extraAllocInput.value = wallet.extra_allocation_minor !== null && wallet.extra_allocation_minor !== undefined
+      ? (wallet.extra_allocation_minor / 100).toFixed(2).replace('.', ',')
+      : '';
+  }
+
+  const months = Array.isArray(wallet.extra_allocation_months) ? wallet.extra_allocation_months : [];
+  const monthCheckboxes = document.querySelectorAll('#wallet-form-extra-months-container input[type="checkbox"]');
+  monthCheckboxes.forEach((cb) => {
+    cb.checked = months.includes(Number(cb.value));
+  });
+
   const allocSelect = document.getElementById('wallet-form-allocation-type');
   if (allocSelect) {
     allocSelect.dispatchEvent(new Event('change'));
@@ -3566,6 +3789,16 @@ function cancelEditWallet() {
   if (btnCancel) btnCancel.classList.add('hidden');
   if (currencySelect) currencySelect.disabled = false;
   if (currencyHint) currencyHint.classList.add('hidden');
+
+  const topUpTargetInput = document.getElementById('wallet-form-top-up-target');
+  if (topUpTargetInput) topUpTargetInput.value = '';
+  const extraAllocInput = document.getElementById('wallet-form-extra-allocation');
+  if (extraAllocInput) extraAllocInput.value = '';
+  const monthCheckboxes = document.querySelectorAll('#wallet-form-extra-months-container input[type="checkbox"]');
+  monthCheckboxes.forEach((cb) => {
+    cb.checked = false;
+  });
+  updateTopUpSourceOptions(currencySelect ? currencySelect.value : 'EUR', null, null);
 
   const allocSelect = document.getElementById('wallet-form-allocation-type');
   if (allocSelect) {
@@ -3799,6 +4032,12 @@ async function loadFlowtTransactionsView() {
         state.flowt.categories = r.data.data;
       }
     })(),
+    (async () => {
+      const r = await apiFetch('/api/v1/flowt/subscriptions?status=all');
+      if (r.ok) {
+        state.flowt.subscriptions = Array.isArray(r.data?.data) ? r.data.data : (Array.isArray(r.data) ? r.data : []);
+      }
+    })(),
   ]);
 
   initTransactionFormDropdowns();
@@ -3840,6 +4079,7 @@ function initTransactionFormDropdowns() {
   });
 
   updateTransactionCategoryOptions();
+  updateTransactionSubscriptionOptions();
 
   const splitSelects = document.querySelectorAll('#tx-split-rows .split-wallet-select');
   splitSelects.forEach((sel) => {
@@ -3882,6 +4122,33 @@ function updateTransactionCategoryOptions() {
     });
     if (c.id === currentVal) opt.selected = true;
     catSelect.appendChild(opt);
+  });
+}
+
+function updateTransactionSubscriptionOptions() {
+  const kindSelect = document.getElementById('tx-form-kind');
+  const subGroup = document.getElementById('group-tx-subscription');
+  const subSelect = document.getElementById('tx-form-subscription');
+  if (!kindSelect || !subSelect) return;
+
+  const isExpense = kindSelect.value === 'expense';
+  if (subGroup) {
+    if (isExpense) subGroup.classList.remove('hidden');
+    else subGroup.classList.add('hidden');
+  }
+
+  const currentVal = subSelect.value;
+  clearNode(subSelect);
+  subSelect.appendChild(el('option', { text: 'Ninguna suscripción', attrs: { value: '' } }));
+
+  const subs = state.flowt.subscriptions || [];
+  subs.forEach((s) => {
+    const opt = el('option', {
+      text: s.name,
+      attrs: { value: s.id },
+    });
+    if (s.id === currentVal) opt.selected = true;
+    subSelect.appendChild(opt);
   });
 }
 
@@ -4084,6 +4351,7 @@ function setupFlowtTransactionForm() {
         if (groupIncomeExpense) groupIncomeExpense.classList.remove('hidden');
         if (groupTransfer) groupTransfer.classList.add('hidden');
         updateTransactionCategoryOptions();
+        updateTransactionSubscriptionOptions();
       }
     });
   }
@@ -4177,6 +4445,13 @@ function setupFlowtTransactionForm() {
       } else {
         const category_id = form.category_id.value || null;
         payload.category_id = category_id;
+
+        if (kind === 'expense') {
+          const subscription_id = form.subscription_id?.value || null;
+          if (subscription_id) {
+            payload.subscription_id = subscription_id;
+          }
+        }
 
         const isSplit = Boolean(splitCheckbox && splitCheckbox.checked);
         if (isSplit) {
@@ -4276,6 +4551,9 @@ function setupFlowtTransactionForm() {
       const payload = { concept, occurred_at, notes };
       if (kind !== 'transfer') {
         payload.category_id = editForm.category_id.value || null;
+        if (kind === 'expense') {
+          payload.subscription_id = editForm.subscription_id?.value || null;
+        }
       }
       const res = await apiFetch(`/api/v1/flowt/transactions/${txId}`, {
         method: 'PATCH',
@@ -4418,13 +4696,17 @@ async function loadFlowtTransactions(page = 1) {
 
     // 4. Categoría
     const catLabel = tx.category ? tx.category.label : 'Sin categoría';
-    const tdCat = el('td', {
-      children: [
-        tx.category
-          ? el('span', { text: catLabel })
-          : el('span', { className: 'text-muted', text: catLabel }),
-      ],
-    });
+    const tdCatChildren = [
+      tx.category
+        ? el('span', { text: catLabel })
+        : el('span', { className: 'text-muted', text: catLabel }),
+    ];
+    if (tx.subscription) {
+      tdCatChildren.push(
+        el('div', { className: 'text-xs text-muted', text: `Suscripción: ${tx.subscription.name}` })
+      );
+    }
+    const tdCat = el('td', { children: tdCatChildren });
 
     // 5. Importe (verde ingreso, rojo gasto, neutro transferencia)
     let amountText = formatCurrency(tx.amount_minor, tx.currency);
@@ -4440,6 +4722,10 @@ async function loadFlowtTransactions(page = 1) {
       className: amountClass,
       children: [el('strong', { text: amountText })],
     });
+    if (tx.compensated_minor && Number(tx.compensated_minor) > 0) {
+      const compStr = `Compensado ${formatCurrency(tx.compensated_minor, tx.currency)} · neto ${formatCurrency(tx.net_amount_minor, tx.currency)}`;
+      tdAmount.appendChild(el('div', { className: 'text-xs text-muted', text: compStr }));
+    }
 
     // 6. Carteras afectadas (con signo)
     const tdEntries = el('td');
@@ -4470,6 +4756,16 @@ async function loadFlowtTransactions(page = 1) {
       tdActions.appendChild(el('span', { className: 'text-xs text-muted', text: '—' }));
     } else {
       const actionsWrapper = el('div', { className: 'table-actions' });
+
+      if (tx.kind === 'income' || tx.kind === 'expense') {
+        const btnCompensate = el('button', {
+          className: 'btn btn-xs btn-outline',
+          text: 'Compensar',
+          attrs: { type: 'button' },
+        });
+        btnCompensate.addEventListener('click', () => openCompensateModal(tx));
+        actionsWrapper.appendChild(btnCompensate);
+      }
 
       const btnEdit = el('button', {
         className: 'btn btn-xs btn-outline',
@@ -4511,6 +4807,7 @@ function openEditTransactionModal(tx) {
   const dateInput = document.getElementById('edit-tx-occurred-at');
   const kindInput = document.getElementById('edit-tx-kind');
   const catGroup = document.getElementById('group-edit-tx-category');
+  const notesInput = document.getElementById('edit-tx-notes');
 
   if (!modal || !form) return;
 
@@ -4548,6 +4845,30 @@ function openEditTransactionModal(tx) {
       const opt = el('option', { text: c.label, attrs: { value: c.id } });
       if (c.id === currentVal) opt.selected = true;
       catSelect.appendChild(opt);
+    });
+  }
+
+  const subGroup = document.getElementById('group-edit-tx-subscription');
+  const subSelect = document.getElementById('edit-tx-subscription');
+
+  if (subGroup) {
+    if (tx.kind === 'expense') {
+      subGroup.classList.remove('hidden');
+    } else {
+      subGroup.classList.add('hidden');
+    }
+  }
+
+  if (subSelect) {
+    const currentSubId = tx.subscription ? tx.subscription.id : '';
+    clearNode(subSelect);
+    subSelect.appendChild(el('option', { text: 'Ninguna suscripción', attrs: { value: '' } }));
+
+    const subs = state.flowt.subscriptions || [];
+    subs.forEach((s) => {
+      const opt = el('option', { text: s.name, attrs: { value: s.id } });
+      if (s.id === currentSubId) opt.selected = true;
+      subSelect.appendChild(opt);
     });
   }
 
@@ -4590,6 +4911,1307 @@ function openVoidTransactionModal(tx) {
   });
 
   modal.classList.remove('hidden');
+}
+
+// -----------------------------------------------------------------------------
+// Modal de Compensaciones (Fase 7.3)
+// -----------------------------------------------------------------------------
+
+let currentCompensatingTx = null;
+let currentCompensatingCandidateRows = [];
+
+async function openCompensateModal(tx) {
+  currentCompensatingTx = tx;
+  currentCompensatingCandidateRows = [];
+
+  const modal = document.getElementById('modal-compensate-transaction');
+  const baseSummary = document.getElementById('compensate-base-summary');
+  const currentList = document.getElementById('compensate-current-list');
+  const candContainer = document.getElementById('compensate-candidates-container');
+  const errorEl = document.getElementById('compensate-modal-error');
+
+  if (!modal || !baseSummary || !currentList || !candContainer) return;
+
+  if (errorEl) errorEl.textContent = '';
+
+  // 1. Movimiento base
+  clearNode(baseSummary);
+  const kindLabels = {
+    income: 'Ingreso',
+    expense: 'Gasto',
+    transfer: 'Transferencia',
+  };
+  const baseFields = [
+    { label: 'Concepto', value: tx.concept },
+    { label: 'Tipo', value: kindLabels[tx.kind] || tx.kind },
+    { label: 'Importe', value: formatCurrency(tx.amount_minor, tx.currency) },
+    { label: 'Disponible', value: formatCurrency(tx.net_amount_minor, tx.currency), isBold: true },
+  ];
+  baseFields.forEach((item) => {
+    baseSummary.appendChild(
+      el('div', {
+        className: 'detail-row',
+        children: [
+          el('div', { className: 'detail-label', text: item.label }),
+          el('div', {
+            className: 'detail-value',
+            children: item.isBold
+              ? [el('strong', { className: 'text-success', text: item.value })]
+              : [el('span', { text: item.value })],
+          }),
+        ],
+      })
+    );
+  });
+
+  // 2. Compensaciones actuales
+  clearNode(currentList);
+  const compensations = Array.isArray(tx.compensations) ? tx.compensations : [];
+  if (compensations.length === 0) {
+    currentList.appendChild(el('p', { className: 'text-xs text-muted', text: 'No tiene compensaciones aplicadas.' }));
+  } else {
+    const compTable = el('table', { className: 'table' });
+    const compThead = el('thead', {
+      children: [
+        el('tr', {
+          children: [
+            el('th', { text: 'Movimiento' }),
+            el('th', { text: 'Importe compensado' }),
+            el('th', { className: 'text-right', text: 'Acción' }),
+          ],
+        }),
+      ],
+    });
+    const compTbody = el('tbody');
+    compensations.forEach((c) => {
+      const tr = el('tr');
+      const tdConcept = el('td', {
+        children: [
+          el('strong', { text: c.concept }),
+          el('div', { className: 'text-xs text-muted font-mono', text: `ID: ${c.transaction_id}` }),
+        ],
+      });
+      const tdAmount = el('td', {
+        children: [el('strong', { text: formatCurrency(c.amount_minor, tx.currency) })],
+      });
+      const tdAction = el('td', { className: 'text-right' });
+      const btnRemove = el('button', {
+        className: 'btn btn-xs btn-danger-outline',
+        text: 'Quitar',
+        attrs: { type: 'button' },
+      });
+      btnRemove.addEventListener('click', async () => {
+        if (!confirm(`¿Quitar la compensación con "${c.concept}"?`)) return;
+        const res = await apiFetch(`/api/v1/flowt/transactions/${tx.id}/compensations/${c.transaction_id}`, {
+          method: 'DELETE',
+        });
+        if (res.ok) {
+          showAlert('info', 'Compensación eliminada.');
+          const updatedTx = res.data?.data || res.data;
+          await loadFlowtTransactions(state.pagination.transactions.page);
+          await loadFlowtWallets();
+          openCompensateModal(updatedTx);
+        }
+      });
+      tdAction.appendChild(btnRemove);
+      tr.appendChild(tdConcept);
+      tr.appendChild(tdAmount);
+      tr.appendChild(tdAction);
+      compTbody.appendChild(tr);
+    });
+    compTable.appendChild(compThead);
+    compTable.appendChild(compTbody);
+
+    const compWrapper = el('div', { className: 'table-responsive' });
+    compWrapper.appendChild(compTable);
+    currentList.appendChild(compWrapper);
+  }
+
+  // 3. Movimientos candidatos
+  clearNode(candContainer);
+  candContainer.appendChild(el('p', { className: 'text-xs text-muted', text: 'Cargando movimientos candidatos...' }));
+
+  modal.classList.remove('hidden');
+
+  const candRes = await apiFetch(`/api/v1/flowt/transactions?compensable_with=${tx.id}&per_page=50`);
+  clearNode(candContainer);
+
+  if (!candRes.ok || !Array.isArray(candRes.data?.data)) {
+    candContainer.appendChild(el('p', { className: 'text-xs text-danger', text: 'Error al consultar movimientos candidatos.' }));
+    return;
+  }
+
+  const candidates = candRes.data.data;
+  if (candidates.length === 0) {
+    candContainer.appendChild(el('p', { className: 'text-xs text-muted', text: 'No hay movimientos candidatos disponibles para compensar.' }));
+    return;
+  }
+
+  const candTable = el('table', { className: 'table' });
+  const candThead = el('thead', {
+    children: [
+      el('tr', {
+        children: [
+          el('th', { text: 'Fecha' }),
+          el('th', { text: 'Concepto' }),
+          el('th', { text: 'Disponible' }),
+          el('th', { text: 'Importe' }),
+          el('th', { className: 'text-right', text: 'Acción' }),
+        ],
+      }),
+    ],
+  });
+  const candTbody = el('tbody');
+
+  candidates.forEach((cand) => {
+    const tr = el('tr');
+    const tdDate = el('td', { text: formatDate(cand.occurred_at) });
+    const tdConcept = el('td', {
+      children: [
+        el('strong', { text: cand.concept }),
+        el('div', { className: 'text-xs text-muted font-mono', text: `ID: ${cand.id}` }),
+      ],
+    });
+    const tdDisp = el('td', {
+      children: [el('strong', { text: formatCurrency(cand.net_amount_minor, cand.currency) })],
+    });
+
+    const tdInput = el('td');
+    const inputAmount = el('input', {
+      className: 'form-control form-control-sm w-140',
+      attrs: {
+        type: 'text',
+        placeholder: '0,00',
+        'aria-label': `Importe a compensar para ${cand.concept}`,
+      },
+    });
+    tdInput.appendChild(inputAmount);
+
+    const tdAction = el('td', { className: 'text-right' });
+    const btnFill = el('button', {
+      className: 'btn btn-xs btn-outline',
+      text: 'Rellenar',
+      attrs: { type: 'button' },
+    });
+
+    const rowObj = { cand, input: inputAmount };
+    currentCompensatingCandidateRows.push(rowObj);
+
+    btnFill.addEventListener('click', () => {
+      let otherAllocatedCents = 0;
+      currentCompensatingCandidateRows.forEach((r) => {
+        if (r.cand.id !== cand.id) {
+          const val = r.input.value.trim();
+          if (val) {
+            const p = parseMoneyToCents(val, { allowEmpty: true, fieldName: 'importe' });
+            if (p.valid && p.cents > 0) {
+              otherAllocatedCents += p.cents;
+            }
+          }
+        }
+      });
+
+      const remainingBaseCents = Math.max(0, currentCompensatingTx.net_amount_minor - otherAllocatedCents);
+      const fillCents = Math.min(cand.net_amount_minor, remainingBaseCents);
+      inputAmount.value = (fillCents / 100).toFixed(2).replace('.', ',');
+      if (errorEl) errorEl.textContent = '';
+    });
+
+    inputAmount.addEventListener('input', () => {
+      if (errorEl) errorEl.textContent = '';
+    });
+
+    tdAction.appendChild(btnFill);
+
+    tr.appendChild(tdDate);
+    tr.appendChild(tdConcept);
+    tr.appendChild(tdDisp);
+    tr.appendChild(tdInput);
+    tr.appendChild(tdAction);
+    candTbody.appendChild(tr);
+  });
+
+  candTable.appendChild(candThead);
+  candTable.appendChild(candTbody);
+
+  const candWrapper = el('div', { className: 'table-responsive' });
+  candWrapper.appendChild(candTable);
+  candContainer.appendChild(candWrapper);
+}
+
+function setupCompensateModalEvents() {
+  const btnSubmit = document.getElementById('btn-submit-compensate');
+  if (!btnSubmit) return;
+
+  btnSubmit.addEventListener('click', async () => {
+    const errorEl = document.getElementById('compensate-modal-error');
+    if (errorEl) errorEl.textContent = '';
+
+    if (!currentCompensatingTx) return;
+
+    const allocations = [];
+    let totalAllocatedCents = 0;
+
+    for (const r of currentCompensatingCandidateRows) {
+      const val = r.input.value.trim();
+      if (!val) continue;
+
+      const pRes = parseMoneyToCents(val, { allowEmpty: false, fieldName: 'importe' });
+      if (!pRes.valid || pRes.cents <= 0) {
+        if (errorEl) {
+          errorEl.textContent = `El importe para "${r.cand.concept}" no es válido o debe ser mayor que cero.`;
+        }
+        return;
+      }
+
+      const cents = pRes.cents;
+      if (cents > r.cand.net_amount_minor) {
+        const enteredFmt = formatCurrency(cents, currentCompensatingTx.currency);
+        const dispFmt = formatCurrency(r.cand.net_amount_minor, r.cand.currency);
+        if (errorEl) {
+          errorEl.textContent = `El importe para "${r.cand.concept}" (${enteredFmt}) supera su disponible (${dispFmt}).`;
+        }
+        return;
+      }
+
+      totalAllocatedCents += cents;
+      allocations.push({
+        transaction_id: r.cand.id,
+        amount_minor: cents,
+      });
+    }
+
+    if (allocations.length === 0) {
+      if (errorEl) {
+        errorEl.textContent = 'Introduce un importe en al menos un movimiento candidato para compensar.';
+      }
+      return;
+    }
+
+    if (totalAllocatedCents > currentCompensatingTx.net_amount_minor) {
+      const totalFmt = formatCurrency(totalAllocatedCents, currentCompensatingTx.currency);
+      const baseDispFmt = formatCurrency(currentCompensatingTx.net_amount_minor, currentCompensatingTx.currency);
+      if (errorEl) {
+        errorEl.textContent = `La suma de las compensaciones (${totalFmt}) supera el disponible del movimiento base (${baseDispFmt}).`;
+      }
+      return;
+    }
+
+    const res = await apiFetch(`/api/v1/flowt/transactions/${currentCompensatingTx.id}/compensations`, {
+      method: 'POST',
+      body: { allocations },
+    });
+
+    if (res.ok) {
+      showAlert('success', 'Compensación guardada correctamente.');
+      const updatedTx = res.data?.data || res.data;
+      await loadFlowtTransactions(state.pagination.transactions.page);
+      await loadFlowtWallets();
+      openCompensateModal(updatedTx);
+    } else if (res.status === 422) {
+      const errorMsg = res.data?.message || (res.data?.errors ? Object.values(res.data.errors).flat().join(' ') : 'Error de validación al guardar la compensación.');
+      if (errorEl) errorEl.textContent = errorMsg;
+    }
+  });
+}
+
+// -----------------------------------------------------------------------------
+// Flowt: Suscripciones
+// -----------------------------------------------------------------------------
+
+async function loadFlowtSubscriptionsView() {
+  await loadFlowtWallets();
+  if (!state.flowt.settings) {
+    await loadFlowtSettings();
+  }
+
+  const currencySelect = document.getElementById('sub-form-currency');
+  if (currencySelect && !state.flowt.editingSubscriptionId && state.flowt.settings?.base_currency) {
+    currencySelect.value = state.flowt.settings.base_currency;
+  }
+  updateSubscriptionWalletOptions(currencySelect?.value || 'EUR');
+
+  const statusFilter = document.getElementById('filter-sub-status')?.value || 'all';
+  await loadFlowtSubscriptions(statusFilter);
+  await loadFlowtUpcomingCharges(state.flowt.upcomingDays || 30);
+}
+
+async function loadFlowtSubscriptions(status = 'all') {
+  const res = await apiFetch(`/api/v1/flowt/subscriptions?status=${encodeURIComponent(status)}`);
+  if (res.status === 403) {
+    const msg = 'Tu cuenta no tiene Flowt activado. Actívalo en Mis aplicaciones.';
+    const tbody = document.getElementById('tbody-flowt-subscriptions');
+    if (tbody) {
+      clearNode(tbody);
+      tbody.appendChild(
+        el('tr', {
+          children: [el('td', { attrs: { colspan: '11' }, className: 'text-warning', text: msg })],
+        })
+      );
+    }
+    return;
+  }
+  if (!res.ok) {
+    showAlert('danger', 'Error al cargar suscripciones.');
+    return;
+  }
+
+  const subs = Array.isArray(res.data?.data) ? res.data.data : (Array.isArray(res.data) ? res.data : []);
+  const meta = res.data?.meta || {};
+  state.flowt.subscriptions = subs;
+
+  renderFlowtSubscriptionsSummary(meta);
+  renderFlowtSubscriptionsTable(subs);
+}
+
+function renderFlowtSubscriptionsSummary(meta) {
+  const monthlyEl = document.getElementById('sub-stat-monthly');
+  const yearlyEl = document.getElementById('sub-stat-yearly');
+  const countEl = document.getElementById('sub-stat-count');
+  const baseCurrency = state.flowt.settings?.base_currency || 'EUR';
+
+  if (monthlyEl) {
+    monthlyEl.textContent = meta?.monthly_total_minor != null
+      ? formatCurrency(meta.monthly_total_minor, baseCurrency)
+      : '—';
+  }
+  if (yearlyEl) {
+    yearlyEl.textContent = meta?.yearly_total_minor != null
+      ? formatCurrency(meta.yearly_total_minor, baseCurrency)
+      : '—';
+  }
+  if (countEl) {
+    countEl.textContent = meta?.count_active != null
+      ? String(meta.count_active)
+      : '—';
+  }
+}
+
+function renderFlowtSubscriptionsTable(subscriptions) {
+  const tbody = document.getElementById('tbody-flowt-subscriptions');
+  if (!tbody) return;
+  clearNode(tbody);
+
+  if (!subscriptions || subscriptions.length === 0) {
+    renderEmptyRow(tbody, 11, 'No hay suscripciones registradas.');
+    return;
+  }
+
+  const categoryLabels = {
+    streaming: 'Streaming',
+    musica: 'Música',
+    software: 'Software',
+    gaming: 'Gaming',
+    fitness: 'Fitness',
+    noticias: 'Noticias',
+    otros: 'Otros',
+  };
+
+  const frequencyLabels = {
+    monthly: 'Mensual',
+    quarterly: 'Trimestral',
+    semiannual: 'Semestral',
+    annual: 'Anual',
+  };
+
+  subscriptions.forEach((sub) => {
+    const tr = el('tr');
+
+    // 1. Color (punto del color de la suscripción)
+    const dot = el('span', { className: 'sub-color-dot' });
+    if (isValidHexColor(sub.color)) {
+      dot.style.backgroundColor = sub.color.toLowerCase();
+    }
+    const tdColor = el('td', { children: [dot] });
+
+    // 2. Nombre
+    const tdName = el('td', { children: [el('strong', { text: sub.name })] });
+
+    // 3. Categoría
+    const catText = categoryLabels[sub.category] || sub.category || '—';
+    const tdCategory = el('td', { text: catText });
+
+    // 4. Importe total
+    const tdTotalAmount = el('td', { text: formatCurrency(sub.total_amount_minor, sub.currency) });
+
+    // 5. Tu parte (si se comparte)
+    const isShared = sub.user_amount_minor != null;
+    const tdUserAmount = el('td', {
+      text: isShared ? formatCurrency(sub.user_amount_minor, sub.currency) : '—',
+      className: isShared ? '' : 'text-muted',
+    });
+
+    // 6. Frecuencia
+    const freqText = frequencyLabels[sub.frequency] || sub.frequency || '—';
+    const tdFrequency = el('td', { text: freqText });
+
+    // 7. Equivalente mensual
+    const tdMonthlyEq = el('td', { text: formatCurrency(sub.monthly_equivalent_minor, sub.currency) });
+
+    // 8. Próximo cobro
+    const tdNextCharge = el('td', {
+      text: sub.next_charge_date ? formatYmdDate(sub.next_charge_date) : '—',
+      className: sub.next_charge_date ? '' : 'text-muted',
+    });
+
+    // 9. Cartera
+    const tdWallet = el('td', {
+      text: sub.wallet_name || 'Automática',
+      className: sub.wallet_name ? '' : 'text-muted',
+    });
+
+    // 10. Estado: Activa, Inactiva, o "Baja el {fecha}" si tiene baja programada
+    let statusBadge;
+    if (sub.cancel_effective_date) {
+      statusBadge = createBadge('warning', `Baja el ${formatYmdDate(sub.cancel_effective_date)}`);
+    } else if (sub.is_active) {
+      statusBadge = createBadge('active', 'Activa');
+    } else {
+      statusBadge = createBadge('disabled', 'Inactiva');
+    }
+    const tdStatus = el('td', { children: [statusBadge] });
+
+    // 11. Acciones: "Editar", "Programar baja" / "Quitar baja", "Eliminar"
+    const tdActions = el('td', { className: 'text-right' });
+    const actionsWrapper = el('div', { className: 'table-actions' });
+
+    const btnEdit = el('button', {
+      className: 'btn btn-xs btn-outline',
+      text: 'Editar',
+      attrs: { type: 'button' },
+    });
+    btnEdit.addEventListener('click', () => startEditSubscription(sub));
+    actionsWrapper.appendChild(btnEdit);
+
+    if (sub.cancel_effective_date) {
+      const btnRemoveCancel = el('button', {
+        className: 'btn btn-xs btn-outline',
+        text: 'Quitar baja',
+        attrs: { type: 'button' },
+      });
+      btnRemoveCancel.addEventListener('click', async () => {
+        if (!confirm(`¿Deseas quitar la baja programada de la suscripción "${sub.name}"?`)) {
+          return;
+        }
+        await handleUpdateCancelEffectiveDate(sub.id, null);
+      });
+      actionsWrapper.appendChild(btnRemoveCancel);
+    } else {
+      const btnScheduleCancel = el('button', {
+        className: 'btn btn-xs btn-outline',
+        text: 'Programar baja',
+        attrs: { type: 'button' },
+      });
+      btnScheduleCancel.addEventListener('click', () => openCancelSubscriptionModal(sub));
+      actionsWrapper.appendChild(btnScheduleCancel);
+    }
+
+    const btnDelete = el('button', {
+      className: 'btn btn-xs btn-danger-outline',
+      text: 'Eliminar',
+      attrs: { type: 'button' },
+    });
+    btnDelete.addEventListener('click', async () => {
+      if (!confirm(`¿Seguro que deseas eliminar la suscripción "${sub.name}"?`)) {
+        return;
+      }
+      await handleDeleteSubscription(sub.id);
+    });
+    actionsWrapper.appendChild(btnDelete);
+
+    tdActions.appendChild(actionsWrapper);
+
+    tr.appendChild(tdColor);
+    tr.appendChild(tdName);
+    tr.appendChild(tdCategory);
+    tr.appendChild(tdTotalAmount);
+    tr.appendChild(tdUserAmount);
+    tr.appendChild(tdFrequency);
+    tr.appendChild(tdMonthlyEq);
+    tr.appendChild(tdNextCharge);
+    tr.appendChild(tdWallet);
+    tr.appendChild(tdStatus);
+    tr.appendChild(tdActions);
+
+    tbody.appendChild(tr);
+  });
+}
+
+function updateSubscriptionWalletOptions(selectedCurrency, currentWalletId = '') {
+  const walletSelect = document.getElementById('sub-form-wallet');
+  if (!walletSelect) return;
+  clearNode(walletSelect);
+
+  const defaultOpt = el('option', {
+    text: 'Automática (cartera de suscripciones)',
+    attrs: { value: '' },
+  });
+  walletSelect.appendChild(defaultOpt);
+
+  const wallets = state.flowt.wallets || [];
+  wallets
+    .filter((w) => w.currency === selectedCurrency && w.is_active !== false)
+    .forEach((w) => {
+      const opt = el('option', { text: `${w.name} (${w.currency})`, attrs: { value: w.id } });
+      if (w.id === currentWalletId) opt.selected = true;
+      walletSelect.appendChild(opt);
+    });
+}
+
+function startEditSubscription(sub) {
+  state.flowt.editingSubscriptionId = sub.id;
+
+  const titleEl = document.getElementById('title-flowt-subscription-form');
+  const descEl = document.getElementById('desc-flowt-subscription-form');
+  const cancelBtn = document.getElementById('btn-cancel-edit-subscription');
+  const form = document.getElementById('form-flowt-subscription');
+
+  if (titleEl) titleEl.textContent = 'Editar suscripción';
+  if (descEl) descEl.textContent = 'Modificando suscripción existente.';
+  if (cancelBtn) cancelBtn.classList.remove('hidden');
+
+  const idInput = document.getElementById('sub-form-id');
+  const nameInput = document.getElementById('sub-form-name');
+  const totalAmountInput = document.getElementById('sub-form-total-amount');
+  const currencySelect = document.getElementById('sub-form-currency');
+  const currencyHint = document.getElementById('sub-currency-hint');
+  const sharedCheckbox = document.getElementById('sub-form-shared');
+  const userAmountGroup = document.getElementById('group-sub-user-amount');
+  const userAmountInput = document.getElementById('sub-form-user-amount');
+  const frequencySelect = document.getElementById('sub-form-frequency');
+  const startDateInput = document.getElementById('sub-form-start-date');
+  const paymentDayInput = document.getElementById('sub-form-payment-day');
+  const categorySelect = document.getElementById('sub-form-category');
+  const colorInput = document.getElementById('sub-form-color');
+  const isActiveCheckbox = document.getElementById('sub-form-is-active');
+
+  if (idInput) idInput.value = sub.id;
+  if (nameInput) nameInput.value = sub.name || '';
+  if (totalAmountInput) {
+    totalAmountInput.value = (Number(sub.total_amount_minor) / 100).toFixed(2).replace('.', ',');
+  }
+  if (currencySelect) {
+    currencySelect.value = sub.currency || 'EUR';
+    currencySelect.disabled = true;
+  }
+  if (currencyHint) currencyHint.classList.remove('hidden');
+
+  const isShared = sub.user_amount_minor != null;
+  if (sharedCheckbox) sharedCheckbox.checked = isShared;
+  if (userAmountGroup) {
+    if (isShared) {
+      userAmountGroup.classList.remove('hidden');
+    } else {
+      userAmountGroup.classList.add('hidden');
+    }
+  }
+  if (userAmountInput) {
+    userAmountInput.value = isShared
+      ? (Number(sub.user_amount_minor) / 100).toFixed(2).replace('.', ',')
+      : '';
+  }
+
+  if (frequencySelect) frequencySelect.value = sub.frequency || 'monthly';
+  if (startDateInput) startDateInput.value = sub.start_date || '';
+  if (paymentDayInput) paymentDayInput.value = sub.payment_day != null ? sub.payment_day : 1;
+  if (categorySelect) categorySelect.value = sub.category || 'streaming';
+  if (colorInput) {
+    colorInput.value = isValidHexColor(sub.color) ? sub.color.toLowerCase() : '#8b5cf6';
+  }
+
+  updateSubscriptionWalletOptions(sub.currency || 'EUR', sub.wallet_id || '');
+
+  if (isActiveCheckbox) isActiveCheckbox.checked = sub.is_active !== false;
+
+  if (form) clearFormErrors(form);
+
+  form?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function cancelEditSubscription() {
+  state.flowt.editingSubscriptionId = null;
+
+  const titleEl = document.getElementById('title-flowt-subscription-form');
+  const descEl = document.getElementById('desc-flowt-subscription-form');
+  const cancelBtn = document.getElementById('btn-cancel-edit-subscription');
+  const form = document.getElementById('form-flowt-subscription');
+
+  if (titleEl) titleEl.textContent = 'Nueva suscripción';
+  if (descEl) descEl.textContent = 'Alta o modificación de suscripciones de la cuenta.';
+  if (cancelBtn) cancelBtn.classList.add('hidden');
+
+  if (form) {
+    form.reset();
+    clearFormErrors(form);
+  }
+
+  const idInput = document.getElementById('sub-form-id');
+  if (idInput) idInput.value = '';
+
+  const currencySelect = document.getElementById('sub-form-currency');
+  const currencyHint = document.getElementById('sub-currency-hint');
+  if (currencySelect) {
+    currencySelect.disabled = false;
+    if (state.flowt.settings?.base_currency) {
+      currencySelect.value = state.flowt.settings.base_currency;
+    }
+  }
+  if (currencyHint) currencyHint.classList.add('hidden');
+
+  const userAmountGroup = document.getElementById('group-sub-user-amount');
+  if (userAmountGroup) userAmountGroup.classList.add('hidden');
+
+  const colorInput = document.getElementById('sub-form-color');
+  if (colorInput) colorInput.value = '#8b5cf6';
+
+  const isActiveCheckbox = document.getElementById('sub-form-is-active');
+  if (isActiveCheckbox) isActiveCheckbox.checked = true;
+
+  updateSubscriptionWalletOptions(currencySelect?.value || 'EUR');
+}
+
+function setupFlowtSubscriptionForm() {
+  const form = document.getElementById('form-flowt-subscription');
+  if (!form) return;
+
+  const sharedCheckbox = document.getElementById('sub-form-shared');
+  const userAmountGroup = document.getElementById('group-sub-user-amount');
+  const userAmountInput = document.getElementById('sub-form-user-amount');
+  const currencySelect = document.getElementById('sub-form-currency');
+  const cancelEditBtn = document.getElementById('btn-cancel-edit-subscription');
+
+  if (sharedCheckbox && userAmountGroup) {
+    sharedCheckbox.addEventListener('change', () => {
+      if (sharedCheckbox.checked) {
+        userAmountGroup.classList.remove('hidden');
+      } else {
+        userAmountGroup.classList.add('hidden');
+        if (userAmountInput) userAmountInput.value = '';
+      }
+    });
+  }
+
+  if (currencySelect) {
+    currencySelect.addEventListener('change', () => {
+      updateSubscriptionWalletOptions(currencySelect.value);
+    });
+  }
+
+    if (cancelEditBtn) {
+    cancelEditBtn.addEventListener('click', cancelEditSubscription);
+  }
+
+  const startDateInput = document.getElementById('sub-form-start-date');
+  const paymentDayInput = document.getElementById('sub-form-payment-day');
+  if (startDateInput && paymentDayInput) {
+    startDateInput.addEventListener('change', () => {
+      if (!state.flowt.editingSubscriptionId && startDateInput.value) {
+        const parts = startDateInput.value.split('-');
+        if (parts.length === 3) {
+          const day = parseInt(parts[2], 10);
+          if (!isNaN(day) && day >= 1 && day <= 31) {
+            paymentDayInput.value = day;
+          }
+        }
+      }
+    });
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearFormErrors(form);
+
+    const isEditing = Boolean(state.flowt.editingSubscriptionId);
+    const subId = state.flowt.editingSubscriptionId;
+
+    const name = document.getElementById('sub-form-name')?.value.trim();
+    const totalAmountStr = document.getElementById('sub-form-total-amount')?.value.trim();
+    const parsedTotal = parseMoneyToCents(totalAmountStr, { fieldName: 'importe total' });
+
+    if (!parsedTotal.valid) {
+      setFormErrors(form, { total_amount_minor: [parsedTotal.error] });
+      return;
+    }
+    const total_amount_minor = parsedTotal.cents;
+
+    const isShared = Boolean(document.getElementById('sub-form-shared')?.checked);
+    let user_amount_minor = null;
+    if (isShared) {
+      const userAmountStr = document.getElementById('sub-form-user-amount')?.value.trim();
+      const parsedUser = parseMoneyToCents(userAmountStr, { fieldName: 'tu parte' });
+      if (!parsedUser.valid) {
+        setFormErrors(form, { user_amount_minor: [parsedUser.error] });
+        return;
+      }
+      user_amount_minor = parsedUser.cents;
+      if (user_amount_minor > total_amount_minor) {
+        setFormErrors(form, { user_amount_minor: ['Tu parte no puede ser superior al importe total.'] });
+        return;
+      }
+    }
+
+    const frequency = document.getElementById('sub-form-frequency')?.value;
+    const startDateVal = document.getElementById('sub-form-start-date')?.value.trim();
+    const paymentDayVal = parseInt(document.getElementById('sub-form-payment-day')?.value, 10);
+    const category = document.getElementById('sub-form-category')?.value;
+    const rawColor = document.getElementById('sub-form-color')?.value.trim();
+    const color = isValidHexColor(rawColor) ? rawColor.toLowerCase() : '#8b5cf6';
+    const walletVal = document.getElementById('sub-form-wallet')?.value;
+    const is_active = Boolean(document.getElementById('sub-form-is-active')?.checked);
+
+    const payload = {
+      name,
+      total_amount_minor,
+      user_amount_minor: isShared ? user_amount_minor : null,
+      frequency,
+      payment_day: isNaN(paymentDayVal) ? 1 : paymentDayVal,
+      category,
+      color,
+      is_active,
+    };
+
+    if (walletVal) {
+      payload.wallet_id = walletVal;
+    } else if (isEditing) {
+      payload.wallet_id = null;
+    }
+
+    if (startDateVal) {
+      payload.start_date = startDateVal;
+    }
+
+    if (!isEditing) {
+      payload.currency = document.getElementById('sub-form-currency')?.value || 'EUR';
+    }
+
+    const endpoint = isEditing
+      ? `/api/v1/flowt/subscriptions/${subId}`
+      : '/api/v1/flowt/subscriptions';
+    const method = isEditing ? 'PATCH' : 'POST';
+
+    const res = await apiFetch(endpoint, {
+      method,
+      body: payload,
+    });
+
+    if (res.ok) {
+      showAlert('success', isEditing ? 'Suscripción actualizada correctamente.' : 'Suscripción creada correctamente.');
+      cancelEditSubscription();
+      const statusFilter = document.getElementById('filter-sub-status')?.value || 'all';
+      await loadFlowtSubscriptions(statusFilter);
+      await loadFlowtUpcomingCharges(state.flowt.upcomingDays || 30);
+      await loadFlowtWallets();
+    } else if (res.status === 422) {
+      setFormErrors(form, res.data?.errors);
+    } else if (res.status === 403) {
+      showAlert('warning', 'Flowt no está activo en esta cuenta.');
+    } else {
+      showAlert('danger', res.data?.message || 'Error al guardar la suscripción.');
+    }
+  });
+}
+
+function openCancelSubscriptionModal(sub) {
+  const modal = document.getElementById('modal-cancel-subscription');
+  const idInput = document.getElementById('cancel-sub-id');
+  const dateInput = document.getElementById('cancel-sub-date');
+  const descEl = document.getElementById('cancel-sub-description');
+  const form = document.getElementById('form-cancel-subscription');
+
+  if (!modal || !idInput || !dateInput) return;
+
+  if (form) clearFormErrors(form);
+  idInput.value = sub.id;
+  dateInput.value = '';
+  if (descEl) {
+    descEl.textContent = `Indica la fecha efectiva a partir de la cual se dará de baja la suscripción "${sub.name}". Hasta esa fecha seguirá activa.`;
+  }
+
+  modal.classList.remove('hidden');
+}
+
+function setupCancelSubscriptionModal() {
+  const form = document.getElementById('form-cancel-subscription');
+  if (!form) return;
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearFormErrors(form);
+
+    const subId = document.getElementById('cancel-sub-id')?.value;
+    const cancelDate = document.getElementById('cancel-sub-date')?.value;
+
+    if (!subId || !cancelDate) {
+      setFormErrors(form, { cancel_effective_date: ['Selecciona una fecha válida de baja.'] });
+      return;
+    }
+
+    const ok = await handleUpdateCancelEffectiveDate(subId, cancelDate);
+    if (ok) {
+      document.getElementById('modal-cancel-subscription')?.classList.add('hidden');
+    }
+  });
+}
+
+async function handleUpdateCancelEffectiveDate(subId, cancelEffectiveDate) {
+  const res = await apiFetch(`/api/v1/flowt/subscriptions/${subId}`, {
+    method: 'PATCH',
+    body: { cancel_effective_date: cancelEffectiveDate },
+  });
+
+  if (res.ok) {
+    showAlert('success', cancelEffectiveDate ? 'Baja programada correctamente.' : 'Baja programada retirada.');
+    const statusFilter = document.getElementById('filter-sub-status')?.value || 'all';
+    await loadFlowtSubscriptions(statusFilter);
+    await loadFlowtUpcomingCharges(state.flowt.upcomingDays || 30);
+    await loadFlowtWallets();
+    return true;
+  } else if (res.status === 422) {
+    showAlert('danger', res.data?.message || 'Error al actualizar la baja de la suscripción.');
+    return false;
+  } else {
+    showAlert('danger', res.data?.message || 'Error al procesar la solicitud.');
+    return false;
+  }
+}
+
+async function handleDeleteSubscription(subId) {
+  const res = await apiFetch(`/api/v1/flowt/subscriptions/${subId}`, {
+    method: 'DELETE',
+  });
+
+  if (res.ok) {
+    showAlert('success', 'Suscripción eliminada correctamente.');
+    if (state.flowt.editingSubscriptionId === subId) {
+      cancelEditSubscription();
+    }
+    const statusFilter = document.getElementById('filter-sub-status')?.value || 'all';
+    await loadFlowtSubscriptions(statusFilter);
+    await loadFlowtUpcomingCharges(state.flowt.upcomingDays || 30);
+    await loadFlowtWallets();
+  } else {
+    showAlert('danger', res.data?.message || 'Error al eliminar la suscripción.');
+  }
+}
+
+async function loadFlowtUpcomingCharges(days = 30) {
+  state.flowt.upcomingDays = days;
+
+  document.querySelectorAll('.sub-upcoming-days-btn').forEach((btn) => {
+    const d = parseInt(btn.getAttribute('data-days'), 10);
+    if (d === days) {
+      btn.classList.add('btn-primary');
+      btn.classList.remove('btn-outline');
+    } else {
+      btn.classList.remove('btn-primary');
+      btn.classList.add('btn-outline');
+    }
+  });
+
+  const res = await apiFetch(`/api/v1/flowt/subscriptions/upcoming?days=${days}`);
+  const tbody = document.getElementById('tbody-flowt-upcoming-charges');
+  if (!tbody) return;
+  clearNode(tbody);
+
+  if (res.status === 403) {
+    renderEmptyRow(tbody, 3, 'Tu cuenta no tiene Flowt activado. Actívalo en Mis aplicaciones.');
+    return;
+  }
+
+  if (!res.ok) {
+    renderEmptyRow(tbody, 3, 'Error al cargar próximos cobros.');
+    return;
+  }
+
+  const items = Array.isArray(res.data?.data) ? res.data.data : (Array.isArray(res.data) ? res.data : []);
+  if (items.length === 0) {
+    renderEmptyRow(tbody, 3, `No hay cobros previstos en los próximos ${days} días.`);
+    return;
+  }
+
+  items.forEach((item) => {
+    const tr = el('tr');
+
+    const tdDate = el('td', { text: formatYmdDate(item.date) });
+
+    const tdNameChildren = [];
+    const sub = state.flowt.subscriptions.find((s) => s.id === item.subscription_id);
+    const colorHex = isValidHexColor(item.color) ? item.color : (sub && isValidHexColor(sub.color) ? sub.color : null);
+    if (colorHex) {
+      const dot = el('span', { className: 'sub-color-dot' });
+      dot.style.backgroundColor = colorHex.toLowerCase();
+      tdNameChildren.push(dot);
+    }
+    tdNameChildren.push(el('strong', { text: item.name || item.subscription_name || '—' }));
+    const tdName = el('td', { children: tdNameChildren });
+
+    const chargeAmount = item.user_amount_minor != null ? item.user_amount_minor : item.amount_minor;
+    const tdAmount = el('td', { text: formatCurrency(chargeAmount, item.currency) });
+
+    tr.appendChild(tdDate);
+    tr.appendChild(tdName);
+    tr.appendChild(tdAmount);
+    tbody.appendChild(tr);
+  });
+}
+
+function setupUpcomingDaysButtons() {
+  document.querySelectorAll('.sub-upcoming-days-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const days = parseInt(btn.getAttribute('data-days'), 10);
+      if (!isNaN(days)) {
+        loadFlowtUpcomingCharges(days);
+      }
+    });
+  });
+}
+
+// -----------------------------------------------------------------------------
+// Flowt: Ajustes
+// -----------------------------------------------------------------------------
+
+async function loadFlowtSettingsView() {
+  await loadFlowtSettings();
+}
+
+async function loadFlowtSettings() {
+  const res = await apiFetch('/api/v1/flowt/settings');
+  if (res.status === 403) {
+    showAlert('warning', 'Flowt no está activo en esta cuenta.');
+    return;
+  }
+  if (!res.ok) {
+    showAlert('danger', 'Error al cargar los ajustes de Flowt.');
+    return;
+  }
+
+  const settings = res.data?.data || res.data || {};
+  state.flowt.settings = settings;
+
+  const baseCurrencySelect = document.getElementById('settings-base-currency');
+  if (baseCurrencySelect && settings.base_currency) {
+    baseCurrencySelect.value = settings.base_currency;
+  }
+
+  const periodTypeSelect = document.getElementById('settings-period-start-type');
+  const fixedDayGroup = document.getElementById('group-settings-fixed-day');
+  const fixedDayInput = document.getElementById('settings-period-start-day');
+
+  if (settings.period_start === 'payroll') {
+    if (periodTypeSelect) periodTypeSelect.value = 'payroll';
+    if (fixedDayGroup) fixedDayGroup.classList.add('hidden');
+  } else {
+    if (periodTypeSelect) periodTypeSelect.value = 'fixed';
+    if (fixedDayGroup) fixedDayGroup.classList.remove('hidden');
+    if (fixedDayInput && settings.period_start != null) {
+      fixedDayInput.value = settings.period_start;
+    }
+  }
+
+  const weeklyHoursInput = document.getElementById('settings-weekly-hours');
+  if (weeklyHoursInput) {
+    weeklyHoursInput.value = settings.weekly_hours != null ? settings.weekly_hours : '';
+  }
+
+  const thresholdInput = document.getElementById('settings-small-purchase-threshold');
+  if (thresholdInput) {
+    thresholdInput.value = settings.small_purchase_threshold_minor != null
+      ? (Number(settings.small_purchase_threshold_minor) / 100).toFixed(2).replace('.', ',')
+      : '10,00';
+  }
+
+  const highlightedFigureInput = document.getElementById('settings-highlighted-figure');
+  if (highlightedFigureInput) {
+    highlightedFigureInput.value = settings.highlighted_figure || '';
+  }
+
+  renderFlowtPinStatus(settings);
+}
+
+function renderFlowtPinStatus(settings) {
+  const statusBadge = document.getElementById('pin-status-badge');
+  const lockedRow = document.getElementById('pin-locked-row');
+  const lockedUntilText = document.getElementById('pin-locked-until-text');
+  const pinTitle = document.getElementById('title-pin-form');
+  const currentPinGroup = document.getElementById('group-pin-current');
+  const removeCard = document.getElementById('card-pin-remove');
+  const verifyResult = document.getElementById('pin-verify-result');
+
+  if (verifyResult) verifyResult.textContent = '';
+
+  const hasPin = Boolean(settings?.has_pin);
+  const lockedUntil = settings?.pin_locked_until;
+  const isLocked = lockedUntil && new Date(lockedUntil).getTime() > Date.now();
+
+  if (statusBadge) {
+    clearNode(statusBadge);
+    if (isLocked) {
+      statusBadge.className = 'badge badge-danger';
+      statusBadge.textContent = 'Bloqueado';
+    } else if (hasPin) {
+      statusBadge.className = 'badge badge-success';
+      statusBadge.textContent = 'Configurado';
+    } else {
+      statusBadge.className = 'badge badge-secondary';
+      statusBadge.textContent = 'No establecido';
+    }
+  }
+
+  if (lockedRow && lockedUntilText) {
+    if (isLocked) {
+      lockedRow.classList.remove('hidden');
+      lockedUntilText.textContent = `Hasta ${formatIsoDate(lockedUntil)}`;
+    } else {
+      lockedRow.classList.add('hidden');
+      lockedUntilText.textContent = '—';
+    }
+  }
+
+  if (pinTitle) {
+    pinTitle.textContent = hasPin ? 'Cambiar PIN' : 'Establecer PIN';
+  }
+
+  if (currentPinGroup) {
+    if (hasPin) {
+      currentPinGroup.classList.remove('hidden');
+    } else {
+      currentPinGroup.classList.add('hidden');
+    }
+  }
+
+  if (removeCard) {
+    if (hasPin) {
+      removeCard.classList.remove('hidden');
+    } else {
+      removeCard.classList.add('hidden');
+    }
+  }
+}
+
+function setupFlowtSettingsForm() {
+  const form = document.getElementById('form-flowt-settings');
+  if (!form) return;
+
+  const periodTypeSelect = document.getElementById('settings-period-start-type');
+  const fixedDayGroup = document.getElementById('group-settings-fixed-day');
+
+  if (periodTypeSelect && fixedDayGroup) {
+    periodTypeSelect.addEventListener('change', () => {
+      if (periodTypeSelect.value === 'fixed') {
+        fixedDayGroup.classList.remove('hidden');
+      } else {
+        fixedDayGroup.classList.add('hidden');
+      }
+    });
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearFormErrors(form);
+
+    const base_currency = document.getElementById('settings-base-currency')?.value;
+    const periodType = document.getElementById('settings-period-start-type')?.value;
+    let period_start = 'payroll';
+    if (periodType === 'fixed') {
+      const dayVal = parseInt(document.getElementById('settings-period-start-day')?.value, 10);
+      period_start = isNaN(dayVal) ? 1 : dayVal;
+    }
+
+    const weeklyHoursVal = document.getElementById('settings-weekly-hours')?.value.trim();
+    let weekly_hours = null;
+    if (weeklyHoursVal) {
+      weekly_hours = parseInt(weeklyHoursVal, 10);
+      if (isNaN(weekly_hours) || weekly_hours < 1 || weekly_hours > 80) {
+        setFormErrors(form, { weekly_hours: ['Las horas semanales deben estar comprendidas entre 1 y 80.'] });
+        return;
+      }
+    }
+
+    const thresholdStr = document.getElementById('settings-small-purchase-threshold')?.value.trim();
+    const parsedThreshold = parseMoneyToCents(thresholdStr, { fieldName: 'umbral de compra pequeña' });
+    if (!parsedThreshold.valid) {
+      setFormErrors(form, { small_purchase_threshold_minor: [parsedThreshold.error] });
+      return;
+    }
+    const small_purchase_threshold_minor = parsedThreshold.cents;
+    if (small_purchase_threshold_minor < 100 || small_purchase_threshold_minor > 10000) {
+      setFormErrors(form, { small_purchase_threshold_minor: ['El umbral debe estar comprendido entre 1 y 100 unidades de la divisa (1,00 a 100,00).'] });
+      return;
+    }
+
+    const highlightedFigureVal = document.getElementById('settings-highlighted-figure')?.value.trim();
+    const highlighted_figure = highlightedFigureVal ? highlightedFigureVal.slice(0, 128) : null;
+
+    const body = {
+      base_currency,
+      period_start,
+      weekly_hours,
+      small_purchase_threshold_minor,
+      highlighted_figure,
+    };
+
+    const res = await apiFetch('/api/v1/flowt/settings', {
+      method: 'PUT',
+      body,
+    });
+
+    if (res.ok) {
+      showAlert('success', 'Ajustes guardados correctamente.');
+      await loadFlowtSettings();
+    } else if (res.status === 422) {
+      setFormErrors(form, res.data?.errors);
+    } else if (res.status === 403) {
+      showAlert('warning', 'Flowt no está activo en esta cuenta.');
+    } else {
+      showAlert('danger', res.data?.message || 'Error al guardar los ajustes.');
+    }
+  });
+}
+
+function setupFlowtPinForms() {
+  // 1. Establecer / Cambiar PIN
+  const setForm = document.getElementById('form-flowt-pin-set');
+  if (setForm) {
+    setForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearFormErrors(setForm);
+
+      const pinInput = document.getElementById('pin-input-new');
+      const currentPinInput = document.getElementById('pin-input-current');
+      const pin = pinInput?.value || '';
+      const current_pin = currentPinInput?.value || '';
+
+      // Vaciar campos inmediatamente tras enviar
+      if (pinInput) pinInput.value = '';
+      if (currentPinInput) currentPinInput.value = '';
+
+      const body = { pin };
+      if (state.flowt.settings?.has_pin && current_pin) {
+        body.current_pin = current_pin;
+      }
+
+      const res = await apiFetch('/api/v1/flowt/settings/pin', {
+        method: 'PUT',
+        body,
+      });
+
+      if (res.ok) {
+        showAlert('success', 'PIN guardado correctamente.');
+        await loadFlowtSettings();
+      } else if (res.status === 423) {
+        showAlert('danger', res.data?.message || 'El PIN está bloqueado temporalmente.');
+        await loadFlowtSettings();
+      } else if (res.status === 422) {
+        setFormErrors(setForm, res.data?.errors);
+      } else {
+        showAlert('danger', res.data?.message || 'Error al guardar el PIN.');
+      }
+    });
+  }
+
+  // 2. Probar PIN
+  const verifyForm = document.getElementById('form-flowt-pin-verify');
+  if (verifyForm) {
+    verifyForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearFormErrors(verifyForm);
+
+      const verifyInput = document.getElementById('pin-input-verify');
+      const pin = verifyInput?.value || '';
+      if (verifyInput) verifyInput.value = '';
+
+      const resultEl = document.getElementById('pin-verify-result');
+      if (resultEl) {
+        resultEl.className = 'text-xs mt-2 font-bold';
+        resultEl.textContent = 'Verificando...';
+      }
+
+      const res = await apiFetch('/api/v1/flowt/settings/pin/verify', {
+        method: 'POST',
+        body: { pin },
+      });
+
+      if (res.status === 423) {
+        if (resultEl) {
+          resultEl.className = 'text-xs mt-2 font-bold text-danger';
+          resultEl.textContent = res.data?.message || 'El PIN está bloqueado temporalmente.';
+        }
+        await loadFlowtSettings();
+      } else if (res.ok) {
+        const data = res.data?.data || res.data || {};
+        if (data.valid === true) {
+          if (resultEl) {
+            resultEl.className = 'text-xs mt-2 font-bold text-success';
+            resultEl.textContent = 'El PIN es correcto.';
+          }
+        } else {
+          if (resultEl) {
+            resultEl.className = 'text-xs mt-2 font-bold text-danger';
+            let msg = 'El PIN es incorrecto.';
+            if (data.remaining_attempts != null) {
+              msg += ` Intentos restantes: ${data.remaining_attempts}.`;
+            }
+            if (data.locked_until) {
+              msg += ` Bloqueado hasta: ${formatIsoDate(data.locked_until)}.`;
+            }
+            resultEl.textContent = msg;
+          }
+          await loadFlowtSettings();
+        }
+      } else if (res.status === 422) {
+        setFormErrors(verifyForm, res.data?.errors);
+        if (resultEl) {
+          resultEl.className = 'text-xs mt-2 font-bold text-danger';
+          resultEl.textContent = res.data?.errors?.pin?.[0] || 'El PIN no es correcto.';
+        }
+        await loadFlowtSettings();
+      } else if (res.status === 409) {
+        if (resultEl) {
+          resultEl.className = 'text-xs mt-2 font-bold text-warning';
+          resultEl.textContent = res.data?.message || 'No hay ningún PIN configurado.';
+        }
+      } else {
+        if (resultEl) {
+          resultEl.className = 'text-xs mt-2 font-bold text-danger';
+          resultEl.textContent = res.data?.message || 'Error al verificar el PIN.';
+        }
+      }
+    });
+  }
+
+  // 3. Quitar PIN
+  const removeForm = document.getElementById('form-flowt-pin-remove');
+  if (removeForm) {
+    removeForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearFormErrors(removeForm);
+
+      const removeInput = document.getElementById('pin-input-remove-current');
+      const current_pin = removeInput?.value || '';
+      if (removeInput) removeInput.value = '';
+
+      if (!confirm('¿Seguro que deseas eliminar el PIN de privacidad?')) {
+        return;
+      }
+
+      const res = await apiFetch('/api/v1/flowt/settings/pin', {
+        method: 'DELETE',
+        body: { current_pin },
+      });
+
+      if (res.ok) {
+        showAlert('success', 'PIN eliminado correctamente.');
+        await loadFlowtSettings();
+      } else if (res.status === 423) {
+        showAlert('danger', res.data?.message || 'El PIN está bloqueado temporalmente.');
+        await loadFlowtSettings();
+      } else if (res.status === 422) {
+        setFormErrors(removeForm, res.data?.errors);
+      } else {
+        showAlert('danger', res.data?.message || 'Error al eliminar el PIN.');
+      }
+    });
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -4736,6 +6358,7 @@ function setupGlobalEvents() {
   setupFlowtWalletForm();
   setupFlowtCategoryForm();
   setupFlowtTransactionForm();
+  setupCompensateModalEvents();
 
   // Filtros y paginación en Notificaciones
   document.getElementById('form-filter-notifications')?.addEventListener('submit', (e) => {
@@ -4842,6 +6465,29 @@ function setupGlobalEvents() {
       loadFlowtTransactions(state.pagination.transactions.page + 1);
     }
   });
+
+  // Flowt: Suscripciones
+  setupFlowtSubscriptionForm();
+  setupCancelSubscriptionModal();
+  setupUpcomingDaysButtons();
+  document.getElementById('btn-refresh-subscriptions')?.addEventListener('click', () => {
+    const statusFilter = document.getElementById('filter-sub-status')?.value || 'all';
+    loadFlowtSubscriptions(statusFilter);
+    loadFlowtUpcomingCharges(state.flowt.upcomingDays || 30);
+  });
+  document.getElementById('form-filter-subscriptions')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const statusFilter = document.getElementById('filter-sub-status')?.value || 'all';
+    loadFlowtSubscriptions(statusFilter);
+  });
+  document.getElementById('filter-sub-status')?.addEventListener('change', (e) => {
+    loadFlowtSubscriptions(e.target.value);
+  });
+
+  // Flowt: Ajustes
+  setupFlowtSettingsForm();
+  setupFlowtPinForms();
+  document.getElementById('btn-refresh-flowt-settings')?.addEventListener('click', loadFlowtSettings);
 }
 
 // Arranque de la aplicación

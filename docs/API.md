@@ -1023,6 +1023,11 @@ Endpoints de carteras, categorías y movimientos financieros de Flowt (Fase 7.1,
   "allocation_basis_points": null,
   "goal_amount_minor": null,
   "cap_at_goal": false,
+  "top_up_source_wallet_id": null,
+  "top_up_target_minor": null,
+  "extra_allocation_minor": null,
+  "extra_allocation_months": null,
+  "debt": null,
   "sort_order": 0,
   "is_active": true,
   "balance_minor": 150000,
@@ -1030,6 +1035,8 @@ Endpoints de carteras, categorías y movimientos financieros de Flowt (Fase 7.1,
   "updated_at": "2026-10-13T10:00:00Z"
 }
 ```
+
+*Nota*: Si la cartera mantiene deuda pendiente con una prestamista, el campo `debt` contiene un objeto con `{ "lender_wallet_id": "uuid", "lender_wallet_name": "Nombre", "outstanding_minor": entero_positivo }`; en caso contrario es `null`.
 
 #### Estructura de Categoría (`Category`)
 
@@ -1055,11 +1062,22 @@ Endpoints de carteras, categorías y movimientos financieros de Flowt (Fase 7.1,
   "concept": "Compra semanal supermercado",
   "amount_minor": 4550,
   "currency": "EUR",
+  "compensated_minor": 1500,
+  "net_amount_minor": 3050,
+  "compensations": [
+    {
+      "transaction_id": "01926b10-9000-7000-8000-000000000002",
+      "concept": "Bizum reembolso mitad compra",
+      "kind": "income",
+      "amount_minor": 1500
+    }
+  ],
   "occurred_at": "2026-10-13T14:30:00Z",
   "category": {
     "id": "01926b10-8000-7000-8000-000000000001",
     "label": "Alimentación"
   },
+  "subscription": null,
   "notes": "Ticket compra alimentación",
   "source": "manual",
   "entries": [
@@ -1075,7 +1093,51 @@ Endpoints de carteras, categorías y movimientos financieros de Flowt (Fase 7.1,
 }
 ```
 
-*Nota*: En `entries`, `amount_minor` lleva signo: positivo representa entrada de fondos en la cartera; negativo representa salida de fondos.
+*Nota*: En `entries`, `amount_minor` lleva signo: positivo representa entrada de fondos en la cartera; negativo representa salida de fondos. En compensaciones, `compensated_minor` refleja el importe cubierto por enlaces vigentes con movimientos del tipo contrario, `net_amount_minor` es el neto disponible (`amount_minor - compensated_minor`) y `compensations` enumera los enlaces activos con sus importes. En gastos (`expense`), el campo `subscription` contiene `{ "id": "uuid", "name": "Nombre" }` si el movimiento está asociado a una suscripción propia, o `null` si no lo está; en ingresos y transferencias es siempre `null`.
+
+#### Estructura de Suscripción (`Subscription`)
+
+```json
+{
+  "id": "01926b10-a000-7000-8000-000000000001",
+  "name": "Servicio de Streaming",
+  "total_amount_minor": 1799,
+  "user_amount_minor": 899,
+  "currency": "EUR",
+  "frequency": "monthly",
+  "start_date": "2026-10-01",
+  "payment_day": 1,
+  "category": "streaming",
+  "color": "#8b5cf6",
+  "is_active": true,
+  "cancel_effective_date": null,
+  "effectively_active": true,
+  "wallet_id": "01926b10-7000-7000-8000-000000000003",
+  "wallet_name": "Suscripciones",
+  "monthly_equivalent_minor": 899,
+  "next_charge_date": "2026-11-01",
+  "created_at": "2026-10-13T10:00:00Z",
+  "updated_at": "2026-10-13T10:00:00Z"
+}
+```
+
+*Nota*: `total_amount_minor` es el coste íntegro del servicio y `user_amount_minor` la porción que paga el usuario (o `null` si la abona entera). `monthly_equivalent_minor` es el coste mensual equivalente derivado de lo que paga el usuario. `effectively_active` (`true`/`false`) refleja si la suscripción está activa y no tiene una baja efectiva hoy o antes (según la zona horaria de la cuenta). `next_charge_date` indica el siguiente cobro a partir de hoy inclusive; nunca es anterior a `start_date` y se fija a `null` si la suscripción no es efectivamente activa o si el cobro coincide o supera `cancel_effective_date`.
+
+#### Estructura de Ajustes de Flowt (`FlowtSettings`)
+
+```json
+{
+  "base_currency": "EUR",
+  "period_start": 1,
+  "weekly_hours": 40,
+  "small_purchase_threshold_minor": 1000,
+  "highlighted_figure": "Ahorro anual",
+  "has_pin": true,
+  "pin_locked_until": null
+}
+```
+
+*Nota*: `period_start` puede ser `"payroll"` o un entero del 1 al 28. `has_pin` refleja si la cuenta dispone de PIN de privacidad. `pin_locked_until` es una marca temporal ISO 8601 en UTC mientras el PIN permanezca bloqueado tras 5 fallos consecutivos, o `null` si no lo está. El hash del PIN nunca se expone en la API.
 
 ---
 
@@ -1100,6 +1162,11 @@ Lista todas las carteras de la cuenta del usuario autenticado (sin paginar), ord
         "allocation_basis_points": null,
         "goal_amount_minor": null,
         "cap_at_goal": false,
+        "top_up_source_wallet_id": null,
+        "top_up_target_minor": null,
+        "extra_allocation_minor": null,
+        "extra_allocation_months": null,
+        "debt": null,
         "sort_order": 0,
         "is_active": true,
         "balance_minor": 150000,
@@ -1108,14 +1175,23 @@ Lista todas las carteras de la cuenta del usuario autenticado (sin paginar), ord
       },
       {
         "id": "01926b10-7000-7000-8000-000000000002",
-        "name": "Ahorro",
+        "name": "Gastos comunes",
         "currency": "EUR",
         "wallet_type": "standard",
-        "allocation_type": "percentage",
-        "fixed_allocation_minor": null,
-        "allocation_basis_points": 2000,
-        "goal_amount_minor": 500000,
+        "allocation_type": "fixed",
+        "fixed_allocation_minor": 20000,
+        "allocation_basis_points": null,
+        "goal_amount_minor": 100000,
         "cap_at_goal": false,
+        "top_up_source_wallet_id": "01926b10-7000-7000-8000-000000000001",
+        "top_up_target_minor": 50000,
+        "extra_allocation_minor": 15000,
+        "extra_allocation_months": [6, 12],
+        "debt": {
+          "lender_wallet_id": "01926b10-7000-7000-8000-000000000001",
+          "lender_wallet_name": "Principal",
+          "outstanding_minor": 35000
+        },
         "sort_order": 1,
         "is_active": true,
         "balance_minor": 50000,
@@ -1147,6 +1223,10 @@ Crea una nueva cartera colocándola al final del listado (`sort_order = máximo 
   - `allocation_basis_points`: entero nullable (obligatorio y entre 0 y 10000 si `allocation_type = percentage`; debe ser nulo en los demás).
   - `goal_amount_minor`: entero nullable (>= 0 y <= `config('flowt.max_amount_minor')`).
   - `cap_at_goal`: booleano opcional (por defecto `false`).
+  - `top_up_source_wallet_id`: UUID nullable de otra cartera propia activa y de la misma divisa.
+  - `top_up_target_minor`: entero nullable (>= 0 y <= `config('flowt.max_amount_minor')`).
+  - `extra_allocation_minor`: entero nullable (>= 0 y <= `config('flowt.max_amount_minor')`).
+  - `extra_allocation_months`: array de enteros nullable (meses de 1 a 12, máx. 12 elementos, sin repetir).
 - **Ejemplo de solicitud**:
   ```json
   {
@@ -1156,34 +1236,39 @@ Crea una nueva cartera colocándola al final del listado (`sort_order = máximo 
     "allocation_type": "fixed",
     "fixed_allocation_minor": 15000,
     "goal_amount_minor": 600000,
-    "cap_at_goal": true
+    "cap_at_goal": true,
+    "top_up_source_wallet_id": "01926b10-7000-7000-8000-000000000001",
+    "top_up_target_minor": 50000,
+    "extra_allocation_minor": 30000,
+    "extra_allocation_months": [6, 12]
   }
   ```
-- **Respuesta HTTP 201 Created**: Devuelve `{ "data": { ... } }` con la cartera creada, `balance_minor: 0` y `sort_order` asignado.
+- **Respuesta HTTP 201 Created**: Devuelve `{ "data": { ... } }` con la cartera creada, `balance_minor: 0`, `debt: null` y `sort_order` asignado.
 - **Errores**:
-  - HTTP 422: Error de validación (por ejemplo, incoherencia entre `allocation_type` y sus campos; divisa no admitida; más de una cartera `primary` o `subscriptions` activa por divisa; superación del límite máximo de carteras `config('flowt.max_wallets')` = 100).
+  - HTTP 422: Error de validación (por ejemplo, incoherencia entre `allocation_type` y sus campos; divisa no admitida; prestamista inválida, inactiva o de otra divisa; meses extra fuera de 1–12 o repetidos; más de una cartera `primary` o `subscriptions` activa por divisa; superación del límite máximo de carteras `config('flowt.max_wallets')` = 100).
 
 #### `GET /api/v1/flowt/wallets/{wallet}`
-Consulta el detalle de una cartera por su UUID, calculando su `balance_minor` en tiempo real.
+Consulta el detalle de una cartera por su UUID, calculando su `balance_minor` y su objeto `debt` en tiempo real.
 
 - **Respuesta HTTP 200 OK**: `{ "data": { ... } }`.
 - **Errores**: HTTP 404 Not Found si no existe, pertenece a otra cuenta o fue eliminada.
 
 #### `PATCH /api/v1/flowt/wallets/{wallet}`
-Modifica los datos de una cartera existente. Admite cambiar cualquiera de los campos configurables salvo `currency` (enviar una divisa diferente responde HTTP 422). Admite archivar la cartera (`is_active: false`) incluso si mantiene saldo. Si cambia `is_active`, audita `flowt.wallet.archived` o `flowt.wallet.restored` sin datos sensibles en metadatos.
+Modifica los datos de una cartera existente. Admite cambiar cualquiera de los campos configurables salvo `currency` (enviar una divisa diferente responde HTTP 422). Admite archivar la cartera (`is_active: false`) incluso si mantiene saldo, pero requiere saldar antes toda deuda: si la cartera mantiene deuda pendiente con otra o ha prestado fondos a otra (`debts->involves`), responde HTTP 422 en `is_active` (`"Hay que saldar la deuda entre carteras antes de archivarla."`). Si cambia `is_active`, audita `flowt.wallet.archived` o `flowt.wallet.restored` sin datos sensibles en metadatos.
 
-- **Cuerpo JSON**: Cualquier subconjunto no vacío de `name`, `wallet_type`, `allocation_type`, `fixed_allocation_minor`, `allocation_basis_points`, `goal_amount_minor`, `cap_at_goal` e `is_active`.
+- **Cuerpo JSON**: Cualquier subconjunto no vacío de `name`, `wallet_type`, `allocation_type`, `fixed_allocation_minor`, `allocation_basis_points`, `goal_amount_minor`, `cap_at_goal`, `top_up_source_wallet_id`, `top_up_target_minor`, `extra_allocation_minor`, `extra_allocation_months` e `is_active`.
 - **Ejemplo de solicitud**:
   ```json
   {
     "name": "Fondo de imprevistos",
-    "goal_amount_minor": 800000
+    "goal_amount_minor": 800000,
+    "top_up_target_minor": 60000
   }
   ```
 - **Respuesta HTTP 200 OK**: `{ "data": { ... } }` con los datos actualizados.
 - **Errores**:
   - HTTP 404: Cartera no encontrada o ajena.
-  - HTTP 422: Cambio de divisa no permitido; violación de unicidad de tipo `primary`/`subscriptions` activa al reactivar o editar.
+  - HTTP 422: Cambio de divisa no permitido; deuda pendiente al intentar archivar (`is_active: false`); prestamista inválida; violación de unicidad de tipo `primary`/`subscriptions` activa al reactivar o editar.
 
 #### `PUT /api/v1/flowt/wallets/order`
 Reordena todas las carteras activas de la cuenta.
@@ -1204,17 +1289,184 @@ Reordena todas las carteras activas de la cuenta.
   - HTTP 422: Si la lista de identificadores no coincide exactamente con el conjunto de carteras activas de la cuenta (faltan carteras, incluye IDs repetidos o incluye IDs ajenos/inexistentes).
 
 #### `DELETE /api/v1/flowt/wallets/{wallet}`
-Eliminación lógica de una cartera. Solo está permitida si la cartera no tiene ningún asiento en su historia (`WalletBalances::hasHistory = false`). Audita `flowt.wallet.deleted` con `target` = cartera y metadatos sin importes ni nombres.
+Eliminación lógica de una cartera. Exige que la cartera no mantenga deuda pendiente (como deudora o como prestamista) y que no tenga ningún asiento en su historia (`WalletBalances::hasHistory = false`). Audita `flowt.wallet.deleted` con `target` = cartera y metadatos sin importes ni nombres.
 
-- **Respuesta HTTP 204 No Content**: Si no tiene historia.
+- **Respuesta HTTP 204 No Content**: Si no tiene historia ni deuda.
 - **Errores**:
   - HTTP 404: Si no existe, es de otra cuenta o ya fue eliminada.
-  - HTTP 409 Conflict: Si la cartera contiene algún movimiento histórico contabilizado o anulado:
-    ```json
-    {
-      "message": "La cartera tiene movimientos y no se puede eliminar. Puedes archivarla."
+  - HTTP 409 Conflict:
+    - Si la cartera tiene deuda pendiente como deudora o como prestamista:
+      ```json
+      {
+        "message": "Hay que saldar la deuda entre carteras antes de eliminarla."
+      }
+      ```
+    - Si la cartera contiene algún movimiento histórico contabilizado o anulado:
+      ```json
+      {
+        "message": "La cartera tiene movimientos y no se puede eliminar. Puedes archivarla."
+      }
+      ```
+
+#### `POST /api/v1/flowt/wallets/{wallet}/top-up`
+Subsanar el déficit de una cartera hasta su umbral mínimo configurado mediante un préstamo desde una cartera prestamista.
+Genera automáticamente una transferencia entre carteras (`source: 'automation'`) y registra el apunte correspondiente en el libro de deudas.
+
+- **Parámetros de ruta**: `wallet` (UUID de la cartera a subsanar).
+- **Cuerpo JSON**: Vacío.
+- **Comportamiento**:
+  - La cartera debe estar activa (`is_active = true`) y tener configurado `top_up_target_minor`.
+  - El saldo actual debe ser inferior al mínimo objetivo (`top_up_target_minor`). Si ya lo alcanza o supera, responde HTTP 422.
+  - Selecciona la prestamista: si `top_up_source_wallet_id` está definido, usa esa cartera; si no, escoge la primera cartera activa utilizable de la misma divisa con `allocation_type = remainder`, luego `wallet_type = primary`, o la primera disponible por orden.
+  - Restricción de prestamista única: si la cartera deudora ya debe dinero a otra prestamista distinta de la seleccionada, responde HTTP 422 exigiendo saldar primero la deuda existente.
+  - Calcula el importe exacto `amount = top_up_target_minor - balance_actual`.
+  - Contabiliza una transferencia con concepto `"Préstamo a {nombre_cartera}"` (`-amount` en la prestamista, `+amount` en la deudora).
+  - Registra una fila en `flowt_wallet_debt_entries` (`amount_minor = amount`).
+  - Audita `flowt.wallet.topped_up` con target = cartera, sin importes ni nombres en metadatos.
+- **Ejemplo de respuesta HTTP 201 Created**:
+  ```json
+  {
+    "data": {
+      "wallet": {
+        "id": "01926b10-7000-7000-8000-000000000002",
+        "name": "Gastos comunes",
+        "currency": "EUR",
+        "wallet_type": "standard",
+        "allocation_type": "fixed",
+        "fixed_allocation_minor": 20000,
+        "allocation_basis_points": null,
+        "goal_amount_minor": 100000,
+        "cap_at_goal": false,
+        "top_up_source_wallet_id": "01926b10-7000-7000-8000-000000000001",
+        "top_up_target_minor": 50000,
+        "extra_allocation_minor": 15000,
+        "extra_allocation_months": [6, 12],
+        "debt": {
+          "lender_wallet_id": "01926b10-7000-7000-8000-000000000001",
+          "lender_wallet_name": "Principal",
+          "outstanding_minor": 35000
+        },
+        "sort_order": 1,
+        "is_active": true,
+        "balance_minor": 50000,
+        "created_at": "2026-10-13T10:05:00Z",
+        "updated_at": "2026-10-13T10:05:00Z"
+      },
+      "transaction": {
+        "id": "01926b10-9000-7000-8000-000000000050",
+        "kind": "transfer",
+        "status": "posted",
+        "concept": "Préstamo a Gastos comunes",
+        "amount_minor": 35000,
+        "currency": "EUR",
+        "compensated_minor": 0,
+        "net_amount_minor": 35000,
+        "compensations": [],
+        "occurred_at": "2026-10-13T16:00:00Z",
+        "category": null,
+        "notes": null,
+        "source": "automation",
+        "entries": [
+          {
+            "wallet_id": "01926b10-7000-7000-8000-000000000001",
+            "wallet_name": "Principal",
+            "amount_minor": -35000
+          },
+          {
+            "wallet_id": "01926b10-7000-7000-8000-000000000002",
+            "wallet_name": "Gastos comunes",
+            "amount_minor": 35000
+          }
+        ],
+        "created_at": "2026-10-13T16:00:00Z",
+        "updated_at": "2026-10-13T16:00:00Z",
+        "voided_at": null
+      }
     }
-    ```
+  }
+  ```
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 404: Cartera no encontrada o ajena.
+  - HTTP 422: Cartera inactiva, sin mínimo configurado, saldo ya suficiente, sin prestamista utilizable, deuda viva con otra prestamista, o importe que supera el máximo permitido por movimiento (`config('flowt.max_amount_minor')`).
+  - HTTP 429: Demasiadas solicitudes.
+
+#### `POST /api/v1/flowt/wallets/{wallet}/debt/settle`
+Salda íntegramente toda la deuda pendiente de una cartera mediante una transferencia a su cartera prestamista.
+
+- **Parámetros de ruta**: `wallet` (UUID de la cartera deudora).
+- **Cuerpo JSON**: Vacío.
+- **Comportamiento**:
+  - La cartera debe tener deuda pendiente calculada (`outstanding_minor > 0`).
+  - Tanto la cartera deudora como la prestamista deben estar activas y compartir la misma divisa.
+  - Contabiliza una transferencia con concepto `"Devolución a {nombre_prestamista}"` y `source = 'automation'` (`-amount` en la deudora, `+amount` en la prestamista) por el importe total adeudado.
+  - Registra un apunte negativo en `flowt_wallet_debt_entries` (`amount_minor = -amount`), cancelando la deuda pendiente (`debt: null`).
+  - Audita `flowt.wallet.debt_settled` con target = cartera deudora, sin importes ni nombres en metadatos.
+- **Ejemplo de respuesta HTTP 201 Created**:
+  ```json
+  {
+    "data": {
+      "wallet": {
+        "id": "01926b10-7000-7000-8000-000000000002",
+        "name": "Gastos comunes",
+        "currency": "EUR",
+        "wallet_type": "standard",
+        "allocation_type": "fixed",
+        "fixed_allocation_minor": 20000,
+        "allocation_basis_points": null,
+        "goal_amount_minor": 100000,
+        "cap_at_goal": false,
+        "top_up_source_wallet_id": "01926b10-7000-7000-8000-000000000001",
+        "top_up_target_minor": 50000,
+        "extra_allocation_minor": 15000,
+        "extra_allocation_months": [6, 12],
+        "debt": null,
+        "sort_order": 1,
+        "is_active": true,
+        "balance_minor": 15000,
+        "created_at": "2026-10-13T10:05:00Z",
+        "updated_at": "2026-10-13T10:05:00Z"
+      },
+      "transaction": {
+        "id": "01926b10-9000-7000-8000-000000000060",
+        "kind": "transfer",
+        "status": "posted",
+        "concept": "Devolución a Principal",
+        "amount_minor": 35000,
+        "currency": "EUR",
+        "compensated_minor": 0,
+        "net_amount_minor": 35000,
+        "compensations": [],
+        "occurred_at": "2026-10-13T17:00:00Z",
+        "category": null,
+        "notes": null,
+        "source": "automation",
+        "entries": [
+          {
+            "wallet_id": "01926b10-7000-7000-8000-000000000002",
+            "wallet_name": "Gastos comunes",
+            "amount_minor": -35000
+          },
+          {
+            "wallet_id": "01926b10-7000-7000-8000-000000000001",
+            "wallet_name": "Principal",
+            "amount_minor": 35000
+          }
+        ],
+        "created_at": "2026-10-13T17:00:00Z",
+        "updated_at": "2026-10-13T17:00:00Z",
+        "voided_at": null
+      }
+    }
+  }
+  ```
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 404: Cartera no encontrada o ajena.
+  - HTTP 422: Cartera sin deuda pendiente, carteras inactivas o de distinta divisa, o deuda que supera el máximo permitido por movimiento.
+  - HTTP 429: Demasiadas solicitudes.
 
 ---
 
@@ -1314,7 +1566,9 @@ Lista paginada de movimientos de la cuenta autenticada, ordenados por `occurred_
   - `kind`: filtro por tipo (`income`, `expense`, `transfer`, `adjustment`).
   - `status`: filtro por estado (`posted` [por defecto], `voided`, `all`).
   - `wallet_id`: UUID de cartera; filtra movimientos con al menos un asiento en dicha cartera.
+  - `subscription_id`: UUID de suscripción propia no eliminada; filtra movimientos de gasto vinculados a dicha suscripción.
   - `category_id`: UUID de categoría (o la cadena literal `none` para movimientos sin categoría).
+  - `compensable_with`: UUID opcional de un ingreso o gasto propio contabilizado (`status = 'posted'`). Filtra movimientos contabilizados del tipo contrario (`kind` opuesto: ingresos si se indica un gasto, o gastos si se indica un ingreso), de la misma divisa y con importe disponible para compensar mayor que cero (`available_minor > 0`). Se combina con los demás filtros. Si el identificador no existe o no corresponde a un ingreso o gasto propio contabilizado, responde HTTP 422.
   - `from`: fecha de inicio inclusiva (`YYYY-MM-DD` en zona local del usuario).
   - `to`: fecha de fin inclusiva (`YYYY-MM-DD` en zona local del usuario).
   - `search`: subcadena para búsqueda por concepto (máx. 100 caracteres, insensible a mayúsculas, escapando `%` y `_`).
@@ -1329,11 +1583,15 @@ Lista paginada de movimientos de la cuenta autenticada, ordenados por `occurred_
         "concept": "Compra semanal supermercado",
         "amount_minor": 4550,
         "currency": "EUR",
+        "compensated_minor": 0,
+        "net_amount_minor": 4550,
+        "compensations": [],
         "occurred_at": "2026-10-13T14:30:00Z",
         "category": {
           "id": "01926b10-8000-7000-8000-000000000001",
           "label": "Alimentación"
         },
+        "subscription": null,
         "notes": null,
         "source": "manual",
         "entries": [
@@ -1356,7 +1614,7 @@ Lista paginada de movimientos de la cuenta autenticada, ordenados por `occurred_
     }
   }
   ```
-- **Errores**: HTTP 401, HTTP 403, HTTP 422 (formatos de fecha o parámetros inválidos).
+- **Errores**: HTTP 401, HTTP 403, HTTP 422 (formatos de fecha o parámetros inválidos, o movimiento base no válido para `compensable_with`).
 
 #### `POST /api/v1/flowt/transactions`
 Contabiliza atómicamente un nuevo movimiento y sus correspondientes asientos financieros mediante la acción `PostTransaction`. Bloquea pesimistamente las carteras implicadas en orden ascendente de UUID, valida propiedad, estado activo y coherencia de divisa, inserta movimiento y asientos, y verifica el invariante contable antes del commit.
@@ -1368,10 +1626,25 @@ Contabiliza atómicamente un nuevo movimiento y sus correspondientes asientos fi
     - `amount_minor`: entero estricto positivo (1 a `config('flowt.max_amount_minor')` = 1.000.000.000.000). Valores decimales o cadenas se rechazan con HTTP 422.
     - `occurred_at`: timestamp ISO 8601 con zona opcional (por defecto el instante actual; no puede superar más de 1 día en el futuro).
     - `category_id`: UUID nullable de categoría (debe ser visible para la cuenta, no estar eliminada y aplicar al tipo del movimiento según `appliesTo`). No admitido en transferencias.
+    - `subscription_id`: UUID nullable de una suscripción propia no eliminada. Solo se admite en gastos (`kind = 'expense'`); si se envía en ingresos o transferencias o si pertenece a otra cuenta, responde HTTP 422 en `subscription_id` (`"Elige una suscripción propia no eliminada y úsala solo en gastos."`), tratando identificadores ajenos exactamente igual que inexistentes.
     - `notes`: texto opcional nullable (hasta 2000 caracteres).
   - **Específicos para `income` y `expense`**:
     - Se puede enviar `wallet_id` (todo el importe a una cartera) o `entries: [ { "wallet_id": uuid, "amount_minor": entero_positivo } ]` (de 1 a 20 asientos, sin repetir cartera, que suman exactamente `amount_minor`). Enviar ambos responde 422.
-    - **Sin `wallet_id` ni `entries`, el movimiento se asigna solo**, con las mismas reglas que la aplicación Flowt actual. Un ingreso se reparte entre las carteras activas en su orden: primero las aportaciones fijas, después los porcentajes (redondeo al alza en el medio céntimo) y el resto a la cartera de aportación "resto" (si no hay, a la principal; si no, a la primera). Una cartera con tope en su objetivo solo recibe lo que le cabe; la de suscripciones recibe su aportación fija completa. Un gasto va a la cartera principal (si no hay, a la de "resto"; si no, a la primera). Las carteras de metálico y las archivadas no participan. Responde 422 en `wallet_id` si no hay ninguna cartera utilizable o si los porcentajes suman más del 100 %. Todavía no se aplican la devolución de deudas entre carteras ni las aportaciones extra por meses.
+    - **Sin `wallet_id` ni `entries`, el movimiento se asigna automáticamente**, con las mismas reglas que la aplicación Flowt actual (`distributeIncome`, `fallbackHucha` y `expenseHucha`):
+      - **Ingreso automático**: Se reparte entre las carteras activas ordinarias en un orden estricto de cuatro fases:
+        1. **Aportaciones fijas**: Cada cartera con `allocation_type = 'fixed'` recibe su `fixed_allocation_minor`.
+        2. **Aportaciones extra de nómina**: Cada cartera con `extra_allocation_minor > 0` recibe su aportación extra si se cumplen las condiciones de nómina y calendario:
+           - **Criterio de nómina**: Se considera nómina si se envía la categoría del sistema con código `nomina` (`category_id` no nulo) o, si se omite la categoría (`category_id` nulo), si el concepto contiene como palabra completa `nomina`, `salario` o `sueldo` (expresión regular `/(?<![\p{L}\p{N}_])(?:nomina|salario|sueldo)(?![\p{L}\p{N}_])/u` sobre el texto en minúsculas y sin tildes). Categorías personalizadas u otras del sistema no activan la condición de nómina aunque el concepto incluya esos términos.
+           - **Cálculo del mes**: El mes se calcula convirtiendo la fecha del movimiento (`occurred_at`, o el instante UTC actual si se omite) a la zona horaria del usuario (`UserPreference::timezone`) en formato `YYYY-MM`.
+           - **Mes configurado**: El mes local (entero del 1 al 12) debe figurar en la lista `extra_allocation_months` de la cartera.
+           - **Una vez por cartera y mes**: Se comprueba en `flowt_wallet_extra_applications` que no exista un registro para esa cartera, usuario y mes vinculado a un movimiento contabilizado (`status = 'posted'`). Al contabilizar el movimiento se guarda el apunte correspondiente. Si el movimiento se anula con posterioridad, la extra vuelve a quedar disponible para ese mes.
+        3. **Aportaciones por porcentaje**: Cada cartera con `allocation_type = 'percentage'` recibe su porcentaje del importe total del ingreso (`allocation_basis_points`, redondeo al alza en el medio céntimo). Si la suma de porcentajes de las carteras activas supera el 100 % (10.000 puntos básicos), responde HTTP 422.
+        4. **Resto**: El importe sobrante se asigna a la cartera con `allocation_type = 'remainder'`. Si no existe, a la de tipo `primary` (Principal), y en su defecto a la primera cartera activa según su orden (`sort_order`, `id`).
+      - **Topes en objetivo**: Una cartera con tope en su objetivo (`cap_at_goal = true`) solo recibe hasta completar `goal_amount_minor` según su saldo actual y lo asignado en fases previas del mismo ingreso. Si una aportación fija o extra excede el margen, se acota a lo que quepa; si no cabe nada, la extra no se aplica ni se registra en `flowt_wallet_extra_applications`. Excepción: la cartera de tipo `subscriptions` recibe su aportación fija completa aunque supere el tope.
+      - **Devolución automática de deuda**: En cada porción asignada a una cartera en las fases anteriores (`give()`), si la cartera tiene deuda viva con una prestamista activa de la misma divisa (`outstanding_minor > 0`), el importe asignado devuelve prioritariamente dicha deuda hasta liquidarla (`outstanding_minor`), abonándose a la prestamista y generando un apunte negativo en `flowt_wallet_debt_entries`. Solo el sobrante tras saldar la deuda incrementa el saldo de la cartera deudora. No se encadenan devoluciones (la prestamista no devuelve deudas a su vez con este abono).
+      - **Gasto automático**: Sin cartera indicada, un gasto se asigna a la cartera `primary` (Principal); si no existe, a la de tipo `remainder`, y si no, a la primera cartera activa utilizable.
+      - **Carteras excluidas**: Las carteras de metálico (`wallet_type = 'cash'`) y las archivadas (`is_active = false`) no participan en la asignación automática ordinaria de ingresos ni gastos (aunque una prestamista de metálico sí puede recibir la devolución automática de su deuda).
+      - **Exclusión con carteras explícitas**: Si se proporciona `wallet_id` o `entries` en la petición, no se aplican aportaciones extra ni devoluciones automáticas de deuda. Responde 422 en `wallet_id` si no hay ninguna cartera utilizable para asignación automática.
     - En gastos (`expense`), los asientos se guardan con signo negativo en base de datos.
   - **Específicos para `transfer`**:
     - Requiere `from_wallet_id` y `to_wallet_id` (UUIDs distintos). Genera automáticamente dos asientos: `-amount_minor` en la cartera origen y `+amount_minor` en la cartera destino.
@@ -1432,7 +1705,7 @@ Consulta un movimiento individual por su UUID con el detalle de sus asientos.
 #### `PATCH /api/v1/flowt/transactions/{transaction}`
 Modifica únicamente metadatos de un movimiento contabilizado. No permite alterar importes, divisas ni carteras (los asientos son inmutables). No audita.
 
-- **Campos admitidos en el cuerpo**: `concept`, `category_id` (o `null` para desvincular), `notes`, y `occurred_at`.
+- **Campos admitidos en el cuerpo**: `concept`, `category_id` (o `null` para desvincular), `subscription_id` (o `null` para desvincular; solo permitido en movimientos de tipo `expense` y exigiendo una suscripción propia no eliminada → HTTP 422 en caso contrario), `notes`, y `occurred_at`.
 - **Condición**: Solo se permite si el movimiento está en estado `posted`.
 - **Ejemplo de solicitud**:
   ```json
@@ -1454,7 +1727,452 @@ Anula un movimiento contabilizado. Marca `status = 'voided'` y `voided_at = now(
 - **Auditoría**: Audita `flowt.transaction.voided` con `target` = movimiento y sin importes ni conceptos en los metadatos.
 - **Respuesta HTTP 200 OK**: Devuelve `{ "data": { ... } }` con el movimiento en estado `voided` y su marca temporal de anulación.
 - **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
   - HTTP 404 Not Found: Si el movimiento no existe o pertenece a otra cuenta.
+  - HTTP 409 Conflict:
+    - Si la anulación dejaría una deuda entre carteras en negativo (`NegativeWalletDebt`):
+      ```json
+      {
+        "message": "No se puede anular: dejaría una deuda entre carteras en negativo. Anula antes las devoluciones posteriores."
+      }
+      ```
+    - Si la anulación restauraría una deuda con otra prestamista distinta a la actual (`ConflictingWalletDebt`):
+      ```json
+      {
+        "message": "No se puede anular: restauraría deuda con otra prestamista. Salda primero la deuda pendiente actual."
+      }
+      ```
+  - HTTP 429: Demasiadas solicitudes.
+
+#### `POST /api/v1/flowt/transactions/{transaction}/compensations`
+Compensa un ingreso o gasto propio contabilizado con uno o varios movimientos contabilizados del tipo contrario, asociando sus importes sin alterar saldos de carteras ni generar nuevos asientos contables.
+
+- **Parámetros de ruta**:
+  - `transaction`: UUID del movimiento base (debe ser un ingreso o gasto propio en estado `posted`).
+- **Cuerpo JSON**:
+  - `allocations`: lista obligatoria (de 1 a 20 elementos) con las compensaciones a vincular.
+    - `transaction_id`: UUID del movimiento contrario. Debe ser distinto del movimiento base, no repetirse en la lista, pertenecer a la misma cuenta, estar contabilizado (`status = 'posted'`), ser del tipo contrario (`kind = 'expense'` si la base es `income`, o `kind = 'income'` si la base es `expense`) y compartir la misma divisa.
+    - `amount_minor`: entero JSON estricto mayor que cero (`amount_minor > 0`), expresado en céntimos.
+- **Comportamiento y reglas de negocio**:
+  - **Bloqueo atómico y ordenado**: Bloquea pesimistamente todos los movimientos implicados (`lockForUpdate()`) ordenados por identificador (`sort($ids, SORT_STRING)`), garantizando atomicidad y serializando peticiones concurrentes desde cualquiera de los dos lados de la compensación.
+  - **Validación del disponible**: Cada asignación no puede superar el disponible del otro movimiento (`available_minor = amount_minor - compensated_minor`). Asimismo, la suma de todas las asignaciones no puede superar el disponible del movimiento base. La operación es atómica: todo o nada.
+  - **Persistencia acumulativa**: Si ya existe una compensación entre la misma pareja en `flowt_transaction_compensations`, se suma el importe al enlace existente (`amount_minor += allocation`). En caso contrario, se inserta una nueva fila.
+  - **Efecto en lecturas**: Los campos `compensated_minor` y `net_amount_minor` se recalculan en tiempo de lectura únicamente a partir de enlaces cuyos dos movimientos permanezcan contabilizados (`status = 'posted'`). Si uno de los movimientos se anula, el enlace deja de restar de su disponible automáticamente sin necesidad de borrar la fila.
+  - **Auditoría**: Registra `flowt.transaction.compensated` con `target` = movimiento base, sin registrar importes ni conceptos en los metadatos.
+- **Ejemplo de solicitud**:
+  ```json
+  {
+    "allocations": [
+      {
+        "transaction_id": "01926b10-9000-7000-8000-000000000002",
+        "amount_minor": 1500
+      }
+    ]
+  }
+  ```
+- **Ejemplo de respuesta HTTP 200 OK**:
+  ```json
+  {
+    "data": {
+      "id": "01926b10-9000-7000-8000-000000000001",
+      "kind": "expense",
+      "status": "posted",
+      "concept": "Cena de grupo",
+      "amount_minor": 4500,
+      "currency": "EUR",
+      "compensated_minor": 1500,
+      "net_amount_minor": 3000,
+      "compensations": [
+        {
+          "transaction_id": "01926b10-9000-7000-8000-000000000002",
+          "concept": "Bizum cena Carlos",
+          "kind": "income",
+          "amount_minor": 1500
+        }
+      ],
+      "occurred_at": "2026-10-13T20:30:00Z",
+      "category": {
+        "id": "01926b10-8000-7000-8000-000000000001",
+        "label": "Alimentación"
+      },
+      "notes": null,
+      "source": "manual",
+      "entries": [
+        {
+          "wallet_id": "01926b10-7000-7000-8000-000000000001",
+          "wallet_name": "Principal",
+          "amount_minor": -4500
+        }
+      ],
+      "created_at": "2026-10-13T20:30:00Z",
+      "updated_at": "2026-10-13T20:30:00Z",
+      "voided_at": null
+    }
+  }
+  ```
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 404: Movimiento base no encontrado o ajeno (`"Movimiento no encontrado."`).
+  - HTTP 422: Movimiento base no es ingreso o gasto contabilizado; lista vacía o de más de 20 elementos; identificadores duplicados o inválidos; movimientos del mismo tipo o distinta divisa; movimiento no contabilizado; o importe superior al disponible del movimiento base o del otro movimiento (`"El importe supera el disponible del otro movimiento."`, `"La suma supera el disponible del movimiento base."`).
+  - HTTP 429: Demasiadas solicitudes.
+
+#### `DELETE /api/v1/flowt/transactions/{transaction}/compensations/{other}`
+Elimina físicamente el enlace de compensación entre dos movimientos propios. Se puede invocar indistintamente desde cualquiera de los dos lados de la relación.
+
+- **Parámetros de ruta**:
+  - `transaction`: UUID del movimiento base.
+  - `other`: UUID del otro movimiento vinculado.
+- **Comportamiento**:
+  - Ambos movimientos deben pertenecer a la cuenta autenticada.
+  - Se permite desvincular incluso si uno o ambos movimientos han sido anulados (`status = 'voided'`).
+  - Bloquea pesimistamente ambos movimientos ordenados por identificador (`sort($ids, SORT_STRING)`).
+  - Elimina físicamente la fila correspondiente de la tabla `flowt_transaction_compensations`.
+  - Los importes compensados se liberan de inmediato, restableciendo el importe disponible de ambos movimientos sin alterar saldos ni asientos contables.
+  - Audita `flowt.transaction.compensation_removed` con `target` = movimiento base (`transaction`), sin importes ni conceptos en los metadatos.
+- **Respuesta HTTP 200 OK**: Devuelve `{ "data": { ... } }` con el recurso actualizado del movimiento base (`transaction`).
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 404: Si alguno de los movimientos no existe, pertenece a otra cuenta o no existe un enlace de compensación entre ellos (`"Movimiento o compensación no encontrado."`).
+  - HTTP 429: Demasiadas solicitudes.
+
+---
+
+### Suscripciones (`/api/v1/flowt/subscriptions`)
+
+Endpoints para la gestión de suscripciones privadas, periodicidad de cobros y proyección en el calendario local del usuario.
+
+#### `GET /api/v1/flowt/subscriptions`
+Lista todas las suscripciones de la cuenta del usuario autenticado (sin paginar), ordenadas por `name ASC, id ASC`.
+
+- **Parámetros de consulta (query string)**:
+  - `status`: cadena opcional (`active`, `inactive`, `all`, por defecto `all`). Filtra por si la suscripción está efectivamente activa (`is_active = true` y sin baja programada efectiva hoy o antes en la zona local del usuario).
+- **Comportamiento y totales**:
+  - Los totales nunca mezclan divisas.
+  - `meta.currency`: divisa base de la cuenta (`FlowtSettings::forUser($userId)->base_currency`).
+  - `meta.monthly_total_minor`: coste mensual total de las suscripciones efectivamente activas en la divisa base. Se calcula en doceavos enteros y se redondea una sola vez al final (`intdiv(2 * sum + 12, 24)`).
+  - `meta.yearly_total_minor`: coste anual total sin redondeo de las suscripciones activas en la divisa base.
+  - `meta.count_active`: número total de suscripciones efectivamente activas de la cuenta en todas las divisas.
+  - `meta.totals`: array con el desglose independiente por divisa (`currency`, `monthly_total_minor`, `yearly_total_minor`, `count_active`) de las suscripciones activas.
+- **Ejemplo de respuesta HTTP 200 OK**:
+  ```json
+  {
+    "data": [
+      {
+        "id": "01926b10-a000-7000-8000-000000000001",
+        "name": "Cloud Storage Anual",
+        "total_amount_minor": 12000,
+        "user_amount_minor": 6000,
+        "currency": "EUR",
+        "frequency": "annual",
+        "start_date": "2026-10-01",
+        "payment_day": 1,
+        "category": "software",
+        "color": "#8b5cf6",
+        "is_active": true,
+        "cancel_effective_date": null,
+        "effectively_active": true,
+        "wallet_id": "01926b10-7000-7000-8000-000000000003",
+        "wallet_name": "Suscripciones",
+        "monthly_equivalent_minor": 500,
+        "next_charge_date": "2027-10-01",
+        "created_at": "2026-10-13T10:00:00Z",
+        "updated_at": "2026-10-13T10:00:00Z"
+      },
+      {
+        "id": "01926b10-a000-7000-8000-000000000002",
+        "name": "Gimnasio",
+        "total_amount_minor": 3500,
+        "user_amount_minor": null,
+        "currency": "EUR",
+        "frequency": "monthly",
+        "start_date": "2026-10-05",
+        "payment_day": 5,
+        "category": "fitness",
+        "color": "#8b5cf6",
+        "is_active": true,
+        "cancel_effective_date": null,
+        "effectively_active": true,
+        "wallet_id": "01926b10-7000-7000-8000-000000000003",
+        "wallet_name": "Suscripciones",
+        "monthly_equivalent_minor": 3500,
+        "next_charge_date": "2026-11-05",
+        "created_at": "2026-10-13T10:05:00Z",
+        "updated_at": "2026-10-13T10:05:00Z"
+      }
+    ],
+    "meta": {
+      "currency": "EUR",
+      "monthly_total_minor": 4000,
+      "yearly_total_minor": 48000,
+      "count_active": 2,
+      "totals": [
+        {
+          "currency": "EUR",
+          "monthly_total_minor": 4000,
+          "yearly_total_minor": 48000,
+          "count_active": 2
+        }
+      ]
+    }
+  }
+  ```
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 422: Filtro `status` inválido.
+
+#### `POST /api/v1/flowt/subscriptions`
+Crea una nueva suscripción y mantiene sincronizada su correspondiente cartera de suscripciones.
+
+- **Cuerpo JSON**:
+  - `name`: cadena obligatoria (1 a 100 caracteres).
+  - `total_amount_minor`: entero JSON estricto obligatorio en unidades mínimas (0 a `config('flowt.max_amount_minor')` = 1.000.000.000.000).
+  - `user_amount_minor`: entero JSON estricto nullable y opcional (0 a `total_amount_minor`). Si se omite o es `null`, se asume que el usuario abona el total.
+  - `currency`: cadena opcional (`EUR`, `USD`, `GBP`; por defecto la divisa base de la cuenta en `flowt_user_settings`).
+  - `frequency`: cadena obligatoria (`monthly`, `quarterly`, `semiannual`, `annual`).
+  - `start_date`: fecha `YYYY-MM-DD` opcional (por defecto hoy en la zona horaria del usuario; ancla el mes del ciclo de cobro).
+  - `payment_day`: entero opcional entre 1 y 31 (por defecto el día de `start_date`). En cobros se recorta al último día de los meses más cortos.
+  - `category`: cadena obligatoria (`streaming`, `musica`, `software`, `gaming`, `fitness`, `noticias`, `otros`).
+  - `color`: cadena hexadecimal opcional (`^#[0-9a-f]{6}$`, por defecto `#8b5cf6`).
+  - `is_active`: booleano opcional (por defecto `true`).
+  - `wallet_id`: UUID nullable de cartera propia, activa y de la misma divisa. Si se envía `null` o se omite, se asigna automáticamente a la cartera de suscripciones de esa divisa (`Suscripciones`).
+  - `cancel_effective_date`: prohibido en la creación (`missing`).
+  - `user_id`: prohibido (`missing`).
+- **Comportamiento**:
+  - Bloquea pesimistamente el usuario y carteras (`SyncSubscriptionsWallet::lock`).
+  - Valida el límite de suscripciones de la cuenta (`config('flowt.max_subscriptions')` = 200).
+  - Si `wallet_id` es nulo, localiza o crea de forma automática una cartera de tipo `subscriptions` con nombre "Suscripciones" en esa divisa.
+  - Sincroniza la cartera de suscripciones de esa divisa: actualiza `fixed_allocation_minor` y `goal_amount_minor` (este último nulo si el total es 0) al total mensual de las suscripciones activas de esa divisa asignadas a ella o sin cartera específica. Nunca altera el saldo (`current_balance_minor`).
+  - Audita `flowt.subscription.created` con `target` = suscripción, sin importes ni nombres en metadatos.
+- **Ejemplo de solicitud**:
+  ```json
+  {
+    "name": "Cloud Storage Anual",
+    "total_amount_minor": 12000,
+    "user_amount_minor": 6000,
+    "currency": "EUR",
+    "frequency": "annual",
+    "start_date": "2026-10-01",
+    "payment_day": 1,
+    "category": "software",
+    "color": "#8b5cf6",
+    "is_active": true
+  }
+  ```
+- **Respuesta HTTP 201 Created**: Devuelve `{ "data": { ... } }` con la suscripción creada y su cartera asignada.
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 422: Datos inválidos (`user_amount_minor > total_amount_minor`; cartera inactiva o de distinta divisa; o superación del límite de suscripciones o carteras).
+
+#### `GET /api/v1/flowt/subscriptions/upcoming`
+Consulta todos los cobros proyectados dentro de la ventana de calendario local, ordenados cronológicamente.
+
+- **Parámetros de consulta (query string)**:
+  - `days`: entero opcional entre 1 y 366 (por defecto 30).
+- **Comportamiento**:
+  - Calcula la ventana local desde hoy hasta hoy + `days - 1` días en la zona horaria del usuario.
+  - Para cada suscripción efectivamente activa hoy, proyecta cada cobro de su ciclo (`nextCharge`) que caiga en la ventana, excluyendo cobros que coincidan o superen la fecha de baja programada (`cancel_effective_date`).
+  - Ordena los cobros por `date ASC, name ASC, subscription_id ASC`.
+- **Ejemplo de respuesta HTTP 200 OK**:
+  ```json
+  {
+    "data": [
+      {
+        "subscription_id": "01926b10-a000-7000-8000-000000000002",
+        "name": "Gimnasio",
+        "date": "2026-11-05",
+        "user_amount_minor": 3500,
+        "currency": "EUR",
+        "wallet_id": "01926b10-7000-7000-8000-000000000003"
+      }
+    ]
+  }
+  ```
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 422: Ventana `days` fuera de rango (1–366).
+
+#### `GET /api/v1/flowt/subscriptions/{subscription}`
+Consulta una suscripción individual propia por su UUID.
+
+- **Respuesta HTTP 200 OK**: `{ "data": { ... } }`.
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 404: Suscripción no encontrada o ajena.
+
+#### `PATCH /api/v1/flowt/subscriptions/{subscription}`
+Modifica datos de una suscripción o programa/retira su baja.
+
+- **Cuerpo JSON**: Cualquier subconjunto no vacío de `name`, `total_amount_minor`, `user_amount_minor`, `frequency`, `start_date`, `payment_day`, `category`, `color`, `is_active`, `wallet_id` y `cancel_effective_date`.
+  - La divisa (`currency`) no se puede modificar una vez creada (enviar una divisa distinta responde HTTP 422).
+  - `cancel_effective_date`: fecha `YYYY-MM-DD` para programar la baja a partir de ese día local, o `null` para retirar la baja programada.
+- **Comportamiento**:
+  - Actualiza la suscripción y valida coherencia (`user_amount_minor <= total_amount_minor`, cartera propia, activa y misma divisa).
+  - Sincroniza la cartera de suscripciones de esa divisa (`SyncSubscriptionsWallet`).
+  - Si `cancel_effective_date` cambia: audita `flowt.subscription.cancellation_scheduled` (si se establece fecha) o `flowt.subscription.cancellation_removed` (si se retira con `null`), sin importes ni nombres en metadatos.
+- **Ejemplo de solicitud (programar baja)**:
+  ```json
+  {
+    "cancel_effective_date": "2026-12-01"
+  }
+  ```
+- **Respuesta HTTP 200 OK**: `{ "data": { ... } }` con los datos actualizados.
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 404: Suscripción no encontrada o ajena.
+  - HTTP 422: Intento de cambio de divisa, datos inválidos o cartera no admitida.
+
+#### `DELETE /api/v1/flowt/subscriptions/{subscription}`
+Eliminación lógica (`softDeletes`) de una suscripción propia.
+
+- **Comportamiento**:
+  - Marca la suscripción como eliminada (`deleted_at = now()`), conservando los enlaces históricos en movimientos contables pasados (`flowt_transactions.subscription_id`).
+  - Sincroniza la cartera de suscripciones de su divisa.
+  - Audita `flowt.subscription.deleted` con `target` = suscripción.
+- **Respuesta HTTP 204 No Content**.
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 404: Suscripción no encontrada, ajena o ya eliminada.
+
+---
+
+### Ajustes y PIN (`/api/v1/flowt/settings`)
+
+Endpoints para configurar los parámetros personales de Flowt y gestionar el PIN de privacidad de la interfaz.
+
+#### `GET /api/v1/flowt/settings`
+Consulta los ajustes de Flowt y el estado del PIN de privacidad de la cuenta autenticada.
+
+- **Comportamiento**:
+  - Devuelve los ajustes registrados en `flowt_user_settings` o los valores por defecto si aún no han sido guardados (`base_currency: 'EUR'`, `period_start: 1`, `weekly_hours: null`, `small_purchase_threshold_minor: 1000`, `highlighted_figure: null`, `has_pin: false`, `pin_locked_until: null`).
+  - El hash del PIN nunca se expone en la respuesta.
+- **Ejemplo de respuesta HTTP 200 OK**:
+  ```json
+  {
+    "data": {
+      "base_currency": "EUR",
+      "period_start": 1,
+      "weekly_hours": 40,
+      "small_purchase_threshold_minor": 1000,
+      "highlighted_figure": "Ahorro anual",
+      "has_pin": false,
+      "pin_locked_until": null
+    }
+  }
+  ```
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+
+#### `PUT /api/v1/flowt/settings`
+Actualiza uno o varios ajustes propios de Flowt de la cuenta autenticada.
+
+- **Cuerpo JSON**: Cualquier subconjunto no vacío de:
+  - `base_currency`: cadena ISO 4217 de 3 letras admitida (`EUR`, `USD`, `GBP`).
+  - `period_start`: cadena `"payroll"` o entero del 1 al 28.
+  - `weekly_hours`: entero nullable entre 1 y 80, o `null`.
+  - `small_purchase_threshold_minor`: entero entre 100 y 10000 (1,00 a 100,00 unidades de la divisa).
+  - `highlighted_figure`: cadena nullable de 1 a 128 caracteres sin caracteres de control, o `null`.
+- **Ejemplo de solicitud**:
+  ```json
+  {
+    "period_start": 5,
+    "weekly_hours": 38,
+    "small_purchase_threshold_minor": 1500,
+    "highlighted_figure": "Ahorro anual"
+  }
+  ```
+- **Respuesta HTTP 200 OK**: `{ "data": { ... } }` con los ajustes actualizados.
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 422: Cuerpo vacío o valores fuera de rango permitido.
+
+#### `PUT /api/v1/flowt/settings/pin`
+Establece o cambia el PIN de privacidad de la interfaz.
+
+- **Middleware**: `throttle:sensitive` (6 peticiones por minuto por cuenta).
+- **Cuerpo JSON**:
+  - `pin`: cadena numérica obligatoria de 4 a 8 dígitos (`^[0-9]{4,8}$`).
+  - `current_pin`: cadena numérica de 4 a 8 dígitos. Obligatoria si la cuenta ya tiene un PIN configurado (`has_pin = true`); opcional en el alta inicial.
+- **Comportamiento**:
+  - Si la cuenta ya tiene PIN, exige verificar `current_pin`. Cada intento fallido incrementa el contador de fallos. Al acumular 5 fallos consecutivos (contador compartido con verificar y quitar), bloquea el PIN durante 5 minutos (`pin_locked_until = now() + 5 min`), audita `flowt.settings.pin_locked` y responde HTTP 423 Locked. Si falla sin alcanzar 5, responde HTTP 422.
+  - Si está bloqueado (`pin_locked_until` en el futuro), responde HTTP 423.
+  - Si es correcto (o primer PIN): guarda `privacy_pin_hash = Hash::make($pin)`, pone a cero los intentos fallidos y el bloqueo, y audita `flowt.settings.pin_set`.
+- **Ejemplo de solicitud**:
+  ```json
+  {
+    "pin": "1234"
+  }
+  ```
+- **Respuesta HTTP 204 No Content**.
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 422: Formato inválido o `current_pin` incorrecto (`{"errors": {"pin": ["El PIN no es correcto."]}}`).
+  - HTTP 423: PIN temporalmente bloqueado (`"PIN bloqueado temporalmente. Inténtalo más tarde."`).
+  - HTTP 429: Límite de peticiones excedido (`throttle:sensitive`).
+
+#### `DELETE /api/v1/flowt/settings/pin`
+Elimina el PIN de privacidad configurado en la cuenta.
+
+- **Middleware**: `throttle:sensitive` (6 peticiones por minuto por cuenta).
+- **Cuerpo JSON**:
+  - `current_pin`: cadena numérica obligatoria de 4 a 8 dígitos (`^[0-9]{4,8}$`).
+- **Comportamiento**:
+  - Exige verificar `current_pin` bajo la misma política de bloqueo por 5 fallos (HTTP 423).
+  - Si es correcto, elimina el PIN (`privacy_pin_hash = null`, `pin_locked_until = null`, `failed_pin_attempts = 0`).
+  - Audita `flowt.settings.pin_removed`.
+- **Ejemplo de solicitud**:
+  ```json
+  {
+    "current_pin": "1234"
+  }
+  ```
+- **Respuesta HTTP 204 No Content**.
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 409: No hay un PIN configurado.
+  - HTTP 422: `current_pin` incorrecto.
+  - HTTP 423: PIN temporalmente bloqueado.
+  - HTTP 429: Límite de peticiones excedido.
+
+#### `POST /api/v1/flowt/settings/pin/verify`
+Verifica si el PIN introducido coincide con el configurado en la cuenta.
+
+- **Middleware**: `throttle:sensitive` (6 peticiones por minuto por cuenta).
+- **Cuerpo JSON**:
+  - `pin`: cadena numérica obligatoria de 4 a 8 dígitos (`^[0-9]{4,8}$`).
+- **Comportamiento**:
+  - Si la cuenta no tiene PIN configurado (`has_pin = false`), responde HTTP 409 Conflict (`"No hay un PIN configurado."`).
+  - Si el PIN está temporalmente bloqueado (`pin_locked_until` futuro), responde HTTP 423 Locked (`"PIN bloqueado temporalmente. Inténtalo más tarde."`).
+  - Si es incorrecto, incrementa `failed_pin_attempts`. Si llega a 5 fallos, fija `pin_locked_until` a 5 minutos en el futuro, resetea el contador, audita `flowt.settings.pin_locked` y responde HTTP 423. Si falla sin llegar a 5, responde HTTP 422 (`{"errors": {"pin": ["El PIN no es correcto."]}}`).
+  - Si coincide, resetea `failed_pin_attempts = 0` y `pin_locked_until = null` y responde HTTP 200 OK.
+- **Ejemplo de solicitud**:
+  ```json
+  {
+    "pin": "1234"
+  }
+  ```
+- **Ejemplo de respuesta HTTP 200 OK**:
+  ```json
+  {
+    "data": {
+      "valid": true
+    }
+  }
+  ```
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 409: No hay un PIN configurado.
+  - HTTP 422: PIN incorrecto.
+  - HTTP 423: PIN temporalmente bloqueado.
+  - HTTP 429: Límite de peticiones excedido.
 
 ---
 
@@ -1473,3 +2191,77 @@ Todo se hace en `http://localhost:8000/console` con una cuenta que tenga Flowt c
 8. **Anular.** En **Flowt · Movimientos**, anular el gasto. Principal vuelve a `800,00 €`. El movimiento no desaparece: se ve con el filtro de estado en Anulados o Todos, y queda `flowt.transaction.voided` en **Admin · Auditoría** (sin importes).
 9. **Eliminar y archivar.** Eliminar "Ahorro" responde que tiene movimientos y no se puede eliminar. Archivarla la quita de la lista de activas y de los selectores de movimientos, conservando su saldo y su historia (casilla "Mostrar archivadas").
 10. **Aislamiento.** Iniciar sesión con otra cuenta con Flowt: no ve ninguna de estas carteras ni movimientos.
+
+## Recorrido manual de la Fase 7.4 desde la consola de pruebas
+
+Para verificar de forma interactiva en la consola de pruebas (`http://localhost:8000/console`) los flujos de suscripciones, ajustes propios de Flowt y PIN de privacidad con una cuenta que tenga Flowt activado:
+
+1. **Crear una suscripción compartida anual**:
+   - Navegar a la vista **Flowt · Suscripciones**.
+   - En el formulario "Nueva suscripción", rellenar:
+     - Nombre: `Cloud Storage Anual`.
+     - Importe total: `120,00`.
+     - Marcar la casilla "Es compartida" y en "Tu parte": `60,00`.
+     - Frecuencia: seleccionar `Anual`.
+     - Categoría: seleccionar `Software`.
+     - Cartera: dejar en `Automática (cartera de suscripciones)`.
+     - Pulsar "Guardar suscripción".
+   - **Resultado esperado**: Notificación de éxito HTTP 201 Created. La suscripción aparece en la tabla con frecuencia Anual, total `120,00 €`, tu parte `60,00 €` y coste mensual equivalente de `5,00 €` (`60,00 € / 12`).
+
+2. **Crear una suscripción mensual completa**:
+   - En el mismo formulario "Nueva suscripción", rellenar:
+     - Nombre: `Gimnasio`.
+     - Importe total: `35,00`.
+     - Dejar desmarcada la casilla de compartida.
+     - Frecuencia: seleccionar `Mensual`.
+     - Categoría: seleccionar `Fitness`.
+     - Cartera: dejar en `Automática (cartera de suscripciones)`.
+     - Pulsar "Guardar suscripción".
+   - **Resultado esperado**: Notificación de éxito HTTP 201 Created. La suscripción se añade a la tabla con coste mensual de `35,00 €`.
+
+3. **Ver totales y la cartera "Suscripciones"**:
+   - En las tarjetas de resumen superiores de **Flowt · Suscripciones**, comprobar los totales de la divisa base (EUR):
+     - Total mensual: `40,00 €` (`5,00 € + 35,00 €`).
+     - Total anual: `480,00 €` (`60,00 € + 420,00 €`).
+     - Activas: `2`.
+   - Navegar a la vista **Flowt · Carteras**:
+     - Se ha generado automáticamente la cartera "Suscripciones" con divisa EUR y tipo `Suscripciones`.
+     - Su aportación fija (`fixed_allocation_minor`) se ha ajustado sola a `40,00 €` y su objetivo (`goal_amount_minor`) a `40,00 €`.
+     - Su saldo permanece intacto en `0,00 €`.
+
+4. **Programar y quitar una baja**:
+   - Volver a **Flowt · Suscripciones**.
+   - En la fila de "Gimnasio", pulsar el botón "Programar baja".
+   - En el modal, seleccionar una fecha futura (por ejemplo, el primer día del mes siguiente) y pulsar "Programar baja".
+   - **Resultado esperado**: Notificación de éxito. La insignia de estado de "Gimnasio" pasa de "Activa" a "Baja el YYYY-MM-DD". La acción de la fila cambia a "Quitar baja".
+   - Pulsar "Quitar baja" en esa misma fila y confirmar en el diálogo del navegador.
+   - **Resultado esperado**: Notificación de éxito. La suscripción recupera el estado "Activa" y el botón vuelve a ser "Programar baja".
+
+5. **Consultar próximos cobros**:
+   - En la sección "Próximos cobros" de la misma vista, pulsar sobre los botones de ventana temporal (`30 días`, `60 días`, `90 días`, `365 días`).
+   - **Resultado esperado**: La tabla se actualiza mostrando las fechas locales de cobro proyectadas en ese intervalo, el nombre de la suscripción y el importe a pagar por el usuario (`user_amount_minor`).
+
+6. **Guardar ajustes de Flowt**:
+   - Navegar a la vista **Flowt · Ajustes**.
+   - En el formulario "Ajustes de la cuenta":
+     - Divisa base: `EUR`.
+     - Inicio de periodo: seleccionar `Día fijo` e indicar `5`.
+     - Horas semanales: `40`.
+     - Umbral de compra pequeña: `15,00`.
+     - Cifra destacada: `Ahorro anual`.
+     - Pulsar "Guardar ajustes".
+   - **Resultado esperado**: Notificación de éxito HTTP 200 OK ("Ajustes guardados correctamente"). Al recargar la vista, los campos reflejan los nuevos valores persistidos.
+
+7. **Establecer, probar, bloquear (5 fallos) y quitar el PIN**:
+   - En la sección "PIN de privacidad", comprobar que la insignia indica "No establecido".
+   - En el formulario "Establecer PIN", escribir un PIN de 4 dígitos: `1234`. Pulsar "Guardar PIN".
+   - **Resultado esperado**: Notificación de éxito HTTP 204 No Content. La insignia cambia a "Configurado" (verde), el título pasa a "Cambiar PIN" (solicitando ahora el PIN actual) y se muestran las tarjetas "Probar PIN" y "Eliminar PIN".
+   - En "Probar PIN", teclear `1234` y pulsar "Verificar PIN":
+     - **Resultado esperado**: Mensaje en verde: "El PIN es correcto." (HTTP 200 OK).
+   - En "Probar PIN", teclear `0000` (erróneo) y pulsar "Verificar PIN":
+     - **Resultado esperado**: Mensaje en rojo indicando que el PIN no es correcto (HTTP 422).
+   - Repetir la introducción de un PIN erróneo 4 veces más consecutivas (total de 5 fallos seguidos):
+     - **Resultado esperado**: Al quinto fallo, la API responde HTTP 423 Locked. La insignia de estado cambia a "Bloqueado" (rojo) y se muestra la fecha y hora de desbloqueo (5 minutos después). Cualquier intento de verificación, cambio o eliminación durante ese periodo es rechazado de inmediato con HTTP 423.
+   - En "Eliminar PIN", introducir el PIN actual `1234` y pulsar "Eliminar PIN", confirmando en el diálogo del navegador:
+     - **Resultado esperado**: Notificación de éxito HTTP 204 No Content. El PIN queda eliminado, la insignia vuelve a "No establecido" y desaparecen las tarjetas de prueba y eliminación.
+

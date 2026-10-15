@@ -2,6 +2,8 @@
 
 namespace Platform\System\Providers;
 
+use Flowt\Imports\Commands\ImportFlowtCommand;
+use Flowt\Subscriptions\Commands\SyncSubscriptionWalletsCommand;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
@@ -46,6 +48,8 @@ class PlatformServiceProvider extends ServiceProvider
                 PruneNotificationsCommand::class,
                 PublishOutboxCommand::class,
                 SetupEventsCommand::class,
+                ImportFlowtCommand::class,
+                SyncSubscriptionWalletsCommand::class,
                 RevokeAdminCommand::class,
             ]);
         }

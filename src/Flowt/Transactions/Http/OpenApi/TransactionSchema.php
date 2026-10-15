@@ -6,19 +6,30 @@ use OpenApi\Attributes as OA;
 
 #[OA\Schema(
     schema: 'FlowtTransaction', type: 'object',
-    required: ['id', 'kind', 'status', 'concept', 'amount_minor', 'currency', 'occurred_at', 'category', 'notes', 'source', 'entries', 'created_at', 'updated_at', 'voided_at'],
+    required: ['id', 'kind', 'status', 'concept', 'amount_minor', 'compensated_minor', 'net_amount_minor', 'compensations', 'currency', 'occurred_at', 'category', 'subscription', 'notes', 'source', 'entries', 'created_at', 'updated_at', 'voided_at'],
     properties: [
         new OA\Property(property: 'id', type: 'string', format: 'uuid'),
         new OA\Property(property: 'kind', type: 'string', enum: ['income', 'expense', 'transfer', 'adjustment']),
         new OA\Property(property: 'status', type: 'string', enum: ['posted', 'voided']),
         new OA\Property(property: 'concept', type: 'string', maxLength: 500),
         new OA\Property(property: 'amount_minor', type: 'integer', format: 'int64', description: 'Importe exacto en unidades mínimas de currency', example: 1250),
+        new OA\Property(property: 'compensated_minor', type: 'integer', format: 'int64', description: 'Suma exacta de enlaces cuyos dos movimientos siguen contabilizados; cero si no hay'),
+        new OA\Property(property: 'net_amount_minor', type: 'integer', format: 'int64', description: 'Importe menos lo compensado; en transferencias igual al importe'),
+        new OA\Property(property: 'compensations', type: 'array', description: 'Enlaces activos con el movimiento del otro lado; vacía si el movimiento está anulado', items: new OA\Items(type: 'object', required: ['transaction_id', 'concept', 'kind', 'amount_minor'], properties: [
+            new OA\Property(property: 'transaction_id', type: 'string', format: 'uuid'),
+            new OA\Property(property: 'concept', type: 'string'),
+            new OA\Property(property: 'kind', type: 'string', enum: ['income', 'expense']),
+            new OA\Property(property: 'amount_minor', type: 'integer', format: 'int64', minimum: 1),
+        ])),
         new OA\Property(property: 'currency', type: 'string', example: 'EUR'),
         new OA\Property(property: 'occurred_at', type: 'string', format: 'date-time', description: 'Instante UTC'),
         new OA\Property(property: 'category', type: 'object', nullable: true, required: ['id', 'label'], properties: [
             new OA\Property(property: 'id', type: 'string', format: 'uuid'), new OA\Property(property: 'label', type: 'string'),
         ]),
         new OA\Property(property: 'notes', type: 'string', nullable: true),
+        new OA\Property(property: 'subscription', type: 'object', nullable: true, required: ['id', 'name'], properties: [
+            new OA\Property(property: 'id', type: 'string', format: 'uuid'), new OA\Property(property: 'name', type: 'string'),
+        ]),
         new OA\Property(property: 'source', type: 'string', enum: ['manual', 'email', 'import', 'automation', 'migration']),
         new OA\Property(property: 'entries', type: 'array', items: new OA\Items(type: 'object', required: ['wallet_id', 'wallet_name', 'amount_minor'], properties: [
             new OA\Property(property: 'wallet_id', type: 'string', format: 'uuid'),

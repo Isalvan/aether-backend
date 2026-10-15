@@ -14,6 +14,7 @@ use OpenApi\Attributes as OA;
             description: 'Número JSON entero estricto, sujeto a flowt.max_amount_minor. Rechaza floats, notación exponencial, cadenas (también "1250"), booleanos, cero y valores fuera de rango.', example: 1250),
         new OA\Property(property: 'occurred_at', type: 'string', format: 'date-time', description: 'ISO 8601 con zona horaria explícita; por defecto ahora. Como máximo un día futuro; se guarda en UTC.'),
         new OA\Property(property: 'category_id', type: 'string', format: 'uuid', nullable: true),
+        new OA\Property(property: 'subscription_id', type: 'string', format: 'uuid', nullable: true, description: 'Solo gastos: suscripción propia y no eliminada. null elimina el enlace.'),
         new OA\Property(property: 'notes', type: 'string', nullable: true, maxLength: 2000),
         new OA\Property(property: 'wallet_id', type: 'string', format: 'uuid'),
         new OA\Property(property: 'entries', type: 'array', minItems: 1, maxItems: 20,
@@ -43,6 +44,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'category_id', type: 'string', format: 'uuid', nullable: true, description: 'null elimina la categoría; una transferencia solo permite null'),
         new OA\Property(property: 'notes', type: 'string', nullable: true, maxLength: 2000),
         new OA\Property(property: 'occurred_at', type: 'string', format: 'date-time', description: 'ISO 8601 con zona; máximo un día futuro; se guarda en UTC'),
+        new OA\Property(property: 'subscription_id', type: 'string', format: 'uuid', nullable: true, description: 'Solo gastos: suscripción propia y no eliminada; null retira el enlace. Los enlaces históricos se conservan al borrar la suscripción.'),
     ]
 )]
 class TransactionRequestSchema {}

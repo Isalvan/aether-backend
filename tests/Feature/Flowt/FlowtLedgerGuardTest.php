@@ -1,9 +1,12 @@
 <?php
 
 use Flowt\Transactions\Models\Transaction;
+use Flowt\Transactions\Models\TransactionCompensation;
 use Flowt\Transactions\Models\TransactionEntry;
 use Flowt\Wallets\Models\Wallet;
+use Flowt\Wallets\Models\WalletDebtEntry;
 use Flowt\Wallets\WalletBalances;
+use Flowt\Wallets\WalletDebts;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
@@ -92,4 +95,63 @@ it('keeps the order of active wallets without gaps when creating after archiving
     $third = $this->postJson('/api/v1/flowt/wallets', ['name' => 'C'])->assertCreated()->json('data.id');
 
     expect(Wallet::query()->whereIn('id', [$first, $third])->orderBy('sort_order')->pluck('sort_order')->all())->toBe([0, 1]);
+});
+
+it('posts an automatic income that touches more than twenty wallets plus a lender', function () {
+    $user = flowtUser();
+    $lender = flowtWallet($user, ['name' => 'Metálico', 'wallet_type' => 'cash', 'sort_order' => 99]);
+    $borrower = null;
+    for ($index = 0; $index < 21; $index++) {
+        $wallet = flowtWallet($user, ['name' => "Fija {$index}", 'allocation_type' => 'fixed', 'fixed_allocation_minor' => 100, 'sort_order' => $index]);
+        $borrower ??= $wallet;
+    }
+    $loan = flowtPosted($user, 'transfer', 50, [$lender->id => -50, $borrower->id => 50]);
+    WalletDebtEntry::query()->create([
+        'user_id' => $user->id, 'borrower_wallet_id' => $borrower->id, 'lender_wallet_id' => $lender->id,
+        'transaction_id' => $loan->id, 'amount_minor' => 50,
+    ]);
+    Auth::forgetGuards();
+    $this->actingAs($user, 'web')->withSession(['session_version' => $user->session_version]);
+
+    $response = $this->postJson('/api/v1/flowt/transactions', ['kind' => 'income', 'concept' => 'Ingreso grande', 'amount_minor' => 2_100])->assertCreated();
+
+    expect($response->json('data.entries'))->toHaveCount(22)
+        ->and(array_sum(array_column($response->json('data.entries'), 'amount_minor')))->toBe(2_100)
+        ->and(app(WalletDebts::class)->forUser($user->id))->toBe([]);
+});
+
+it('still limits manual entries to twenty', function () {
+    $user = flowtUser();
+    $entries = [];
+    for ($index = 0; $index < 21; $index++) {
+        $entries[] = ['wallet_id' => flowtWallet($user, ['name' => "C {$index}"])->id, 'amount_minor' => 1];
+    }
+    Auth::forgetGuards();
+    $this->actingAs($user, 'web')->withSession(['session_version' => $user->session_version]);
+
+    $this->postJson('/api/v1/flowt/transactions', ['kind' => 'income', 'concept' => 'Manual', 'amount_minor' => 21, 'entries' => $entries])
+        ->assertUnprocessable()->assertJsonValidationErrors('entries');
+});
+
+it('limits how many compensations a transaction can hold', function () {
+    config(['flowt.max_compensations_per_transaction' => 2]);
+    $user = flowtUser();
+    $wallet = flowtWallet($user);
+    $income = flowtPosted($user, 'income', 1_000, [$wallet->id => 1_000]);
+    $expenses = [];
+    for ($index = 0; $index < 3; $index++) {
+        $expenses[] = flowtPosted($user, 'expense', 10, [$wallet->id => -10]);
+    }
+    Auth::forgetGuards();
+    $this->actingAs($user, 'web')->withSession(['session_version' => $user->session_version]);
+    $url = '/api/v1/flowt/transactions/'.$income->id.'/compensations';
+
+    $this->postJson($url, ['allocations' => [
+        ['transaction_id' => $expenses[0]->id, 'amount_minor' => 5], ['transaction_id' => $expenses[1]->id, 'amount_minor' => 5],
+    ]])->assertOk();
+    // Ampliar un enlace existente no cuenta como uno nuevo; un tercero distinto supera el tope.
+    $this->postJson($url, ['allocations' => [['transaction_id' => $expenses[0]->id, 'amount_minor' => 5]]])->assertOk();
+    $this->postJson($url, ['allocations' => [['transaction_id' => $expenses[2]->id, 'amount_minor' => 5]]])->assertUnprocessable();
+
+    expect(TransactionCompensation::query()->count())->toBe(2);
 });

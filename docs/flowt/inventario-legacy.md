@@ -24,10 +24,10 @@ Decisión del propietario (2026-10-12): la aplicación actual sobre Firebase sig
 | --- | --- | --- |
 | `huchas` | Carteras: nombre, saldo acumulado, objetivo, tipo de aportación (fija, porcentaje, resto), orden, marcas de principal, suscripciones, metálico e interna, deuda con otra hucha, regla de subsanar, aportación extra por meses | `flowt_wallets`, `flowt_wallet_debts`, `flowt_wallet_support_rules` |
 | `movimientos` | Gastos e ingresos: concepto, importe, fecha, hucha, banco y cuenta de origen, categoría, suscripción, transferencia interna, compensaciones, reparto aplicado, procedencia de cada campo | `flowt_transactions`, `flowt_transaction_entries`, `flowt_transaction_compensations` |
-| `suscripciones` | Nombre, importe, frecuencia, día de pago, categoría, color, parte propia si es compartida, baja programada | `flowt_subscriptions` |
-| `bancos/{usuario}/items` | Nombre del banco y un saldo de referencia con su fecha y último desfase | `flowt_financial_accounts` (parcial) |
+| `suscripciones` | Nombre, importe, frecuencia, día de pago, categoría, color, parte propia si es compartida, baja programada | `flowt_subscriptions` (cubierto en la entrega 7.4) |
+| `bancos/{usuario}/items` | Nombre del banco y un saldo de referencia con su fecha y último desfase | `flowt_financial_accounts` (parcial; cubierto en la entrega 7.2) |
 | `categorias/{usuario}/items` | Categorías propias (etiqueta y tipo), además de una lista fija de categorías | **Sin tabla en el diseño** |
-| `settings/{usuario}` | Tema, notificaciones, divisa, PIN, horas semanales, umbral de compra pequeña, inicio de periodo, cifra destacada | `flowt_user_settings` (parcial) y `user_preferences` de Platform |
+| `settings/{usuario}` | Tema, notificaciones, divisa, PIN, horas semanales, umbral de compra pequeña, inicio de periodo, cifra destacada | `flowt_user_settings` y `user_preferences` de Platform (cubierto en la entrega 7.4) |
 | `stats/{usuario}` | Totales de ingresos y gastos | Dato derivado: no se importa |
 | `correos_pendientes`, `correos_historico`, `email_processing` | Correos bancarios, su estado y los movimientos que generaron | `flowt_email_imports`, `flowt_email_import_transactions` |
 | `review_configuration`, `review_jobs`, `review_history`, `review_questions`, `review_handoffs` | Revisión asistida de movimientos: propuestas, preguntas e historial, y qué categoría va a qué hucha | **Sin tablas en el diseño** |
@@ -38,14 +38,17 @@ Decisión del propietario (2026-10-12): la aplicación actual sobre Firebase sig
 1. **Categorías.** Cada movimiento actual tiene categoría elegida, categoría sugerida y confianza de la sugerencia, sobre una lista fija (12 de gasto y 8 de ingreso) más categorías propias. En el diseño, `flowt_transactions` no tiene categoría y no existe tabla de categorías. Hay que añadirlas: afecta a la primera entrega de movimientos.
 2. **Importes.** Hoy son números con decimales en euros. El diseño exige enteros en la unidad mínima con divisa. La conversión es directa, pero la conciliación debe hacerse sobre los importes ya convertidos y vigilar redondeos de valores con más de dos decimales.
 3. **Saldo de las huchas.** Hoy cada hucha guarda su saldo acumulado. En el diseño el saldo es la suma de los asientos. Al importar, la diferencia entre el saldo guardado y el reconstruido es el dato principal de la conciliación: es esperable que no cuadre a la primera y hay que decidir caso por caso cómo se corrige (asiento de ajuste explícito, nunca en silencio).
-4. **Aportación extra de las huchas** (importe extra en ciertos meses). No existe en `flowt_wallets`.
+4. **Aportación extra de las huchas** (importe extra en ciertos meses). No existe en `flowt_wallets`. Resuelto en la entrega 7.3 (ADR-0008).
 5. **Bancos.** El banco actual guarda un saldo de referencia con fecha para medir desfases; `flowt_financial_accounts` no lo contempla. Además, cada movimiento guarda el banco como texto, no como referencia.
-6. **Ajustes propios de Flowt.** Horas semanales, umbral de compra pequeña, inicio de periodo (día fijo o día de nómina) y cifra destacada no están en `flowt_user_settings`. El inicio de periodo condiciona todas las estadísticas por periodo.
+6. **Ajustes propios de Flowt.** Horas semanales, umbral de compra pequeña, inicio de periodo (día fijo o día de nómina), cifra destacada y PIN de privacidad. Resuelto en la entrega 7.4 (ADR-0009) en `flowt_user_settings`.
 7. **Procedencia y protección de campos.** Cada movimiento recuerda qué campos editó el usuario a mano para que una propuesta automática no los pise, y conserva el concepto original del banco. El diseño solo tiene `source` y `notes`.
 8. **Descartes.** Los movimientos guardan qué compensaciones y qué duplicados propuestos descartó el usuario. No hay equivalente.
-9. **Compensaciones.** Conviven un formato antiguo (uno a varios) y el actual (varios a varios con importes). El diseño cubre el actual; el importador debe normalizar el antiguo.
+9. **Compensaciones.** Conviven un formato antiguo (uno a varios) y el actual (varios a varios con importes). El diseño cubre el actual; el importador debe normalizar el antiguo. Resuelto en la entrega 7.3 (ADR-0008).
 10. **Nómina.** Existe una pantalla y cálculos de nómina y de reparto del ingreso entre huchas. El diseño recoge el resultado (asientos) y las reglas de aportación, pero no un modelo de nómina.
 11. **Revisión asistida y servidor MCP.** Son dos subsistemas completos de la aplicación actual sin diseño en este backend. No son necesarios para carteras y movimientos; hay que decidir si entran en el alcance de la fase 7 o se dejan fuera.
+12. **Diferencias deliberadas en suscripciones (entrega 7.4, ADR-0009)**:
+    - **Próximo cobro (`next_charge_date`)**: En la aplicación legacy, el cálculo podía devolver fechas de cobro anteriores a la fecha de inicio (`start_date`) o asignar una fecha ficticia a diez años vista. En `aether-backend`, `next_charge_date` nunca es anterior a la fecha de inicio y devuelve `null` si el cobro coincide o supera la fecha de baja efectiva programada (`cancel_effective_date`).
+    - **Cartera de suscripciones por divisa**: La aplicación legacy asumía una única cartera global "Suscripciones" sin soporte multidivisa. En el backend se mantiene una cartera de suscripciones independiente por cada divisa que tenga suscripciones activas, cuyo objetivo y aportación fija se recalculan automáticamente sin mezclar importes ni tocar nunca su saldo contable.
 
 ## Lo que el diseño ya cubre bien
 
@@ -55,15 +58,15 @@ Carteras con sus tipos (principal, suscripciones, metálico, interna) y reglas d
 
 Cada entrega termina en su Pull Request, con pantalla en la consola de pruebas, y no toca Firebase.
 
-1. **Carteras, categorías y movimientos manuales**: tablas, saldos reconstruidos desde asientos, ingresos, gastos y transferencias, anulación en lugar de borrado, aislamiento entre usuarios.
-2. **Importador de solo lectura desde Firebase, repetible**: usuarios, carteras, categorías y movimientos, con informe de conciliación (recuentos y saldos por cartera). Adelantarlo permite validar todo lo demás con datos reales.
-3. **Compensaciones, deudas y reglas de subsanar.**
-4. **Suscripciones** y ajustes propios de Flowt (periodo, umbrales).
+1. **Carteras, categorías y movimientos manuales**: tablas, saldos reconstruidos desde asientos, ingresos, gastos y transferencias, anulación en lugar de borrado, aislamiento entre usuarios. Cubierto en la entrega 7.1 (ADR-0007).
+2. **Importador de solo lectura desde Firebase, repetible**: usuarios, carteras, categorías, bancos, suscripciones, movimientos, compensaciones y deudas, con informe de conciliación (recuentos, incidencias y saldos por cartera). Cubierto en la entrega 7.2 (ADR-0011; ver [guía de importación](importacion.md)).
+3. **Compensaciones, deudas y reglas de subsanar.** Cubierto en la entrega 7.3 (ADR-0008).
+4. **Suscripciones** y ajustes propios de Flowt (periodo, umbrales). Cubierto en la entrega 7.4 (ADR-0009).
 5. **Correos bancarios**, con las credenciales de integración de Platform.
 6. **Revisión asistida y acceso MCP**, solo si se decide incluirlos.
 
 ## Decisiones pendientes del propietario
 
 - Si la revisión asistida y el servidor MCP forman parte de la fase 7.
-- Cómo leerá el importador los datos de Firebase: una exportación que haga el propietario, o una credencial de solo lectura que él mismo configure. En ningún caso se usarán las credenciales existentes de `tracker-backend` sin su indicación.
+- Cómo leerá el importador los datos de Firebase: resuelto en la entrega 7.2 (ADR-0011) mediante exportación previa en local del propietario con `tools/flowt-export/export.mjs`, sin credenciales de Firebase en el backend.
 - Dónde vivirán los datos reales importados mientras no haya copias fuera de su equipo.

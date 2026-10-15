@@ -2,37 +2,42 @@
 
 namespace Flowt\Transactions\Actions;
 
+use Flowt\Categories\Models\Category;
 use Flowt\Transactions\Exceptions\InvalidDistribution;
 use Flowt\Transactions\Exceptions\NoWalletAvailable;
 use Flowt\Wallets\Models\Wallet;
 use Flowt\Wallets\WalletBalances;
+use Flowt\Wallets\WalletDebts;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Platform\Accounts\Models\UserPreference;
 
 /**
  * Decide a qué carteras va un movimiento cuando el usuario no lo indica, con las mismas reglas
  * que la aplicación Flowt actual (`distributeIncome`, `fallbackHucha` y `expenseHucha` de su dominio):
  *
- * - Un ingreso se reparte: primero las aportaciones fijas, después los porcentajes y el resto a la
+ * - Un ingreso se reparte: aportaciones fijas, extras de nómina, porcentajes y resto a la
  *   cartera de tipo "resto" (o, si no hay, a la principal, o a la primera).
  * - Una cartera con tope en su objetivo solo recibe lo que le cabe; la de suscripciones recibe su
  *   aportación fija aunque supere el tope.
  * - Un gasto va a la cartera principal (o, si no hay, a la de "resto", o a la primera).
  * - Las carteras de metálico y las archivadas no participan.
  *
- * Todavía no se aplican la devolución de deudas entre carteras ni las aportaciones extra por meses,
- * que la aplicación actual sí tiene: llegarán con sus entregas.
+ * - Cada parte devuelve primero la deuda a una prestamista activa, sin encadenar devoluciones.
  *
  * Debe llamarse dentro de la transacción que contabiliza el movimiento: bloquea las carteras de la
  * cuenta para que el tope se calcule con saldos que nadie más puede cambiar a la vez.
  */
 class AllocateAutomatically
 {
-    public function __construct(private WalletBalances $balances) {}
+    public function __construct(private WalletBalances $balances, private WalletDebts $debts) {}
 
     /**
-     * @return list<array{wallet_id: string, amount_minor: int, wallet_field: string}> Asientos positivos que suman el importe.
+     * Asientos positivos que suman el importe, devoluciones y extras aplicadas.
      */
-    public function income(string $userId, int $amountMinor): array
+    public function income(string $userId, int $amountMinor, ?string $occurredAt = null, ?string $categoryId = null, string $concept = ''): IncomeAllocation
     {
         $wallets = $this->candidates($userId);
         if ($wallets->sum(fn (Wallet $wallet): int => $wallet->allocation_type === 'percentage' ? (int) $wallet->allocation_basis_points : 0) > 10_000) {
@@ -40,36 +45,60 @@ class AllocateAutomatically
         }
 
         $balances = $this->balances->forUser($userId);
+        $debts = $this->debts->forUser($userId);
+        // La prestamista puede ser de metálico, aunque no participe en el reparto ordinario.
+        $lenders = Wallet::query()->where('user_id', $userId)->where('is_active', true)->get()->keyBy('id');
+        $month = $this->salaryMonth($userId, $occurredAt, $categoryId, $concept);
+        $applied = $month === null ? [] : DB::table('flowt_wallet_extra_applications as a')
+            ->join('flowt_transactions as t', 't.id', '=', 'a.transaction_id')
+            ->where('a.user_id', $userId)->where('t.user_id', $userId)
+            ->where('a.month', $month)->where('t.status', 'posted')->pluck('a.wallet_id')->all();
+        $repayments = [];
+        $extras = [];
         /** @var array<string, int> $shares */
         $shares = [];
         $remaining = $amountMinor;
 
-        foreach (['fixed', 'percentage'] as $kind) {
+        foreach (['fixed', 'extra', 'percentage'] as $kind) {
             foreach ($wallets as $wallet) {
-                if ($remaining <= 0 || $wallet->allocation_type !== $kind) {
+                if ($remaining <= 0) {
                     continue;
                 }
-                $planned = $kind === 'fixed'
-                    ? (int) $wallet->fixed_allocation_minor
-                    : self::percentOf($amountMinor, (int) $wallet->allocation_basis_points);
+                if ($kind === 'extra') {
+                    if ($month === null || ! in_array((int) substr($month, 5, 2), $wallet->extra_allocation_months ?? [], true)
+                        || in_array($wallet->id, $applied, true)) {
+                        continue;
+                    }
+                    $planned = (int) $wallet->extra_allocation_minor;
+                } else {
+                    if ($wallet->allocation_type !== $kind) {
+                        continue;
+                    }
+                    $planned = $kind === 'fixed'
+                        ? (int) $wallet->fixed_allocation_minor
+                        : self::percentOf($amountMinor, (int) $wallet->allocation_basis_points);
+                }
                 // La cartera de suscripciones recibe su aportación fija completa aunque supere su objetivo.
                 if (! ($kind === 'fixed' && $wallet->wallet_type === 'subscriptions')) {
-                    $room = $this->room($wallet, ($balances[$wallet->id] ?? 0) + ($shares[$wallet->id] ?? 0));
+                    $room = $this->room($wallet, WalletBalances::sum([$balances[$wallet->id] ?? 0, $shares[$wallet->id] ?? 0]));
                     if ($room !== null) {
                         $planned = min($planned, $room);
                     }
                 }
                 $share = min(max($planned, 0), $remaining);
                 if ($share > 0) {
-                    $shares[$wallet->id] = ($shares[$wallet->id] ?? 0) + $share;
+                    $this->give($wallet, $share, $lenders, $debts, $shares, $repayments);
                     $remaining -= $share;
+                    if ($kind === 'extra') {
+                        $extras[] = ['wallet_id' => $wallet->id, 'month' => $month];
+                    }
                 }
             }
         }
 
         if ($remaining > 0) {
             $fallback = $this->pick($wallets, ['remainder', 'primary']);
-            $shares[$fallback->id] = ($shares[$fallback->id] ?? 0) + $remaining;
+            $this->give($fallback, $remaining, $lenders, $debts, $shares, $repayments);
         }
 
         $entries = [];
@@ -77,7 +106,45 @@ class AllocateAutomatically
             $entries[] = ['wallet_id' => $walletId, 'amount_minor' => $share, 'wallet_field' => 'wallet_id'];
         }
 
-        return $entries;
+        return new IncomeAllocation($entries, array_values($repayments), $extras);
+    }
+
+    /**
+     * @param  Collection<string, Wallet>  $lenders
+     * @param  array<string, array{lender_wallet_id: string, lender_wallet_name: string, outstanding_minor: int}>  $debts
+     * @param  array<string, int>  $shares
+     * @param  array<string, array{borrower_wallet_id: string, lender_wallet_id: string, amount_minor: int}>  $repayments
+     */
+    private function give(Wallet $wallet, int $share, Collection $lenders, array &$debts, array &$shares, array &$repayments): void
+    {
+        $debt = $debts[$wallet->id] ?? null;
+        $lender = $debt === null ? null : $lenders->get($debt['lender_wallet_id']);
+        if ($debt !== null && $debt['outstanding_minor'] > 0 && $lender !== null && $lender->currency === $wallet->currency) {
+            $returned = min($share, $debt['outstanding_minor']);
+            $shares[$lender->id] = WalletBalances::sum([$shares[$lender->id] ?? 0, $returned]);
+            $debts[$wallet->id]['outstanding_minor'] -= $returned;
+            $repayments[$wallet->id] = [
+                'borrower_wallet_id' => $wallet->id, 'lender_wallet_id' => $lender->id,
+                'amount_minor' => WalletBalances::sum([$repayments[$wallet->id]['amount_minor'] ?? 0, $returned]),
+            ];
+            $share -= $returned;
+        }
+        if ($share > 0) {
+            $shares[$wallet->id] = WalletBalances::sum([$shares[$wallet->id] ?? 0, $share]);
+        }
+    }
+
+    private function salaryMonth(string $userId, ?string $occurredAt, ?string $categoryId, string $concept): ?string
+    {
+        $salary = $categoryId !== null
+            ? Category::query()->visibleTo($userId)->whereKey($categoryId)->whereNull('user_id')->where('code', 'nomina')->exists()
+            : preg_match('/(?<![\p{L}\p{N}_])(?:nomina|salario|sueldo)(?![\p{L}\p{N}_])/u', Str::lower(Str::ascii($concept))) === 1;
+        if (! $salary) {
+            return null;
+        }
+
+        return ($occurredAt === null ? now()->utc() : Carbon::parse($occurredAt))
+            ->setTimezone(UserPreference::forUser($userId)->timezone)->format('Y-m');
     }
 
     /**
@@ -108,7 +175,7 @@ class AllocateAutomatically
     private function candidates(string $userId): Collection
     {
         // Bloqueo en orden ascendente de id, el mismo que usa PostTransaction, para no provocar interbloqueos.
-        Wallet::query()->where('user_id', $userId)->where('is_active', true)->orderBy('id')->lockForUpdate()->get();
+        Wallet::query()->where('user_id', $userId)->orderBy('id')->lockForUpdate()->get();
 
         $wallets = Wallet::query()->where('user_id', $userId)->where('is_active', true)
             ->where('currency', config('flowt.currencies')[0])->where('wallet_type', '!=', 'cash')

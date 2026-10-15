@@ -11,3 +11,6 @@ Artisan::command('inspire', function () {
 // Limpieza diaria (UTC): eventos ya publicados, registros de mensajes consumidos y notificaciones caducadas.
 Schedule::command('aether:events:prune')->dailyAt('03:00')->withoutOverlapping();
 Schedule::command('aether:notifications:prune')->dailyAt('03:10')->withoutOverlapping();
+// Las bajas programadas de suscripciones pasan a ser efectivas con el cambio de día local de cada usuario:
+// cada cuarto de hora cubre todos los husos (enteros, de media hora y de 45 minutos).
+Schedule::command('flowt:subscriptions:sync')->everyFifteenMinutes()->withoutOverlapping();
