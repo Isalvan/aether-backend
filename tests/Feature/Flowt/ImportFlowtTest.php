@@ -10,6 +10,7 @@ use Flowt\Imports\Models\MigrationIdMapping;
 use Flowt\Imports\Models\MigrationRun;
 use Flowt\Settings\Models\FlowtSettings;
 use Flowt\Subscriptions\Models\Subscription;
+use Flowt\Transactions\Models\FinancialAccount;
 use Flowt\Transactions\Models\Transaction;
 use Flowt\Transactions\Models\TransactionCompensation;
 use Flowt\Transactions\TransactionCompensations;
@@ -579,4 +580,72 @@ it('con prune retira una compensación desaparecida antes de repartir y no neces
 
     app(ImportFlowt::class)->execute($user, app(ExportReader::class)->read($second), prune: true);
     expect($links())->toBe($after);
+});
+
+it('importa anclas y desfases exactos y enlaza los movimientos al banco por nombre', function () {
+    $user = flowtUser();
+    $export = importFixture();
+    $export['collections']['bancos'][0] += ['ancla_saldo' => 123.45, 'ancla_fecha' => '2026-10-01T12:00:00.654321Z', 'ultimo_desfase' => -2.35];
+    $export['collections']['bancos'][] = ['id' => 'custom_synthetic', 'nombre' => 'Banco propio sintético',
+        'ancla_saldo' => 0, 'ancla_fecha' => '2026-10-01T00:00:00Z', 'ultimo_desfase' => 0];
+    $this->paths[] = $file = importFile($export);
+    app(ImportFlowt::class)->execute($user, app(ExportReader::class)->read($file));
+    $bank = FinancialAccount::query()->findOrFail(importedId($user->id, 'bancos', 'bank'));
+    $custom = FinancialAccount::query()->findOrFail(importedId($user->id, 'bancos', 'custom_synthetic'));
+    $movement = Transaction::query()->findOrFail(importedId($user->id, 'movimientos', 'cash-income'));
+    expect($bank->anchor_balance_minor)->toBe(12345)->and($bank->last_offset_minor)->toBe(-235)
+        ->and($bank->anchored_at->utc()->toISOString())->toBe('2026-10-01T12:00:00.000000Z')
+        ->and($bank->catalog_key)->toBe('bank')->and($custom->catalog_key)->toBeNull()
+        ->and($custom->anchor_balance_minor)->toBe(0)->and($custom->last_offset_minor)->toBe(0)
+        ->and($movement->financial_account_id)->toBe($bank->id)
+        ->and(FinancialAccount::query()->where('user_id', $user->id)->where('name', $bank->name)->count())->toBe(1);
+    $before = $bank->fresh()->getAttributes();
+    app(ImportFlowt::class)->execute($user, app(ExportReader::class)->read($file));
+    expect($bank->fresh()->getAttributes())->toEqual($before);
+    $export['collections']['bancos'][0]['ancla_saldo'] = -12.34;
+    $this->paths[] = $changed = importFile($export);
+    app(ImportFlowt::class)->execute($user, app(ExportReader::class)->read($changed));
+    expect(importedId($user->id, 'bancos', 'bank'))->toBe($bank->id)->and($bank->fresh()->anchor_balance_minor)->toBe(-1234)
+        ->and($movement->fresh()->financial_account_id)->toBe($bank->id);
+});
+
+it('conserva el banco sin ancla y registra incidencia si falta saldo o fecha', function (string $missing) {
+    $user = flowtUser();
+    $export = importFixture();
+    $export['collections']['bancos'][0] += ['ancla_saldo' => 12.34, 'ancla_fecha' => '2026-10-01T00:00:00Z', 'ultimo_desfase' => 1.23];
+    unset($export['collections']['bancos'][0][$missing]);
+    $this->paths[] = $file = importFile($export);
+    $report = app(ImportFlowt::class)->execute($user, app(ExportReader::class)->read($file));
+    $bank = FinancialAccount::query()->findOrFail(importedId($user->id, 'bancos', 'bank'));
+    expect($bank->anchor_balance_minor)->toBeNull()->and($bank->anchored_at)->toBeNull()->and($bank->last_offset_minor)->toBe(123)
+        ->and($report->incidents['ancla_banco_incompleta']['count'])->toBe(1);
+})->with(['ancla_saldo', 'ancla_fecha']);
+
+it('informa campos de ancla inválidos sin omitir el banco ni sus enlaces', function (string $case, string $incident) {
+    $user = flowtUser();
+    $export = importFixture();
+    $export['collections']['bancos'][0] += ['ancla_saldo' => 12.34, 'ancla_fecha' => '2026-10-01T00:00:00Z', 'ultimo_desfase' => 0];
+    $export['collections']['bancos'][0][$case] = 'invalid';
+    $this->paths[] = $file = importFile($export);
+    $report = app(ImportFlowt::class)->execute($user, app(ExportReader::class)->read($file));
+    $bank = FinancialAccount::query()->findOrFail(importedId($user->id, 'bancos', 'bank'));
+    expect($report->incidents)->toHaveKey($incident)
+        ->and(Transaction::query()->findOrFail(importedId($user->id, 'movimientos', 'cash-income'))->financial_account_id)->toBe($bank->id);
+    if ($case !== 'ultimo_desfase') {
+        expect($bank->anchor_balance_minor)->toBeNull()->and($bank->anchored_at)->toBeNull();
+    } else {
+        expect($bank->anchor_balance_minor)->toBe(1234)->and($bank->last_offset_minor)->toBeNull();
+    }
+})->with([['ancla_saldo', 'importe_invalido'], ['ancla_fecha', 'fecha_ausente_o_invalida'], ['ultimo_desfase', 'importe_invalido']]);
+
+it('conserva bancos y enlaces con un id de origen que no cabe en catalog_key', function () {
+    $user = flowtUser();
+    $export = importFixture();
+    $id = str_repeat('a', 81);
+    $export['collections']['bancos'][0]['id'] = $id;
+    $this->paths[] = $file = importFile($export);
+    $report = app(ImportFlowt::class)->execute($user, app(ExportReader::class)->read($file));
+    $bank = FinancialAccount::query()->findOrFail(importedId($user->id, 'bancos', $id));
+    expect($bank->catalog_key)->toBeNull()->and($report->incidents['catalogo_banco_fuera_de_rango']['count'])->toBe(1)
+        ->and(Transaction::query()->findOrFail(importedId($user->id, 'movimientos', 'cash-income'))->financial_account_id)->toBe($bank->id);
 });

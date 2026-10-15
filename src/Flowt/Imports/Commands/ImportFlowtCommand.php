@@ -12,6 +12,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
 use Platform\Identity\Models\User;
+use Platform\Realtime\Actions\NotifyChange;
 use RuntimeException;
 use Throwable;
 
@@ -76,6 +77,9 @@ class ImportFlowtCommand extends Command
         }
 
         // Un ajuste de conciliación puede cuadrar los saldos y ocultar un movimiento omitido: también es código 2.
+        // También cuando se llama desde código, donde no se dispara CommandFinished.
+        app(NotifyChange::class)->flush();
+
         return $report->hasDifferences() || $report->skippedMovements() > 0 ? 2 : 0;
     }
 

@@ -11,6 +11,7 @@ use Platform\Identity\Enums\UserStatus;
 use Platform\Identity\Models\User;
 use Platform\Notifications\Exceptions\NotificationRecipientNotFound;
 use Platform\Notifications\Models\Notification;
+use Platform\Realtime\Actions\NotifyChange;
 
 class SendNotification
 {
@@ -64,7 +65,7 @@ class SendNotification
             }
         }
 
-        return Notification::query()->create([
+        $notification = Notification::query()->create([
             'user_id' => $userId,
             'application_id' => $application?->id,
             'type' => $type,
@@ -74,5 +75,8 @@ class SendNotification
             'context' => $context,
             'expires_at' => $expiresAt?->copy()->utc(),
         ]);
+        app(NotifyChange::class)->execute($userId, 'platform', 'notifications', 'created', [$notification->id]);
+
+        return $notification;
     }
 }

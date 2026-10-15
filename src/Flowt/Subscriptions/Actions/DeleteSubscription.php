@@ -6,6 +6,7 @@ use Flowt\Subscriptions\Models\Subscription;
 use Illuminate\Support\Facades\DB;
 use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Models\User;
+use Platform\Realtime\Actions\NotifyChange;
 
 class DeleteSubscription
 {
@@ -19,6 +20,8 @@ class DeleteSubscription
             if ($subscription === null) {
                 return false;
             }
+            app(NotifyChange::class)->execute($user->id, 'flowt', 'subscriptions', 'deleted', [$subscription->id]);
+
             $subscription->delete();
             $this->sync->execute($user->id);
             $this->audit->execute('flowt.subscription.deleted', $user, $subscription);

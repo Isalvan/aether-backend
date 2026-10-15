@@ -26,6 +26,7 @@ use InvalidArgumentException;
 use Platform\Applications\ApplicationAccess;
 use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Models\User;
+use Platform\Realtime\Actions\NotifyChange;
 
 class ImportFlowt
 {
@@ -50,7 +51,7 @@ class ImportFlowt
     {
         $report = new ImportReport;
         try {
-            DB::transaction(function () use ($user, $export, $dryRun, $prune, $adjust, $report, $writeReport): void {
+            app(NotifyChange::class)->withoutChanges(fn () => DB::transaction(function () use ($user, $export, $dryRun, $prune, $adjust, $report, $writeReport): void {
                 $user = User::query()->whereKey($user->id)->lock('FOR NO KEY UPDATE')->firstOrFail();
                 $application = $this->access->catalogFor($user)->where('key', config('flowt.application_key'))->first();
                 if (! $user->isActive() || $application === null || ! $this->access->state($user, $application)['available']) {
@@ -88,7 +89,10 @@ class ImportFlowt
                 if ($dryRun) {
                     throw new DryRunCompleted;
                 }
-            });
+            }));
+            if (! $dryRun) {
+                app(NotifyChange::class)->execute($user->id, 'flowt', '*', 'imported');
+            }
         } catch (DryRunCompleted) {
             // DB::transaction ya ha revertido toda la ejecución.
         }

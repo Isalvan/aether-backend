@@ -9,6 +9,7 @@ use Flowt\Subscriptions\SubscriptionCalendar;
 use Illuminate\Support\Facades\DB;
 use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Models\User;
+use Platform\Realtime\Actions\NotifyChange;
 
 class CreateSubscription
 {
@@ -42,6 +43,8 @@ class CreateSubscription
                 $subscription->save();
             }
             $this->audit->execute('flowt.subscription.created', $user, $subscription);
+
+            app(NotifyChange::class)->execute($user->id, 'flowt', 'subscriptions', 'created', [$subscription->id]);
 
             return $subscription->load('wallet');
         });

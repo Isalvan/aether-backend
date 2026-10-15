@@ -65,6 +65,18 @@ Condiciones de servicio de la consola de pruebas local:
 - No introduce puertas traseras, tokens fijos ni elude la autenticación: consume los mismos endpoints REST bajo sesión de Sanctum, cookies `HttpOnly`, protección CSRF y rate limiting idénticos a los de un cliente de producción.
 - Incorpora un banner visual inmutable indicando su condición exclusiva de consola de pruebas para entorno local.
 
+### Tiempo real y WebSockets (ADR-0013)
+
+- **Canal privado y aislamiento por cuenta**: La difusión se realiza exclusivamente a través del canal privado `users.{id}`, donde `{id}` corresponde al identificador de la cuenta. La suscripción se autoriza en `POST /broadcasting/auth` mediante la función de canal en `routes/channels.php` (`$user->getKey() === $id`), garantizando que solo el dueño de la cuenta puede suscribirse a su canal. Un usuario no puede suscribirse ni recibir eventos de canales ajenos (HTTP 403).
+- **Autorización con la misma sesión y CSRF**: El endpoint de autorización (`/broadcasting/auth`) aplica la misma pila de middleware que la API web (`web`, `account.session`, `auth:sanctum`). Requiere una sesión de cookies válida y la cabecera `X-XSRF-TOKEN`, impidiendo accesos anónimos o ataques de falsificación de petición en sitios cruzados (CSRF). Es una ruta propia (`BroadcastAuthController`), no la automática de Laravel, que admite GET y excluye el CSRF: solo acepta POST y el prefijo exacto `private-users.` (ni canales de presencia ni públicos).
+- **Restricción estricta de orígenes**: El servidor WebSocket restringe las conexiones a los orígenes declarados en `REVERB_ALLOWED_ORIGINS` (por defecto `localhost,127.0.0.1`). Se prohíbe el uso de comodines (`*`).
+- **Desactivación de eventos de cliente**: Se configura `accept_client_events_from = none`, bloqueando cualquier intento de los clientes de emitir mensajes hacia otros clientes o canales a través del servidor WebSocket.
+- **Carga mínima sin datos confidenciales**: El único evento emitido es `resource.changed` con carga mínima (`app`, `resource`, `action` e `ids`). Se prohíbe taxativamente incluir importes monetarios, nombres de carteras o bancos, notas o conceptos en el payload. El evento actúa como un aviso de invalidación de caché; el frontend siempre vuelve a solicitar el recurso mediante la API REST, que es la responsable de aplicar las reglas de autorización, permisos y serialización canónica.
+- **Difusión post-commit y tolerancia a fallos**: Los eventos se emiten tras la confirmación de la transacción en PostgreSQL (`afterCommit`); si la transacción revierte, no se difunde ningún evento. Si el servidor de WebSockets no está disponible o falla al emitir, la petición HTTP original no se interrumpe (se notifica el error). El aviso es complementario y el cliente debe poder seguir operando recargando los datos al recuperar el foco.
+- **Publicación acotada**: los avisos se envían cuando la respuesta HTTP ya ha salido (`terminating`), y cada publicación tiene un tiempo máximo de 2 segundos (`REVERB_PUBLISH_TIMEOUT`). Un servidor de websockets lento no retiene la petición ni invita a reintentos duplicados.
+- **Riesgo aceptado, sesiones revocadas**: Reverb no conoce las sesiones de Laravel. Un socket ya suscrito, o una firma de canal obtenida antes de revocar la sesión, sigue recibiendo avisos hasta que el navegador cierra la conexión. Solo llegan identificadores opacos y el tipo de cambio; cualquier dato exige pedirlo a la API, que sí rechaza la sesión revocada. Cerrar esos sockets al revocar (vinculándolos a la sesión) queda como mejora pendiente.
+- **Custodia de secretos**: `REVERB_APP_KEY` es pública en el protocolo Pusher, mientras que `REVERB_APP_SECRET` nunca sale del servidor. Los valores de `.env.example` son exclusivos para desarrollo local.
+
 ## Secretos y observabilidad
 
 Secretos por entorno, fuera del repositorio. No imprimir `.env` o configuración completa.
@@ -141,6 +153,31 @@ Dinero exacto con moneda; cambios financieros atómicos; duplicados de mensajes 
   - **Privacidad del informe y resumen de ejecución**: El resumen persistido en `migration_runs.summary` y el informe generado por `--report` contienen exclusivamente recuentos agregados por colección y contadores de incidencias. Nunca incluyen conceptos, nombres de huchas, importes monetarios individuales ni datos personales. Las incidencias mostradas en consola registran como máximo identificadores opacos de origen para trazabilidad técnica.
   - **Auditoría de ejecución**: Al término del proceso se registra en `audit_entries` una entrada con acción `flowt.import.completed`, modelo objetivo `MigrationRun` y `actor_type: system` (al originarse en consola Artisan). Sus metadatos se limitan a banderas operativas (`has_differences`, `prune`, `adjust`), sin incluir información financiera.
   - **Inaccesibilidad de parámetros históricos por HTTP**: Las acciones de negocio internas (`CreateWallet`, `UpdateWallet`, `CreateCategory`, `UpdateCategory`, `CreateSubscription`, `UpdateSubscription`, `PostTransaction`, `CompensateTransaction`) admiten el parámetro PHP `$historicalImport = false` para respetar el orden y volumen de los datos de origen. Dichos parámetros están confinados estrictamente al código interno de importación y no son alcanzables ni reconocidos por los FormRequests ni por los controladores de la API REST pública.
+
+- **Aislamiento en bancos (`flowt_financial_accounts`)**:
+  - Toda consulta y mutación de bancos filtra estrictamente por el `user_id` de la cuenta autenticada. Un banco inexistente, ajeno o eliminado lógicamente responde HTTP 404 Not Found con idéntico formato para prevenir la enumeración de recursos.
+  - Al registrar o modificar un movimiento indicando un banco (`financial_account_id`), si se aporta un identificador ajeno se procesa como no existente y responde HTTP 422 Unprocessable Entity en dicho campo.
+  - El rol de administrador no confiere privilegios ni lectura sobre las cuentas bancarias o entidades financieras de otros usuarios.
+  - Los nombres de banco deben ser únicos entre los bancos activos (`is_active = true`) de la cuenta; la validación (`BankMutation::validateName` y `nameKey`) y el índice parcial en base de datos imponen la unicidad sin distinguir mayúsculas, minúsculas, espacios repetidos ni acentos/tildes.
+  - Se limita la cantidad a un máximo de 50 bancos activos por cuenta (`CreateBank`) para evitar saturación y denegación de servicio.
+
+- **Atomicidad en la corrección de movimientos (`CorrectTransaction`)**:
+  - La sustitución de un movimiento erróneo se realiza dentro de una única transacción de base de datos PostgreSQL (`DB::transaction`).
+  - Bloquea pesimistamente el movimiento original con `lockForUpdate()`. Verifica que su estado sea contabilizado (`status = 'posted'`) y que no posea compensaciones activas (`compensations()->exists()`); de lo contrario, aborta con HTTP 409 Conflict para evitar inconsistencias en el disponible o en enlaces de gastos compartidos.
+  - Bloquea pesimistamente con `lockForUpdate()` todas las carteras de la cuenta del usuario en orden ascendente estricto de su UUID (`Wallet::withTrashed()->orderBy('id')->lockForUpdate()`) antes de ejecutar la anulación, garantizando un orden de adquisición uniforme con `PostTransaction` y el reparto automático, evitando interbloqueos entre transacciones concurrentes.
+  - Anula el movimiento original (`VoidTransaction`) y registra el nuevo movimiento de sustitución (`RecordTransaction`) de manera atómica e indivisible. Si la contabilización del nuevo movimiento falla por cualquier motivo, toda la transacción revierte y el movimiento original permanece intacto.
+  - Registra una entrada en `audit_entries` con acción `flowt.transaction.corrected`, vinculando el identificador del movimiento original anulado (`voided_transaction_id`) sin almacenar importes monetarios ni conceptos en metadatos.
+
+- **Cuadre de saldo y ajuste de un solo asiento (`ReconcileWallet`)**:
+  - Cuadrar el saldo de una cartera frente al extracto bancario genera un movimiento de tipo ajuste (`kind = 'adjustment'`) con concepto `"Ajuste para cuadrar con el banco"`, originando un único asiento contable con signo en `flowt_transaction_entries` sobre dicha cartera (`amount_minor = delta_minor`).
+  - Exige que la cartera se encuentre activa y no sea de tipo efectivo (`wallet_type != 'cash'`).
+  - El disparador `flowt_transaction_entries_guard` valida a nivel de base de datos que el asiento comparta el mismo `user_id` y divisa de la cartera.
+  - Al tratarse de un movimiento contable registrado en `flowt_transactions`, se puede anular con posterioridad (`POST /api/v1/flowt/transactions/{transaction}/void`) como cualquier otro movimiento, revirtiendo el efecto del ajuste sobre el saldo de la cartera de forma auditable y sin alterar la inmutabilidad de los asientos previos.
+
+- **Riesgo aceptado: interbloqueo con importación concurrente (`flowt:import`)**:
+  - Si se corrige un movimiento (`POST /api/v1/flowt/transactions/{transaction}/correct`) al mismo tiempo que se ejecuta el comando de importación `flowt:import` para la misma cuenta, PostgreSQL puede detectar un conflicto de orden de bloqueo sobre filas compartidas y abortar una de las dos operaciones por interbloqueo (*deadlock*, código de error SQL `40P01`).
+  - **Garantía sin pérdida de datos**: Ambas operaciones se ejecutan bajo transacciones completas de base de datos (`DB::transaction`). La operación que sea abortada por PostgreSQL ejecuta un *rollback* total e inmediato, sin dejar registros incompletos, corruptos ni pérdida de datos en las carteras o movimientos.
+  - **Recomendación operativa**: No utilizar la aplicación ni efectuar modificaciones sobre la cuenta mientras se encuentre en ejecución un proceso de importación con `flowt:import`.
 
 ## Producción (Fase 6, ADR-0006)
 

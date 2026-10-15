@@ -5,6 +5,7 @@ namespace Flowt\Transactions\Actions;
 use Flowt\Transactions\Exceptions\ConflictingWalletDebt;
 use Flowt\Transactions\Exceptions\NegativeWalletDebt;
 use Flowt\Transactions\Models\Transaction;
+use Flowt\Transactions\TransactionChanges;
 use Flowt\Wallets\Models\Wallet;
 use Flowt\Wallets\Models\WalletDebtEntry;
 use Flowt\Wallets\WalletBalances;
@@ -57,6 +58,7 @@ class VoidTransaction
                 $transaction->status = Transaction::STATUS_VOIDED;
                 $transaction->voided_at = now()->utc();
                 $transaction->save();
+                app(TransactionChanges::class)->execute($transaction, 'voided');
                 $this->audit->execute('flowt.transaction.voided', $actor, $transaction);
             }
 

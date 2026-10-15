@@ -6,7 +6,7 @@ use OpenApi\Attributes as OA;
 
 #[OA\Schema(
     schema: 'FlowtTransaction', type: 'object',
-    required: ['id', 'kind', 'status', 'concept', 'amount_minor', 'compensated_minor', 'net_amount_minor', 'compensations', 'currency', 'occurred_at', 'category', 'subscription', 'notes', 'source', 'entries', 'created_at', 'updated_at', 'voided_at'],
+    required: ['id', 'kind', 'status', 'concept', 'amount_minor', 'compensated_minor', 'net_amount_minor', 'compensations', 'currency', 'occurred_at', 'category', 'subscription', 'financial_account', 'original_concept', 'notes', 'source', 'entries', 'created_at', 'updated_at', 'voided_at'],
     properties: [
         new OA\Property(property: 'id', type: 'string', format: 'uuid'),
         new OA\Property(property: 'kind', type: 'string', enum: ['income', 'expense', 'transfer', 'adjustment']),
@@ -27,6 +27,10 @@ use OpenApi\Attributes as OA;
             new OA\Property(property: 'id', type: 'string', format: 'uuid'), new OA\Property(property: 'label', type: 'string'),
         ]),
         new OA\Property(property: 'notes', type: 'string', nullable: true),
+        new OA\Property(property: 'original_concept', type: 'string', nullable: true),
+        new OA\Property(property: 'financial_account', type: 'object', nullable: true, required: ['id', 'name'], properties: [
+            new OA\Property(property: 'id', type: 'string', format: 'uuid'), new OA\Property(property: 'name', type: 'string'),
+        ]),
         new OA\Property(property: 'subscription', type: 'object', nullable: true, required: ['id', 'name'], properties: [
             new OA\Property(property: 'id', type: 'string', format: 'uuid'), new OA\Property(property: 'name', type: 'string'),
         ]),
@@ -47,5 +51,11 @@ use OpenApi\Attributes as OA;
 #[OA\Schema(schema: 'FlowtTransactionListResponse', type: 'object', required: ['data', 'meta'], properties: [
     new OA\Property(property: 'data', type: 'array', items: new OA\Items(ref: '#/components/schemas/FlowtTransaction')),
     new OA\Property(property: 'meta', ref: '#/components/schemas/PaginationMeta'),
+])]
+#[OA\Schema(schema: 'FlowtCorrectTransactionResponse', type: 'object', required: ['data', 'meta'], properties: [
+    new OA\Property(property: 'data', ref: '#/components/schemas/FlowtTransaction'),
+    new OA\Property(property: 'meta', type: 'object', required: ['voided_transaction_id'], properties: [
+        new OA\Property(property: 'voided_transaction_id', type: 'string', format: 'uuid'),
+    ]),
 ])]
 class TransactionSchema {}

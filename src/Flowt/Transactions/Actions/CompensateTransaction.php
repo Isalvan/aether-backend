@@ -5,6 +5,7 @@ namespace Flowt\Transactions\Actions;
 use Flowt\Transactions\Exceptions\CompensationRejected;
 use Flowt\Transactions\Models\Transaction;
 use Flowt\Transactions\Models\TransactionCompensation;
+use Flowt\Transactions\TransactionChanges;
 use Flowt\Transactions\TransactionCompensations;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -106,6 +107,10 @@ class CompensateTransaction
                 }
             }
             $this->audit->execute('flowt.transaction.compensated', $actor, $base);
+
+            foreach ($transactions as $changed) {
+                app(TransactionChanges::class)->execute($changed, 'updated');
+            }
 
             return $base->load(['entries.wallet', 'category']);
         });

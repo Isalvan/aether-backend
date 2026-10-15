@@ -7,6 +7,7 @@ use Flowt\Subscriptions\Models\Subscription;
 use Illuminate\Support\Facades\DB;
 use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Models\User;
+use Platform\Realtime\Actions\NotifyChange;
 
 class UpdateSubscription
 {
@@ -39,6 +40,8 @@ class UpdateSubscription
             if ($current !== $previous) {
                 $this->audit->execute($current === null ? 'flowt.subscription.cancellation_removed' : 'flowt.subscription.cancellation_scheduled', $user, $subscription);
             }
+
+            app(NotifyChange::class)->execute($user->id, 'flowt', 'subscriptions', 'updated', [$subscription->id]);
 
             return $subscription->load('wallet');
         });

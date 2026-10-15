@@ -43,6 +43,7 @@
         </div>
 
         <div class="nav-group-title">Sistema</div>
+        <button type="button" class="nav-item" id="nav-item-realtime" data-view="realtime">Tiempo real</button>
         <button type="button" class="nav-item" data-view="status">Estado & Docs</button>
       </nav>
 
@@ -73,6 +74,21 @@
 
       <!-- Contenido de vistas -->
       <main class="content-body">
+        <section id="view-realtime" class="view-section">
+          <div class="card">
+            <div class="card-header">
+              <h2>Tiempo real</h2>
+              <p class="card-desc">Canal privado de tu cuenta en ws://localhost:6001. Últimos 50 avisos, sin datos financieros. Requiere sesión iniciada.</p>
+            </div>
+            <div class="form-actions">
+              <button type="button" id="btn-realtime-connect" class="btn btn-primary">Conectar</button>
+              <button type="button" id="btn-realtime-disconnect" class="btn btn-outline">Desconectar</button>
+              <button type="button" id="btn-realtime-clear" class="btn btn-outline">Vaciar eventos</button>
+            </div>
+            <p id="realtime-status" role="status" aria-live="polite">Sin conexión</p>
+            <ol id="realtime-events" aria-label="Últimos eventos recibidos"></ol>
+          </div>
+        </section>
         <!-- 1. VISTA: ACCESO -->
         <section id="view-auth" class="view-section active">
           <div class="grid grid-2">
@@ -2203,6 +2219,7 @@
     </div>
   </div>
 
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pusher/8.4.0/pusher.min.js"></script>
   <script type="module" src="/console/app.js"></script>
 </body>
 </html>
