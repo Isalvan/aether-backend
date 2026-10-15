@@ -65,6 +65,7 @@ class WeeklyPlanImporter
                     if ($modern || in_array($day, ['days', 'plan'], true)) {
                         $context->report->issue('día de plan inválido', $id, true);
                     }
+
                     continue;
                 }
                 if ($routine === null) {
@@ -72,6 +73,7 @@ class WeeklyPlanImporter
                 }
                 if (! is_string($routine) || ! isset($context->routines[$routine])) {
                     $context->report->issue('rutina no importada convertida en descanso', $id, true);
+
                     continue;
                 }
                 $days[(int) $day] = $context->routines[$routine];

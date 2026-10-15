@@ -73,6 +73,7 @@ class WorkoutsImporter
                 $exercise = $this->exercises->resolve($context, $source, $id);
                 if ($exercise === null) {
                     $context->report->issue('ejercicio de sesión omitido', $id, true);
+
                     continue;
                 }
                 $snapshot = $this->exercises->historicalSnapshot($context, $source, $exercise, $id);
@@ -204,6 +205,7 @@ class WorkoutsImporter
                 $dropReps = $context->integer($drop['reps'] ?? null, 1, 1000, $id, 'workout.drop.reps');
                 if ($dropReps === null) {
                     $context->report->issue('descenso incompleto omitido', $id, true);
+
                     continue;
                 }
                 $data['drops'][] = ['weight_kg' => $context->weight($drop['weight'] ?? null, 0, 9999.99, $id), 'reps' => $dropReps,
@@ -247,8 +249,8 @@ class WorkoutsImporter
     }
 
     /** Explicit numeric aliases in the same source units. Conflicts are reported, never guessed.
-     * @param array<string, mixed> $source
-     * @param list<string> $keys
+     * @param  array<string, mixed>  $source
+     * @param  list<string>  $keys
      */
     private function cardioField(ImportContext $context, array $source, array $keys, string $id): mixed
     {

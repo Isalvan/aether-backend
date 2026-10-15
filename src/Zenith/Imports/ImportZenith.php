@@ -47,7 +47,7 @@ class ImportZenith
     ) {}
 
     /** @param array<string, mixed> $export
-     * @param Closure(ImportReport): void|null $beforeCommit Allows a report write failure to roll back the import.
+     * @param  Closure(ImportReport): void|null  $beforeCommit  Allows a report write failure to roll back the import.
      */
     public function execute(array $export, string $email, bool $dryRun = false, bool $prune = false, string $weightUnit = 'kg', ?Closure $beforeCommit = null): ImportReport
     {
@@ -78,6 +78,7 @@ class ImportZenith
                         $report->count($collection, 'foreign');
                         $report->count($collection, 'omitted');
                         $report->issue($collection.': documento de otro propietario ignorado', $document['id']);
+
                         continue;
                     }
                     $this->sourceTotals($report, $collection, $document);
@@ -167,10 +168,12 @@ class ImportZenith
                 }
                 if ($mapping->created_by_import === false) {
                     $context->report->issue($entity.': destino existente no eliminado por la poda', $mapping->source_id);
+
                     continue;
                 }
                 if (in_array($mapping->target_id, $retainedTargets, true)) {
                     $context->report->issue($entity.': destino compartido conservado', $mapping->source_id);
+
                     continue;
                 }
                 $target = match ($entity) {

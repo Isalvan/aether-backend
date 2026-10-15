@@ -36,6 +36,7 @@ class SettingsImporter
             $value = $document[$source];
             if (is_string($value) && str_contains($value, "\0")) {
                 $context->report->issue('ajuste inválido: '.$source, $id, true);
+
                 continue;
             }
             if (in_array($source, ['unit', 'effortScale'], true) && is_string($value)) {
@@ -46,11 +47,13 @@ class SettingsImporter
                 $validationRules['value.*'] = ['integer', 'between:0,6', 'distinct:strict'];
                 if (is_array($value) && count(array_filter($value, 'is_int')) !== count($value)) {
                     $context->report->issue('ajuste inválido: '.$source, $id, true);
+
                     continue;
                 }
             }
             if ($source === 'notificationEnabled' && ! is_bool($value)) {
                 $context->report->issue('ajuste inválido: '.$source, $id, true);
+
                 continue;
             }
             if (Validator::make(['value' => $value], $validationRules)->fails()) {

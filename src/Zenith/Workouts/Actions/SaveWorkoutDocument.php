@@ -25,7 +25,8 @@ class SaveWorkoutDocument
 
     /** Explicit import-only path: normalized completed history, preserving legacy snapshots.
      * Caller holds the account lock in a transaction; HTTP callers keep using execute().
-     * @param array<string, mixed> $data
+     *
+     * @param  array<string, mixed>  $data
      */
     public function importCompleted(Workout $workout, array $data): Workout
     {
