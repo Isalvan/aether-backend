@@ -1,0 +1,13 @@
+<?php
+
+use Flowt\Transactions\Http\Controllers\CompensationController;
+use Flowt\Transactions\Http\Controllers\TransactionController;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/transactions', [TransactionController::class, 'index']);
+Route::post('/transactions', [TransactionController::class, 'store']);
+Route::get('/transactions/{transaction}', [TransactionController::class, 'show'])->whereUuid('transaction');
+Route::patch('/transactions/{transaction}', [TransactionController::class, 'update'])->whereUuid('transaction');
+Route::post('/transactions/{transaction}/void', [TransactionController::class, 'void'])->whereUuid('transaction');
+Route::post('/transactions/{transaction}/compensations', [CompensationController::class, 'store'])->whereUuid('transaction');
+Route::delete('/transactions/{transaction}/compensations/{other}', [CompensationController::class, 'destroy'])->whereUuid(['transaction', 'other']);

@@ -49,6 +49,17 @@ Route::prefix('v1/notifications')
         require __DIR__.'/notifications.php';
     });
 
+// Flowt: exige además tener la aplicación disponible y activada. Ser administrador no da acceso.
+Route::prefix('v1/flowt')
+    ->middleware(['web', 'account.session', 'auth:sanctum', 'app.access:flowt', 'throttle:session'])
+    ->group(function () {
+        require __DIR__.'/flowt/wallets.php';
+        require __DIR__.'/flowt/categories.php';
+        require __DIR__.'/flowt/transactions.php';
+        require __DIR__.'/flowt/subscriptions.php';
+        require __DIR__.'/flowt/settings.php';
+    });
+
 // Flujos de acceso sin sesión previa.
 Route::prefix('v1/auth/google')->middleware(['web', 'throttle:auth'])->group(function () {
     require __DIR__.'/auth/google.php';
