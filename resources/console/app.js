@@ -89,6 +89,8 @@ const state = {
     notifications: { page: 1, lastPage: 1 },
     outbox: { page: 1, lastPage: 1 },
     transactions: { page: 1, lastPage: 1 },
+    zenithBodyWeight: { page: 1, lastPage: 1 },
+    zenithHistory: { page: 1, lastPage: 1 },
   },
   flowt: {
     wallets: [],
@@ -459,11 +461,19 @@ async function apiFetch(url, options = {}) {
     } else if (response.status === 403) {
       if (url.includes('/api/v1/flowt')) {
         showAlert('warning', 'Tu cuenta no tiene Flowt activado. Actívalo en Mis aplicaciones.');
+      } else if (url.includes('/api/v1/zenith')) {
+        showAlert('warning', 'Esta cuenta no tiene Zenith activado. Actívalo en Aplicaciones.');
       } else {
         showAlert('danger', errorMsg || 'Acceso denegado: permiso insuficiente.');
       }
     } else if (response.status === 409) {
-      showAlert('warning', errorMsg || 'Conflicto de negocio en la operación.');
+      if (url.includes('/api/v1/zenith/routines')) {
+        showAlert('warning', 'La rutina ha cambiado en otro sitio. Vuelve a cargarla.');
+      } else if (url.includes('/api/v1/zenith/workouts') && (options.method === 'PUT' || (options.method === 'POST' && url.includes('/complete')))) {
+        showAlert('warning', 'El entrenamiento ha cambiado en otro sitio. Vuelve a cargarlo.');
+      } else {
+        showAlert('warning', errorMsg || 'Conflicto de negocio en la operación.');
+      }
     } else if (response.status === 419) {
       showAlert('warning', errorMsg || 'Token CSRF no válido o expirado.');
     } else if (response.status === 423) {
@@ -620,6 +630,16 @@ function navigateTo(viewId) {
   if (viewId === 'admin-apps') loadAdminApplications();
   if (viewId === 'admin-audit') loadAuditEntries();
   if (viewId === 'admin-events') loadAdminEvents();
+  if (viewId === 'zenith-exercises') loadZenithExercises();
+  if (viewId === 'zenith-routines') loadZenithRoutines();
+  if (viewId === 'zenith-plan') loadZenithPlan();
+  if (viewId === 'zenith-streak') loadZenithStreak();
+  if (viewId === 'zenith-achievements') loadZenithAchievements();
+  if (viewId === 'zenith-workout') loadZenithWorkout();
+  if (viewId === 'zenith-history') loadZenithHistory();
+  if (viewId === 'zenith-stats') loadZenithStats();
+  if (viewId === 'zenith-body-weight') loadZenithBodyWeight();
+  if (viewId === 'zenith-settings') loadZenithSettings();
   if (viewId === 'status') loadHealthStatus();
 }
 
@@ -6217,6 +6237,4039 @@ function setupFlowtPinForms() {
 }
 
 // -----------------------------------------------------------------------------
+// Zenith: Constantes, etiquetas y utilidades de peso y fechas
+// -----------------------------------------------------------------------------
+
+const ZENITH_MUSCLE_LABELS = {
+  chest: 'Pecho',
+  back: 'Espalda',
+  legs: 'Piernas',
+  shoulders: 'Hombros',
+  arms: 'Brazos',
+  core: 'Core',
+  other: 'Otro',
+};
+
+const ZENITH_EQUIPMENT_LABELS = {
+  barbell: 'Barra',
+  dumbbell: 'Mancuerna',
+  cable: 'Polea',
+  machine: 'Máquina',
+  bodyweight: 'Peso corporal',
+  other: 'Otro',
+};
+
+function getMuscleLabel(code) {
+  return ZENITH_MUSCLE_LABELS[code] || code || '—';
+}
+
+function getEquipmentLabel(code) {
+  return ZENITH_EQUIPMENT_LABELS[code] || code || '—';
+}
+
+function formatWeight(val) {
+  if (val === null || val === undefined || val === '') return '—';
+  const num = Number(val);
+  if (isNaN(num)) return '—';
+  return num.toFixed(2).replace('.', ',') + ' kg';
+}
+
+function formatWeightValue(val) {
+  if (val === null || val === undefined || val === '') return '';
+  const num = Number(val);
+  if (isNaN(num)) return '';
+  return num.toFixed(2).replace('.', ',');
+}
+
+function parseWeight(str) {
+  if (str === null || str === undefined) return null;
+  const trimmed = String(str).trim();
+  if (trimmed === '') return null;
+  const normalized = trimmed.replace(',', '.');
+  const num = Number(normalized);
+  if (isNaN(num) || num < 0) return null;
+  return Math.round(num * 100) / 100;
+}
+
+function formatDeltaWeight(val) {
+  if (val === null || val === undefined || val === '') return '—';
+  const num = Number(val);
+  if (isNaN(num)) return '—';
+  const sign = num > 0 ? '+' : '';
+  return sign + num.toFixed(2).replace('.', ',') + ' kg';
+}
+
+function getLocalDateString() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+const ZENITH_CARDIO_ACTIVITIES = {
+  treadmill: 'Cinta',
+  running: 'Correr',
+  cycling: 'Ciclismo',
+  stationary_bike: 'Bici estática',
+  rowing: 'Remo',
+  elliptical: 'Elíptica',
+  walking: 'Caminar',
+  other: 'Otro',
+};
+
+function getCardioActivityLabel(code) {
+  return ZENITH_CARDIO_ACTIVITIES[code] || code || '—';
+}
+
+function formatDurationHMM(seconds) {
+  if (seconds === null || seconds === undefined || isNaN(seconds)) return '—';
+  const totalSecs = Math.max(0, Math.floor(Number(seconds)));
+  const hours = Math.floor(totalSecs / 3600);
+  const minutes = Math.floor((totalSecs % 3600) / 60);
+  return `${hours}:${String(minutes).padStart(2, '0')}`;
+}
+
+function formatDateTimeForInput(dateOrIso) {
+  if (!dateOrIso) return '';
+  try {
+    const d = new Date(dateOrIso);
+    if (isNaN(d.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  } catch {
+    return '';
+  }
+}
+
+function toIsoWithTimezone(inputVal) {
+  if (!inputVal) return null;
+  const d = new Date(inputVal);
+  if (isNaN(d.getTime())) return null;
+  const tzo = -d.getTimezoneOffset();
+  const dif = tzo >= 0 ? '+' : '-';
+  const pad = (n) => String(Math.floor(Math.abs(n))).padStart(2, '0');
+  return d.getFullYear() +
+    '-' + pad(d.getMonth() + 1) +
+    '-' + pad(d.getDate()) +
+    'T' + pad(d.getHours()) +
+    ':' + pad(d.getMinutes()) +
+    ':' + pad(d.getSeconds()) +
+    dif + pad(tzo / 60) +
+    ':' + pad(tzo % 60);
+}
+
+function getNowDateTimeLocalString() {
+  return formatDateTimeForInput(new Date());
+}
+
+function getDefaultStatsRange() {
+  const to = getLocalDateString();
+  const d = new Date();
+  d.setDate(d.getDate() - 28);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const from = `${year}-${month}-${day}`;
+  return { from, to };
+}
+
+// -----------------------------------------------------------------------------
+// Zenith: Pantalla 1 · Ejercicios
+// -----------------------------------------------------------------------------
+
+let zenithExercisesCatalog = [];
+
+async function loadZenithExercises() {
+  const tbody = document.getElementById('tbody-zenith-exercises');
+  if (!tbody) return;
+
+  clearNode(tbody);
+  tbody.appendChild(
+    el('tr', {
+      children: [el('td', { attrs: { colspan: '6' }, text: 'Cargando ejercicios...' })],
+    })
+  );
+
+  const scope = document.getElementById('filter-zenith-exercise-scope')?.value || 'all';
+  const muscle = document.getElementById('filter-zenith-exercise-muscle')?.value || '';
+  const equipment = document.getElementById('filter-zenith-exercise-equipment')?.value || '';
+  const status = document.getElementById('filter-zenith-exercise-status')?.value || 'active';
+  const search = document.getElementById('filter-zenith-exercise-search')?.value.trim() || '';
+
+  const params = new URLSearchParams();
+  if (scope) params.append('scope', scope);
+  if (muscle) params.append('muscle', muscle);
+  if (equipment) params.append('equipment', equipment);
+  if (status) params.append('status', status);
+  if (search) params.append('search', search);
+
+  const res = await apiFetch(`/api/v1/zenith/exercises?${params.toString()}`);
+  clearNode(tbody);
+
+  if (res.status === 403) {
+    tbody.appendChild(
+      el('tr', {
+        children: [
+          el('td', {
+            attrs: { colspan: '6' },
+            className: 'text-warning',
+            text: 'Esta cuenta no tiene Zenith activado. Actívalo en Aplicaciones.',
+          }),
+        ],
+      })
+    );
+    return;
+  }
+
+  if (!res.ok || !Array.isArray(res.data?.data)) {
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '6' }, text: 'Error al consultar el catálogo de ejercicios.' })],
+      })
+    );
+    return;
+  }
+
+  zenithExercisesCatalog = res.data.data;
+
+  if (zenithExercisesCatalog.length === 0) {
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '6' }, text: 'No se encontraron ejercicios con los filtros seleccionados.' })],
+      })
+    );
+    return;
+  }
+
+  zenithExercisesCatalog.forEach((ex) => {
+    const tr = el('tr');
+
+    const tdName = el('td', {
+      children: [
+        el('strong', { text: ex.name }),
+        el('div', { className: 'text-xs text-muted font-mono', text: `ID: ${ex.id}` }),
+      ],
+    });
+
+    const tdMuscle = el('td', { text: getMuscleLabel(ex.muscle_code) });
+    const tdEquip = el('td', { text: getEquipmentLabel(ex.equipment_code) });
+
+    const tdOrigin = el('td', {
+      children: [
+        ex.is_system
+          ? createBadge('admin', 'Sistema')
+          : createBadge('user', 'Propio'),
+      ],
+    });
+
+    const tdStatus = el('td', {
+      children: [
+        createBadge(ex.is_active ? 'active' : 'disabled', ex.is_active ? 'Activo' : 'Archivado'),
+      ],
+    });
+
+    const tdActions = el('td', { className: 'text-right' });
+    const actionsWrapper = el('div', { className: 'table-actions' });
+
+    if (!ex.is_system) {
+      // Editar
+      const btnEdit = el('button', {
+        className: 'btn btn-xs btn-outline',
+        text: 'Editar',
+        attrs: { type: 'button' },
+      });
+      btnEdit.addEventListener('click', () => {
+        const idInput = document.getElementById('zenith-exercise-id');
+        const nameInput = document.getElementById('zenith-exercise-name');
+        const muscleSelect = document.getElementById('zenith-exercise-muscle');
+        const equipSelect = document.getElementById('zenith-exercise-equipment');
+        const titleEl = document.getElementById('title-zenith-exercise-form');
+        const submitBtn = document.getElementById('btn-submit-zenith-exercise');
+        const cancelBtn = document.getElementById('btn-cancel-zenith-exercise');
+
+        if (idInput) idInput.value = ex.id;
+        if (nameInput) nameInput.value = ex.name;
+        if (muscleSelect) muscleSelect.value = ex.muscle_code;
+        if (equipSelect) equipSelect.value = ex.equipment_code;
+        if (titleEl) titleEl.textContent = `Editar ejercicio: ${ex.name}`;
+        if (submitBtn) submitBtn.textContent = 'Guardar cambios';
+        if (cancelBtn) cancelBtn.classList.remove('hidden');
+
+        document.getElementById('card-zenith-exercise-form')?.scrollIntoView({ behavior: 'smooth' });
+      });
+      actionsWrapper.appendChild(btnEdit);
+
+      // Archivar / Recuperar
+      if (ex.is_active) {
+        const btnArchive = el('button', {
+          className: 'btn btn-xs btn-outline',
+          text: 'Archivar',
+          attrs: { type: 'button' },
+        });
+        btnArchive.addEventListener('click', async () => {
+          const r = await apiFetch(`/api/v1/zenith/exercises/${ex.id}`, {
+            method: 'PATCH',
+            body: { is_active: false },
+          });
+          if (r.ok) {
+            showAlert('info', `Ejercicio "${ex.name}" archivado.`);
+            loadZenithExercises();
+          }
+        });
+        actionsWrapper.appendChild(btnArchive);
+      } else {
+        const btnRecover = el('button', {
+          className: 'btn btn-xs btn-outline',
+          text: 'Recuperar',
+          attrs: { type: 'button' },
+        });
+        btnRecover.addEventListener('click', async () => {
+          const r = await apiFetch(`/api/v1/zenith/exercises/${ex.id}`, {
+            method: 'PATCH',
+            body: { is_active: true },
+          });
+          if (r.ok) {
+            showAlert('success', `Ejercicio "${ex.name}" recuperado.`);
+            loadZenithExercises();
+          }
+        });
+        actionsWrapper.appendChild(btnRecover);
+      }
+
+      // Eliminar
+      const btnDelete = el('button', {
+        className: 'btn btn-xs btn-danger-outline',
+        text: 'Eliminar',
+        attrs: { type: 'button' },
+      });
+      btnDelete.addEventListener('click', async () => {
+        if (!confirm(`¿Eliminar el ejercicio "${ex.name}"?`)) return;
+        const r = await apiFetch(`/api/v1/zenith/exercises/${ex.id}`, { method: 'DELETE' });
+        if (r.status === 200) {
+          showAlert('info', `El ejercicio "${ex.name}" está en uso en rutinas y ha sido archivado en lugar de eliminarse.`);
+          loadZenithExercises();
+        } else if (r.status === 204 || r.ok) {
+          showAlert('info', `Ejercicio "${ex.name}" eliminado correctamente.`);
+          loadZenithExercises();
+        }
+      });
+      actionsWrapper.appendChild(btnDelete);
+    } else {
+      actionsWrapper.appendChild(el('span', { className: 'text-xs text-muted', text: '—' }));
+    }
+
+    tdActions.appendChild(actionsWrapper);
+
+    tr.appendChild(tdName);
+    tr.appendChild(tdMuscle);
+    tr.appendChild(tdEquip);
+    tr.appendChild(tdOrigin);
+    tr.appendChild(tdStatus);
+    tr.appendChild(tdActions);
+    tbody.appendChild(tr);
+  });
+}
+
+function resetZenithExerciseForm() {
+  const form = document.getElementById('form-zenith-exercise');
+  if (form) {
+    form.reset();
+    clearFormErrors(form);
+  }
+  const idInput = document.getElementById('zenith-exercise-id');
+  if (idInput) idInput.value = '';
+  const titleEl = document.getElementById('title-zenith-exercise-form');
+  if (titleEl) titleEl.textContent = 'Nuevo ejercicio propio';
+  const submitBtn = document.getElementById('btn-submit-zenith-exercise');
+  if (submitBtn) submitBtn.textContent = 'Crear ejercicio';
+  const cancelBtn = document.getElementById('btn-cancel-zenith-exercise');
+  if (cancelBtn) cancelBtn.classList.add('hidden');
+}
+
+function setupZenithExerciseForms() {
+  const form = document.getElementById('form-zenith-exercise');
+  if (form) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearFormErrors(form);
+
+      const id = document.getElementById('zenith-exercise-id')?.value;
+      const name = document.getElementById('zenith-exercise-name')?.value.trim();
+      const muscle_code = document.getElementById('zenith-exercise-muscle')?.value;
+      const equipment_code = document.getElementById('zenith-exercise-equipment')?.value;
+
+      const isEditing = Boolean(id);
+      const endpoint = isEditing ? `/api/v1/zenith/exercises/${id}` : '/api/v1/zenith/exercises';
+      const method = isEditing ? 'PATCH' : 'POST';
+
+      const res = await apiFetch(endpoint, {
+        method,
+        body: { name, muscle_code, equipment_code },
+      });
+
+      if (res.ok) {
+        showAlert('success', isEditing ? `Ejercicio "${name}" actualizado.` : `Ejercicio "${name}" creado.`);
+        resetZenithExerciseForm();
+        loadZenithExercises();
+      } else if (res.status === 422) {
+        setFormErrors(form, res.data?.errors);
+      }
+    });
+  }
+
+  document.getElementById('btn-cancel-zenith-exercise')?.addEventListener('click', resetZenithExerciseForm);
+}
+
+// -----------------------------------------------------------------------------
+// Zenith: Pantalla 2 · Rutinas
+// -----------------------------------------------------------------------------
+
+let zenithRoutineDraft = {
+  id: null,
+  version: null,
+  name: '',
+  notes: '',
+  slots: [],
+};
+
+let zenithAllExercisesCache = [];
+
+async function loadZenithExercisesCache() {
+  const res = await apiFetch('/api/v1/zenith/exercises?status=all');
+  if (res.ok && Array.isArray(res.data?.data)) {
+    zenithAllExercisesCache = res.data.data;
+  }
+}
+
+async function loadZenithRoutines() {
+  const tbody = document.getElementById('tbody-zenith-routines');
+  if (!tbody) return;
+
+  clearNode(tbody);
+  tbody.appendChild(
+    el('tr', {
+      children: [el('td', { attrs: { colspan: '6' }, text: 'Cargando rutinas...' })],
+    })
+  );
+
+  const status = document.getElementById('filter-zenith-routine-status')?.value || 'active';
+  const res = await apiFetch(`/api/v1/zenith/routines?status=${encodeURIComponent(status)}`);
+  clearNode(tbody);
+
+  if (res.status === 403) {
+    tbody.appendChild(
+      el('tr', {
+        children: [
+          el('td', {
+            attrs: { colspan: '6' },
+            className: 'text-warning',
+            text: 'Esta cuenta no tiene Zenith activado. Actívalo en Aplicaciones.',
+          }),
+        ],
+      })
+    );
+    return;
+  }
+
+  if (!res.ok || !Array.isArray(res.data?.data)) {
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '6' }, text: 'Error al cargar las rutinas.' })],
+      })
+    );
+    return;
+  }
+
+  const routines = res.data.data;
+
+  // El editor necesita el catálogo completo y al día, no la lista filtrada de la vista de ejercicios.
+  await loadZenithExercisesCache();
+
+  if (routines.length === 0) {
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '6' }, text: 'No se encontraron rutinas.' })],
+      })
+    );
+    return;
+  }
+
+  routines.forEach((rt) => {
+    const tr = el('tr');
+
+    const tdName = el('td', {
+      children: [
+        el('strong', { text: rt.name }),
+        rt.notes ? el('div', { className: 'text-xs text-muted', text: rt.notes }) : null,
+        el('div', { className: 'text-xs text-muted font-mono', text: `ID: ${rt.id}` }),
+      ].filter(Boolean),
+    });
+
+    const tdSlots = el('td', { text: String(rt.slots_count ?? 0) });
+    const tdSets = el('td', { text: String(rt.sets_count ?? 0) });
+    const tdStatus = el('td', {
+      children: [createBadge(rt.is_active ? 'active' : 'disabled', rt.is_active ? 'Activa' : 'Archivada')],
+    });
+    const tdVersion = el('td', {
+      children: [el('span', { className: 'font-mono text-xs', text: `v${rt.version ?? 1}` })],
+    });
+
+    const tdActions = el('td', { className: 'text-right' });
+    const actionsWrapper = el('div', { className: 'table-actions' });
+
+    // Editar
+    const btnEdit = el('button', {
+      className: 'btn btn-xs btn-outline',
+      text: 'Editar',
+      attrs: { type: 'button' },
+    });
+    btnEdit.addEventListener('click', async () => {
+      const r = await apiFetch(`/api/v1/zenith/routines/${rt.id}`);
+      if (r.ok && r.data?.data) {
+        const full = r.data.data;
+        zenithRoutineDraft = {
+          id: full.id,
+          version: full.version,
+          name: full.name || '',
+          notes: full.notes || '',
+          slots: (full.slots || []).map((slot) => ({
+            id: slot.id,
+            notes: slot.notes || '',
+            options: (slot.options || []).map((opt) => opt.exercise?.id || opt.exercise_id || opt),
+            sets: (slot.sets || []).map((s) => ({
+              id: s.id,
+              set_type: s.set_type || 'R',
+              set_kind: s.set_kind || 'normal',
+              planned_drops: s.planned_drops || 0,
+              target_weight_kg: s.target_weight_kg,
+              target_reps: s.target_reps,
+              target_rpe: s.target_rpe,
+              rest_seconds: s.rest_seconds,
+            })),
+          })),
+        };
+        renderZenithRoutineEditor();
+        document.getElementById('card-zenith-routine-editor')?.scrollIntoView({ behavior: 'smooth' });
+      }
+    });
+    actionsWrapper.appendChild(btnEdit);
+
+    // Duplicar
+    const btnDuplicate = el('button', {
+      className: 'btn btn-xs btn-outline',
+      text: 'Duplicar',
+      attrs: { type: 'button' },
+    });
+    btnDuplicate.addEventListener('click', async () => {
+      const r = await apiFetch(`/api/v1/zenith/routines/${rt.id}/duplicate`, { method: 'POST' });
+      if (r.ok) {
+        showAlert('success', `Rutina "${rt.name}" duplicada correctamente.`);
+        loadZenithRoutines();
+      }
+    });
+    actionsWrapper.appendChild(btnDuplicate);
+
+    // Archivar / Recuperar
+    if (rt.is_active) {
+      const btnArchive = el('button', {
+        className: 'btn btn-xs btn-outline',
+        text: 'Archivar',
+        attrs: { type: 'button' },
+      });
+      btnArchive.addEventListener('click', async () => {
+        const r = await apiFetch(`/api/v1/zenith/routines/${rt.id}`, {
+          method: 'PATCH',
+          body: { is_active: false },
+        });
+        if (r.ok) {
+          showAlert('info', `Rutina "${rt.name}" archivada.`);
+          loadZenithRoutines();
+        }
+      });
+      actionsWrapper.appendChild(btnArchive);
+    } else {
+      const btnRecover = el('button', {
+        className: 'btn btn-xs btn-outline',
+        text: 'Recuperar',
+        attrs: { type: 'button' },
+      });
+      btnRecover.addEventListener('click', async () => {
+        const r = await apiFetch(`/api/v1/zenith/routines/${rt.id}`, {
+          method: 'PATCH',
+          body: { is_active: true },
+        });
+        if (r.ok) {
+          showAlert('success', `Rutina "${rt.name}" recuperada.`);
+          loadZenithRoutines();
+        }
+      });
+      actionsWrapper.appendChild(btnRecover);
+    }
+
+    // Eliminar
+    const btnDelete = el('button', {
+      className: 'btn btn-xs btn-danger-outline',
+      text: 'Eliminar',
+      attrs: { type: 'button' },
+    });
+    btnDelete.addEventListener('click', async () => {
+      if (!confirm(`¿Eliminar la rutina "${rt.name}"?`)) return;
+      const r = await apiFetch(`/api/v1/zenith/routines/${rt.id}`, { method: 'DELETE' });
+      if (r.ok || r.status === 204) {
+        showAlert('info', `Rutina "${rt.name}" eliminada.`);
+        loadZenithRoutines();
+      }
+    });
+    actionsWrapper.appendChild(btnDelete);
+
+    tdActions.appendChild(actionsWrapper);
+
+    tr.appendChild(tdName);
+    tr.appendChild(tdSlots);
+    tr.appendChild(tdSets);
+    tr.appendChild(tdStatus);
+    tr.appendChild(tdVersion);
+    tr.appendChild(tdActions);
+    tbody.appendChild(tr);
+  });
+}
+
+function syncZenithRoutineDraftFromDOM() {
+  const form = document.getElementById('form-zenith-routine');
+  if (!form) return;
+
+  zenithRoutineDraft.name = document.getElementById('zenith-routine-name')?.value || '';
+  zenithRoutineDraft.notes = document.getElementById('zenith-routine-notes')?.value || '';
+
+  const slotsContainer = document.getElementById('zenith-routine-slots-container');
+  if (!slotsContainer) return;
+
+  const slotCards = slotsContainer.querySelectorAll('.slot-card');
+  const slots = [];
+
+  slotCards.forEach((slotCard) => {
+    const slotId = slotCard.getAttribute('data-slot-id') || null;
+    const notesInput = slotCard.querySelector('.slot-notes-input');
+    const slotNotes = notesInput ? notesInput.value : '';
+
+    // Opciones
+    const optionSelects = slotCard.querySelectorAll('.slot-exercise-select');
+    const options = [];
+    optionSelects.forEach((sel) => {
+      if (sel.value) options.push(sel.value);
+    });
+
+    // Series
+    const setRows = slotCard.querySelectorAll('.set-row');
+    const sets = [];
+    setRows.forEach((row) => {
+      const setId = row.getAttribute('data-set-id') || null;
+      const typeSel = row.querySelector('.set-type-select');
+      const kindSel = row.querySelector('.set-kind-select');
+      const dropsInput = row.querySelector('.set-drops-input');
+      const weightInput = row.querySelector('.set-weight-input');
+      const repsInput = row.querySelector('.set-reps-input');
+      const rpeInput = row.querySelector('.set-rpe-input');
+      const restInput = row.querySelector('.set-rest-input');
+
+      const setKind = kindSel?.value || 'normal';
+      const plannedDrops = setKind === 'dropset' ? (parseInt(dropsInput?.value, 10) || 0) : 0;
+
+      sets.push({
+        id: setId,
+        set_type: typeSel?.value || 'R',
+        set_kind: setKind,
+        planned_drops: plannedDrops,
+        target_weight_kg: weightInput?.value ?? '',
+        target_reps: repsInput?.value !== '' && repsInput?.value !== null ? parseInt(repsInput.value, 10) : null,
+        target_rpe: rpeInput?.value !== '' && rpeInput?.value !== null ? parseFloat(String(rpeInput.value).replace(',', '.')) : null,
+        rest_seconds: restInput?.value !== '' && restInput?.value !== null ? parseInt(restInput.value, 10) : null,
+      });
+    });
+
+    slots.push({
+      id: slotId,
+      notes: slotNotes,
+      options: options.length > 0 ? options : [''],
+      sets,
+    });
+  });
+
+  zenithRoutineDraft.slots = slots;
+}
+
+function renderZenithRoutineEditor() {
+  const titleEl = document.getElementById('zenith-routine-editor-title');
+  const nameInput = document.getElementById('zenith-routine-name');
+  const notesInput = document.getElementById('zenith-routine-notes');
+  const idInput = document.getElementById('zenith-routine-id');
+  const versionInput = document.getElementById('zenith-routine-version');
+  const slotsContainer = document.getElementById('zenith-routine-slots-container');
+
+  if (titleEl) {
+    titleEl.textContent = zenithRoutineDraft.id
+      ? `Editar rutina: ${zenithRoutineDraft.name || 'Sin nombre'}`
+      : 'Nueva rutina';
+  }
+  if (nameInput) nameInput.value = zenithRoutineDraft.name;
+  if (notesInput) notesInput.value = zenithRoutineDraft.notes;
+  if (idInput) idInput.value = zenithRoutineDraft.id || '';
+  if (versionInput) versionInput.value = zenithRoutineDraft.version !== null && zenithRoutineDraft.version !== undefined ? zenithRoutineDraft.version : '';
+
+  if (!slotsContainer) return;
+  clearNode(slotsContainer);
+
+  if (zenithRoutineDraft.slots.length === 0) {
+    slotsContainer.appendChild(
+      el('p', {
+        className: 'text-sm text-muted p-3 border-subtle',
+        text: 'Esta rutina no tiene huecos. Pulsa «Añadir hueco» para comenzar.',
+      })
+    );
+    return;
+  }
+
+  zenithRoutineDraft.slots.forEach((slot, slotIdx) => {
+    const slotCard = el('div', {
+      className: 'slot-card',
+      attrs: { 'data-slot-id': slot.id || '' },
+    });
+
+    // Cabecera del hueco
+    const header = el('div', { className: 'slot-header' });
+    header.appendChild(el('div', { className: 'slot-title', text: `Hueco ${slotIdx + 1}` }));
+
+    const slotControls = el('div', { className: 'table-actions' });
+
+    // Subir hueco
+    const btnMoveUp = el('button', {
+      className: 'btn btn-xs btn-outline',
+      text: '↑ Subir',
+      attrs: { type: 'button' },
+    });
+    if (slotIdx === 0) btnMoveUp.disabled = true;
+    btnMoveUp.addEventListener('click', () => {
+      syncZenithRoutineDraftFromDOM();
+      const tmp = zenithRoutineDraft.slots[slotIdx];
+      zenithRoutineDraft.slots[slotIdx] = zenithRoutineDraft.slots[slotIdx - 1];
+      zenithRoutineDraft.slots[slotIdx - 1] = tmp;
+      renderZenithRoutineEditor();
+    });
+    slotControls.appendChild(btnMoveUp);
+
+    // Bajar hueco
+    const btnMoveDown = el('button', {
+      className: 'btn btn-xs btn-outline',
+      text: '↓ Bajar',
+      attrs: { type: 'button' },
+    });
+    if (slotIdx === zenithRoutineDraft.slots.length - 1) btnMoveDown.disabled = true;
+    btnMoveDown.addEventListener('click', () => {
+      syncZenithRoutineDraftFromDOM();
+      const tmp = zenithRoutineDraft.slots[slotIdx];
+      zenithRoutineDraft.slots[slotIdx] = zenithRoutineDraft.slots[slotIdx + 1];
+      zenithRoutineDraft.slots[slotIdx + 1] = tmp;
+      renderZenithRoutineEditor();
+    });
+    slotControls.appendChild(btnMoveDown);
+
+    // Eliminar hueco
+    const btnRemoveSlot = el('button', {
+      className: 'btn btn-xs btn-danger-outline',
+      text: 'Quitar hueco',
+      attrs: { type: 'button' },
+    });
+    btnRemoveSlot.addEventListener('click', () => {
+      syncZenithRoutineDraftFromDOM();
+      zenithRoutineDraft.slots.splice(slotIdx, 1);
+      renderZenithRoutineEditor();
+    });
+    slotControls.appendChild(btnRemoveSlot);
+
+    header.appendChild(slotControls);
+    slotCard.appendChild(header);
+
+    // Notas del hueco
+    const notesGroup = el('div', { className: 'form-group mb-3' });
+    notesGroup.appendChild(el('label', { text: 'Notas del hueco (opcional)' }));
+    const slotNotesInput = el('input', {
+      className: 'form-control form-control-sm slot-notes-input',
+      attrs: {
+        type: 'text',
+        placeholder: 'Instrucciones o sustituciones para este hueco...',
+        maxlength: '1000',
+        value: slot.notes || '',
+      },
+    });
+    notesGroup.appendChild(slotNotesInput);
+    slotCard.appendChild(notesGroup);
+
+    // Opciones de ejercicio (máx 5)
+    const optionsBlock = el('div', { className: 'slot-options-container mb-3' });
+    optionsBlock.appendChild(el('label', { text: 'Opciones de ejercicio (la primera es el principal, las demás alternativas)' }));
+
+    const optionsList = el('div', { className: 'slot-options-list' });
+    const slotOptions = (slot.options && slot.options.length > 0) ? slot.options : [''];
+
+    slotOptions.forEach((selectedExId, optIdx) => {
+      const optRow = el('div', { className: 'slot-option-row' });
+      const optLabel = el('span', {
+        className: 'text-xs text-muted font-mono',
+        attrs: { style: 'width: 90px; flex-shrink: 0;' },
+        text: optIdx === 0 ? 'Principal:' : `Alt. ${optIdx}:`,
+      });
+      optRow.appendChild(optLabel);
+
+      const select = el('select', {
+        className: 'form-control form-control-sm slot-exercise-select flex-grow',
+      });
+      select.appendChild(el('option', { attrs: { value: '' }, text: '-- Selecciona un ejercicio --' }));
+
+      zenithAllExercisesCache.forEach((ex) => {
+        const option = el('option', {
+          attrs: { value: ex.id },
+          text: `${ex.name} (${getMuscleLabel(ex.muscle_code)} · ${getEquipmentLabel(ex.equipment_code)})${ex.is_active ? '' : ' [Archivado]'}`,
+        });
+        if (ex.id === selectedExId) {
+          option.selected = true;
+        }
+        select.appendChild(option);
+      });
+
+      if (selectedExId && !zenithAllExercisesCache.some((e) => e.id === selectedExId)) {
+        const fallbackOpt = el('option', {
+          attrs: { value: selectedExId },
+          text: `Ejercicio (${selectedExId})`,
+        });
+        fallbackOpt.selected = true;
+        select.appendChild(fallbackOpt);
+      }
+
+      optRow.appendChild(select);
+
+      if (slotOptions.length > 1) {
+        const btnRemoveOpt = el('button', {
+          className: 'btn btn-xs btn-outline',
+          text: 'Quitar',
+          attrs: { type: 'button' },
+        });
+        btnRemoveOpt.addEventListener('click', () => {
+          syncZenithRoutineDraftFromDOM();
+          zenithRoutineDraft.slots[slotIdx].options.splice(optIdx, 1);
+          renderZenithRoutineEditor();
+        });
+        optRow.appendChild(btnRemoveOpt);
+      }
+
+      optionsList.appendChild(optRow);
+    });
+
+    optionsBlock.appendChild(optionsList);
+
+    if (slotOptions.length < 5) {
+      const btnAddOpt = el('button', {
+        className: 'btn btn-xs btn-outline mt-1',
+        text: '+ Añadir alternativa',
+        attrs: { type: 'button' },
+      });
+      btnAddOpt.addEventListener('click', () => {
+        syncZenithRoutineDraftFromDOM();
+        if (zenithRoutineDraft.slots[slotIdx].options.length < 5) {
+          zenithRoutineDraft.slots[slotIdx].options.push('');
+          renderZenithRoutineEditor();
+        }
+      });
+      optionsBlock.appendChild(btnAddOpt);
+    }
+    slotCard.appendChild(optionsBlock);
+
+    // Lista de series
+    const setsBlock = el('div', { className: 'slot-sets-container' });
+    const setsHeader = el('div', { className: 'flex-between mb-1' });
+    setsHeader.appendChild(el('label', { text: 'Series planificadas' }));
+
+    const btnAddSet = el('button', {
+      className: 'btn btn-xs btn-outline',
+      text: '+ Añadir serie',
+      attrs: { type: 'button' },
+    });
+    btnAddSet.addEventListener('click', () => {
+      syncZenithRoutineDraftFromDOM();
+      zenithRoutineDraft.slots[slotIdx].sets.push({
+        id: null,
+        set_type: 'R',
+        set_kind: 'normal',
+        planned_drops: 0,
+        target_weight_kg: '',
+        target_reps: null,
+        target_rpe: null,
+        rest_seconds: null,
+      });
+      renderZenithRoutineEditor();
+    });
+    setsHeader.appendChild(btnAddSet);
+    setsBlock.appendChild(setsHeader);
+
+    // Tabla de series
+    const tableResp = el('div', { className: 'table-responsive mt-1 mb-2' });
+    const setsTable = el('table', { className: 'table' });
+    const thead = el('thead', {
+      children: [
+        el('tr', {
+          children: [
+            el('th', { text: 'Nº' }),
+            el('th', { text: 'Tipo' }),
+            el('th', { text: 'Clase' }),
+            el('th', { text: 'Descensos' }),
+            el('th', { text: 'Peso (kg)' }),
+            el('th', { text: 'Reps' }),
+            el('th', { text: 'RPE' }),
+            el('th', { text: 'Descanso (s)' }),
+            el('th', { className: 'text-right', text: 'Acciones' }),
+          ],
+        }),
+      ],
+    });
+    const tbody = el('tbody');
+
+    const setsList = slot.sets || [];
+    if (setsList.length === 0) {
+      tbody.appendChild(
+        el('tr', {
+          children: [el('td', { attrs: { colspan: '9' }, className: 'text-muted text-xs', text: 'Sin series planificadas en este hueco.' })],
+        })
+      );
+    } else {
+      setsList.forEach((set, setIdx) => {
+        const row = el('tr', {
+          className: 'set-row',
+          attrs: { 'data-set-id': set.id || '' },
+        });
+
+        // Nº
+        row.appendChild(el('td', { text: String(setIdx + 1) }));
+
+        // Tipo (W, R, F)
+        const tdType = el('td');
+        const selType = el('select', { className: 'form-control form-control-sm set-type-select' });
+        [
+          { val: 'W', label: 'W (Calentamiento)' },
+          { val: 'R', label: 'R (Trabajo)' },
+          { val: 'F', label: 'F (Al fallo)' },
+        ].forEach((item) => {
+          const opt = el('option', { attrs: { value: item.val }, text: item.label });
+          if (item.val === (set.set_type || 'R')) opt.selected = true;
+          selType.appendChild(opt);
+        });
+        tdType.appendChild(selType);
+        row.appendChild(tdType);
+
+        // Clase (normal, dropset)
+        const tdKind = el('td');
+        const selKind = el('select', { className: 'form-control form-control-sm set-kind-select' });
+        [
+          { val: 'normal', label: 'Normal' },
+          { val: 'dropset', label: 'Descendente' },
+        ].forEach((item) => {
+          const opt = el('option', { attrs: { value: item.val }, text: item.label });
+          if (item.val === (set.set_kind || 'normal')) opt.selected = true;
+          selKind.appendChild(opt);
+        });
+        tdKind.appendChild(selKind);
+        row.appendChild(tdKind);
+
+        // Descensos planificados
+        const tdDrops = el('td');
+        const dropsInput = el('input', {
+          className: 'form-control form-control-sm set-drops-input font-mono',
+          attrs: {
+            type: 'number',
+            min: '0',
+            max: '14',
+            value: set.planned_drops !== null && set.planned_drops !== undefined ? set.planned_drops : '0',
+            style: 'width: 65px;',
+          },
+        });
+        if (set.set_kind !== 'dropset') {
+          dropsInput.disabled = true;
+        }
+        selKind.addEventListener('change', () => {
+          if (selKind.value === 'dropset') {
+            dropsInput.disabled = false;
+            if (!dropsInput.value || dropsInput.value === '0') dropsInput.value = '1';
+          } else {
+            dropsInput.disabled = true;
+            dropsInput.value = '0';
+          }
+        });
+        tdDrops.appendChild(dropsInput);
+        row.appendChild(tdDrops);
+
+        // Peso objetivo (kg)
+        const tdWeight = el('td');
+        const weightVal = typeof set.target_weight_kg === 'number'
+          ? formatWeightValue(set.target_weight_kg)
+          : (set.target_weight_kg || '');
+        const weightInput = el('input', {
+          className: 'form-control form-control-sm set-weight-input font-mono',
+          attrs: {
+            type: 'text',
+            placeholder: 'kg',
+            value: weightVal,
+            style: 'width: 80px;',
+          },
+        });
+        tdWeight.appendChild(weightInput);
+        row.appendChild(tdWeight);
+
+        // Repeticiones objetivo
+        const tdReps = el('td');
+        const repsInput = el('input', {
+          className: 'form-control form-control-sm set-reps-input font-mono',
+          attrs: {
+            type: 'number',
+            min: '1',
+            placeholder: 'Reps',
+            value: set.target_reps !== null && set.target_reps !== undefined ? set.target_reps : '',
+            style: 'width: 65px;',
+          },
+        });
+        tdReps.appendChild(repsInput);
+        row.appendChild(tdReps);
+
+        // RPE objetivo
+        const tdRpe = el('td');
+        const rpeInput = el('input', {
+          className: 'form-control form-control-sm set-rpe-input font-mono',
+          attrs: {
+            type: 'number',
+            step: '0.1',
+            min: '1',
+            max: '10',
+            placeholder: 'RPE',
+            value: set.target_rpe !== null && set.target_rpe !== undefined ? set.target_rpe : '',
+            style: 'width: 65px;',
+          },
+        });
+        tdRpe.appendChild(rpeInput);
+        row.appendChild(tdRpe);
+
+        // Descanso en segundos
+        const tdRest = el('td');
+        const restInput = el('input', {
+          className: 'form-control form-control-sm set-rest-input font-mono',
+          attrs: {
+            type: 'number',
+            min: '0',
+            max: '3600',
+            placeholder: 'Seg',
+            value: set.rest_seconds !== null && set.rest_seconds !== undefined ? set.rest_seconds : '',
+            style: 'width: 70px;',
+          },
+        });
+        tdRest.appendChild(restInput);
+        row.appendChild(tdRest);
+
+        // Acciones de serie
+        const tdSetActions = el('td', { className: 'text-right' });
+        const setActionsWrapper = el('div', { className: 'table-actions' });
+
+        const btnSetUp = el('button', {
+          className: 'btn btn-xs btn-outline',
+          text: '↑',
+          attrs: { type: 'button', title: 'Subir serie' },
+        });
+        if (setIdx === 0) btnSetUp.disabled = true;
+        btnSetUp.addEventListener('click', () => {
+          syncZenithRoutineDraftFromDOM();
+          const tmp = zenithRoutineDraft.slots[slotIdx].sets[setIdx];
+          zenithRoutineDraft.slots[slotIdx].sets[setIdx] = zenithRoutineDraft.slots[slotIdx].sets[setIdx - 1];
+          zenithRoutineDraft.slots[slotIdx].sets[setIdx - 1] = tmp;
+          renderZenithRoutineEditor();
+        });
+        setActionsWrapper.appendChild(btnSetUp);
+
+        const btnSetDown = el('button', {
+          className: 'btn btn-xs btn-outline',
+          text: '↓',
+          attrs: { type: 'button', title: 'Bajar serie' },
+        });
+        if (setIdx === setsList.length - 1) btnSetDown.disabled = true;
+        btnSetDown.addEventListener('click', () => {
+          syncZenithRoutineDraftFromDOM();
+          const tmp = zenithRoutineDraft.slots[slotIdx].sets[setIdx];
+          zenithRoutineDraft.slots[slotIdx].sets[setIdx] = zenithRoutineDraft.slots[slotIdx].sets[setIdx + 1];
+          zenithRoutineDraft.slots[slotIdx].sets[setIdx + 1] = tmp;
+          renderZenithRoutineEditor();
+        });
+        setActionsWrapper.appendChild(btnSetDown);
+
+        const btnRemoveSet = el('button', {
+          className: 'btn btn-xs btn-danger-outline',
+          text: '×',
+          attrs: { type: 'button', title: 'Quitar serie' },
+        });
+        btnRemoveSet.addEventListener('click', () => {
+          syncZenithRoutineDraftFromDOM();
+          zenithRoutineDraft.slots[slotIdx].sets.splice(setIdx, 1);
+          renderZenithRoutineEditor();
+        });
+        setActionsWrapper.appendChild(btnRemoveSet);
+
+        tdSetActions.appendChild(setActionsWrapper);
+        row.appendChild(tdSetActions);
+        tbody.appendChild(row);
+      });
+    }
+
+    setsTable.appendChild(thead);
+    setsTable.appendChild(tbody);
+    tableResp.appendChild(setsTable);
+    setsBlock.appendChild(tableResp);
+    slotCard.appendChild(setsBlock);
+
+    slotsContainer.appendChild(slotCard);
+  });
+}
+
+function resetZenithRoutineEditor() {
+  zenithRoutineDraft = {
+    id: null,
+    version: null,
+    name: '',
+    notes: '',
+    slots: [],
+  };
+  clearFormErrors(document.getElementById('form-zenith-routine'));
+  renderZenithRoutineEditor();
+}
+
+function setupZenithRoutineForms() {
+  const form = document.getElementById('form-zenith-routine');
+  if (form) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearFormErrors(form);
+
+      syncZenithRoutineDraftFromDOM();
+
+      const name = zenithRoutineDraft.name.trim();
+      const notes = zenithRoutineDraft.notes.trim() || null;
+
+      const slots = zenithRoutineDraft.slots.map((slot) => {
+        const slotPayload = {
+          notes: slot.notes ? slot.notes.trim() : null,
+          options: (slot.options || []).filter(Boolean),
+          sets: (slot.sets || []).map((s) => ({
+            set_type: s.set_type || 'R',
+            set_kind: s.set_kind || 'normal',
+            planned_drops: s.set_kind === 'dropset' ? (parseInt(s.planned_drops, 10) || 0) : 0,
+            target_weight_kg: parseWeight(s.target_weight_kg),
+            target_reps: s.target_reps !== null && s.target_reps !== undefined && s.target_reps !== '' ? parseInt(s.target_reps, 10) : null,
+            target_rpe: s.target_rpe !== null && s.target_rpe !== undefined && s.target_rpe !== '' ? parseFloat(String(s.target_rpe).replace(',', '.')) : null,
+            rest_seconds: s.rest_seconds !== null && s.rest_seconds !== undefined && s.rest_seconds !== '' ? parseInt(s.rest_seconds, 10) : null,
+          })),
+        };
+
+        if (zenithRoutineDraft.id && slot.id) {
+          slotPayload.id = slot.id;
+        }
+
+        if (zenithRoutineDraft.id) {
+          slotPayload.sets = slotPayload.sets.map((s, idx) => {
+            if (slot.sets[idx]?.id) {
+              s.id = slot.sets[idx].id;
+            }
+            return s;
+          });
+        }
+
+        return slotPayload;
+      });
+
+      const payload = {
+        name,
+        notes,
+        slots,
+      };
+
+      if (zenithRoutineDraft.id) {
+        payload.version = zenithRoutineDraft.version;
+        const res = await apiFetch(`/api/v1/zenith/routines/${zenithRoutineDraft.id}`, {
+          method: 'PUT',
+          body: payload,
+        });
+
+        if (res.ok) {
+          showAlert('success', `Rutina "${name}" guardada correctamente.`);
+          resetZenithRoutineEditor();
+          loadZenithRoutines();
+        } else if (res.status === 409) {
+          // La rutina ha cambiado en otro sitio. Vuelve a cargarla. (apiFetch ya mostró el aviso claro)
+          // No se pierde lo escrito
+        } else if (res.status === 422) {
+          setFormErrors(form, res.data?.errors);
+        }
+      } else {
+        const res = await apiFetch('/api/v1/zenith/routines', {
+          method: 'POST',
+          body: payload,
+        });
+
+        if (res.ok) {
+          showAlert('success', `Rutina "${name}" creada correctamente.`);
+          resetZenithRoutineEditor();
+          loadZenithRoutines();
+        } else if (res.status === 422) {
+          setFormErrors(form, res.data?.errors);
+        }
+      }
+    });
+  }
+
+  document.getElementById('btn-zenith-routine-add-slot')?.addEventListener('click', () => {
+    syncZenithRoutineDraftFromDOM();
+    const firstExId = zenithAllExercisesCache.length > 0 ? zenithAllExercisesCache[0].id : '';
+    zenithRoutineDraft.slots.push({
+      id: null,
+      notes: '',
+      options: [firstExId],
+      sets: [
+        {
+          id: null,
+          set_type: 'R',
+          set_kind: 'normal',
+          planned_drops: 0,
+          target_weight_kg: '',
+          target_reps: null,
+          target_rpe: null,
+          rest_seconds: null,
+        },
+      ],
+    });
+    renderZenithRoutineEditor();
+  });
+
+  document.getElementById('btn-cancel-zenith-routine')?.addEventListener('click', resetZenithRoutineEditor);
+}
+
+// -----------------------------------------------------------------------------
+// Zenith: Pantalla · Entrenar
+// -----------------------------------------------------------------------------
+
+let zenithCurrentWorkout = null;
+
+async function loadZenithWorkout() {
+  await loadZenithExercisesCache();
+
+  const res = await apiFetch('/api/v1/zenith/workouts/current');
+  if (res.status === 403) {
+    return;
+  }
+
+  if (res.ok && res.data?.data) {
+    zenithCurrentWorkout = res.data.data;
+    if (!Array.isArray(zenithCurrentWorkout.exercises)) {
+      zenithCurrentWorkout.exercises = [];
+    }
+    renderZenithWorkoutEditor();
+  } else {
+    zenithCurrentWorkout = null;
+    await loadRoutinesForWorkoutStart();
+    renderZenithWorkoutStartForm();
+  }
+}
+
+async function loadRoutinesForWorkoutStart() {
+  const select = document.getElementById('zenith-workout-start-routine');
+  if (!select) return;
+
+  clearNode(select);
+  select.appendChild(el('option', { attrs: { value: '' }, text: '-- Sin rutina (sesión libre) --' }));
+
+  const res = await apiFetch('/api/v1/zenith/routines?status=active');
+  if (res.ok && Array.isArray(res.data?.data)) {
+    res.data.data.forEach((rt) => {
+      select.appendChild(el('option', { attrs: { value: rt.id }, text: rt.name }));
+    });
+  }
+}
+
+function renderZenithWorkoutStartForm() {
+  const cardStart = document.getElementById('card-zenith-workout-start');
+  const cardEditor = document.getElementById('card-zenith-workout-editor');
+  if (cardStart) cardStart.classList.remove('hidden');
+  if (cardEditor) cardEditor.classList.add('hidden');
+
+  const form = document.getElementById('form-zenith-workout-start');
+  if (form) {
+    form.reset();
+    clearFormErrors(form);
+  }
+}
+
+function populateWorkoutAddExerciseSelect() {
+  const select = document.getElementById('zenith-workout-add-exercise-select');
+  if (!select) return;
+
+  clearNode(select);
+  select.appendChild(el('option', { attrs: { value: '' }, text: '-- Seleccionar ejercicio para añadir --' }));
+
+  zenithAllExercisesCache.forEach((ex) => {
+    select.appendChild(el('option', {
+      attrs: { value: ex.id },
+      text: `${ex.name} (${getMuscleLabel(ex.muscle_code)})`,
+    }));
+  });
+}
+
+function renderZenithWorkoutEditor() {
+  if (!zenithCurrentWorkout) {
+    renderZenithWorkoutStartForm();
+    return;
+  }
+
+  const cardStart = document.getElementById('card-zenith-workout-start');
+  const cardEditor = document.getElementById('card-zenith-workout-editor');
+  if (cardStart) cardStart.classList.add('hidden');
+  if (cardEditor) cardEditor.classList.remove('hidden');
+
+  const idInput = document.getElementById('zenith-workout-id');
+  const versionInput = document.getElementById('zenith-workout-version');
+  const nameInput = document.getElementById('zenith-workout-name');
+  const startedAtInput = document.getElementById('zenith-workout-started-at');
+  const versionDisplay = document.getElementById('zenith-workout-version-display');
+  const notesArea = document.getElementById('zenith-workout-notes');
+
+  if (idInput) idInput.value = zenithCurrentWorkout.id || '';
+  if (versionInput) versionInput.value = zenithCurrentWorkout.version !== null && zenithCurrentWorkout.version !== undefined ? zenithCurrentWorkout.version : '';
+  if (nameInput) nameInput.value = zenithCurrentWorkout.name || '';
+  if (startedAtInput) startedAtInput.value = formatDateTimeForInput(zenithCurrentWorkout.started_at);
+  if (versionDisplay) versionDisplay.value = `v${zenithCurrentWorkout.version ?? 1}`;
+  if (notesArea) notesArea.value = zenithCurrentWorkout.notes || '';
+
+  populateWorkoutAddExerciseSelect();
+
+  const container = document.getElementById('zenith-workout-exercises-container');
+  if (!container) return;
+  clearNode(container);
+
+  const exercises = zenithCurrentWorkout.exercises || [];
+  if (exercises.length === 0) {
+    container.appendChild(el('p', {
+      className: 'text-sm text-muted p-3 border-subtle',
+      text: 'No hay ejercicios en este entrenamiento. Selecciona un ejercicio arriba y pulsa «+ Añadir ejercicio».',
+    }));
+    return;
+  }
+
+  exercises.forEach((ex, exIdx) => {
+    const card = el('div', {
+      className: 'workout-exercise-card',
+      attrs: { 'data-exercise-idx': String(exIdx), 'data-exercise-id': ex.id || '' },
+    });
+
+    // Cabecera del ejercicio
+    const header = el('div', { className: 'workout-exercise-header' });
+    const titleBox = el('div');
+    titleBox.appendChild(el('strong', { text: `${exIdx + 1}. ${ex.name}` }));
+    titleBox.appendChild(el('span', {
+      className: 'text-xs text-muted',
+      text: ` (${getMuscleLabel(ex.muscle_code)} · ${getEquipmentLabel(ex.equipment_code)})`,
+    }));
+    header.appendChild(titleBox);
+
+    const actions = el('div', { className: 'table-actions' });
+
+    // Botón Subir
+    const btnUp = el('button', {
+      className: 'btn btn-xs btn-outline',
+      text: '↑',
+      attrs: { type: 'button', title: 'Subir ejercicio' },
+    });
+    if (exIdx === 0) btnUp.disabled = true;
+    btnUp.addEventListener('click', () => {
+      syncZenithWorkoutDraftFromDOM();
+      const tmp = zenithCurrentWorkout.exercises[exIdx];
+      zenithCurrentWorkout.exercises[exIdx] = zenithCurrentWorkout.exercises[exIdx - 1];
+      zenithCurrentWorkout.exercises[exIdx - 1] = tmp;
+      renderZenithWorkoutEditor();
+    });
+    actions.appendChild(btnUp);
+
+    // Botón Bajar
+    const btnDown = el('button', {
+      className: 'btn btn-xs btn-outline',
+      text: '↓',
+      attrs: { type: 'button', title: 'Bajar ejercicio' },
+    });
+    if (exIdx === exercises.length - 1) btnDown.disabled = true;
+    btnDown.addEventListener('click', () => {
+      syncZenithWorkoutDraftFromDOM();
+      const tmp = zenithCurrentWorkout.exercises[exIdx];
+      zenithCurrentWorkout.exercises[exIdx] = zenithCurrentWorkout.exercises[exIdx + 1];
+      zenithCurrentWorkout.exercises[exIdx + 1] = tmp;
+      renderZenithWorkoutEditor();
+    });
+    actions.appendChild(btnDown);
+
+    // Botón Quitar
+    const btnRemove = el('button', {
+      className: 'btn btn-xs btn-danger-outline',
+      text: 'Quitar',
+      attrs: { type: 'button', title: 'Quitar ejercicio' },
+    });
+    btnRemove.addEventListener('click', () => {
+      syncZenithWorkoutDraftFromDOM();
+      zenithCurrentWorkout.exercises.splice(exIdx, 1);
+      renderZenithWorkoutEditor();
+    });
+    actions.appendChild(btnRemove);
+
+    header.appendChild(actions);
+    card.appendChild(header);
+
+    // Notas del ejercicio
+    const notesGroup = el('div', { className: 'form-group mb-2' });
+    notesGroup.appendChild(el('label', { className: 'text-xs', text: 'Notas del ejercicio' }));
+    const notesInput = el('textarea', {
+      className: 'form-control form-control-sm workout-exercise-notes',
+      attrs: { rows: '1', placeholder: 'Notas, sensaciones, ajuste...', maxlength: '1000' },
+      text: ex.notes || '',
+    });
+    notesGroup.appendChild(notesInput);
+    card.appendChild(notesGroup);
+
+    // Tabla de series
+    const tableResp = el('div', { className: 'table-responsive mb-2' });
+    const table = el('table', { className: 'table' });
+    table.appendChild(el('thead', {
+      children: [
+        el('tr', {
+          children: [
+            el('th', { text: 'Nº' }),
+            el('th', { text: 'Tipo' }),
+            el('th', { text: 'Clase' }),
+            el('th', { text: 'Peso (kg)' }),
+            el('th', { text: 'Reps' }),
+            el('th', { text: 'Esfuerzo' }),
+            el('th', { text: 'Esfuerzo obj.' }),
+            el('th', { className: 'text-right', text: 'Acciones' }),
+          ],
+        }),
+      ],
+    }));
+
+    const tbody = el('tbody');
+    const setsList = ex.sets || [];
+
+    if (setsList.length === 0) {
+      tbody.appendChild(el('tr', {
+        children: [el('td', { attrs: { colspan: '8' }, className: 'text-muted text-xs', text: 'Sin series registradas en este ejercicio.' })],
+      }));
+    } else {
+      setsList.forEach((set, setIdx) => {
+        const row = el('tr', {
+          className: 'workout-set-row',
+          attrs: { 'data-set-idx': String(setIdx), 'data-set-id': set.id || '' },
+        });
+
+        // Nº
+        row.appendChild(el('td', { text: String(setIdx + 1) }));
+
+        // Tipo (W, R, F)
+        const tdType = el('td');
+        const selType = el('select', { className: 'form-control form-control-sm workout-set-type-select' });
+        [
+          { val: 'W', label: 'W (Calentamiento)' },
+          { val: 'R', label: 'R (Trabajo)' },
+          { val: 'F', label: 'F (Al fallo)' },
+        ].forEach((item) => {
+          const opt = el('option', { attrs: { value: item.val }, text: item.label });
+          if (item.val === (set.set_type || 'R')) opt.selected = true;
+          selType.appendChild(opt);
+        });
+        tdType.appendChild(selType);
+        row.appendChild(tdType);
+
+        // Clase (normal, dropset)
+        const tdKind = el('td');
+        const selKind = el('select', { className: 'form-control form-control-sm workout-set-kind-select' });
+        [
+          { val: 'normal', label: 'Normal' },
+          { val: 'dropset', label: 'Descendente' },
+        ].forEach((item) => {
+          const opt = el('option', { attrs: { value: item.val }, text: item.label });
+          if (item.val === (set.set_kind || 'normal')) opt.selected = true;
+          selKind.appendChild(opt);
+        });
+
+        selKind.addEventListener('change', () => {
+          syncZenithWorkoutDraftFromDOM();
+          if (selKind.value === 'dropset') {
+            if (set.set_type === 'W') set.set_type = 'R';
+            if (!Array.isArray(set.drops)) set.drops = [];
+            if (set.drops.length === 0) {
+              set.drops.push({ id: null, weight_kg: '', reps: '', rpe: '', target_rpe: '' });
+            }
+          }
+          renderZenithWorkoutEditor();
+        });
+
+        selType.addEventListener('change', () => {
+          if (selType.value === 'W' && selKind.value === 'dropset') {
+            selKind.value = 'normal';
+            syncZenithWorkoutDraftFromDOM();
+            renderZenithWorkoutEditor();
+          }
+        });
+
+        tdKind.appendChild(selKind);
+        row.appendChild(tdKind);
+
+        // Peso en kg
+        const tdWeight = el('td');
+        const weightVal = typeof set.weight_kg === 'number'
+          ? formatWeightValue(set.weight_kg)
+          : (set.weight_kg ?? '');
+        const inputWeight = el('input', {
+          className: 'form-control form-control-sm workout-set-weight-input font-mono',
+          attrs: {
+            type: 'text',
+            placeholder: 'kg',
+            value: weightVal,
+            style: 'width: 80px;',
+          },
+        });
+        tdWeight.appendChild(inputWeight);
+        row.appendChild(tdWeight);
+
+        // Reps
+        const tdReps = el('td');
+        const inputReps = el('input', {
+          className: 'form-control form-control-sm workout-set-reps-input font-mono',
+          attrs: {
+            type: 'number',
+            min: '0',
+            placeholder: 'Reps',
+            value: set.reps !== null && set.reps !== undefined ? String(set.reps) : '',
+            style: 'width: 70px;',
+          },
+        });
+        tdReps.appendChild(inputReps);
+        row.appendChild(tdReps);
+
+        // Esfuerzo (RPE)
+        const tdRpe = el('td');
+        const inputRpe = el('input', {
+          className: 'form-control form-control-sm workout-set-rpe-input font-mono',
+          attrs: {
+            type: 'number',
+            step: '0.1',
+            min: '0',
+            max: '10',
+            placeholder: 'RPE',
+            value: set.rpe !== null && set.rpe !== undefined ? String(set.rpe) : '',
+            style: 'width: 65px;',
+          },
+        });
+        tdRpe.appendChild(inputRpe);
+        row.appendChild(tdRpe);
+
+        // Esfuerzo objetivo
+        const tdTargetRpe = el('td');
+        const inputTargetRpe = el('input', {
+          className: 'form-control form-control-sm workout-set-target-rpe-input font-mono',
+          attrs: {
+            type: 'number',
+            step: '0.1',
+            min: '0',
+            max: '10',
+            placeholder: 'Obj',
+            value: set.target_rpe !== null && set.target_rpe !== undefined ? String(set.target_rpe) : '',
+            style: 'width: 65px;',
+          },
+        });
+        tdTargetRpe.appendChild(inputTargetRpe);
+        row.appendChild(tdTargetRpe);
+
+        // Acciones de serie (Quitar serie)
+        const tdSetActions = el('td', { className: 'text-right' });
+        const btnRemoveSet = el('button', {
+          className: 'btn btn-xs btn-danger-outline',
+          text: '×',
+          attrs: { type: 'button', title: 'Quitar serie' },
+        });
+        btnRemoveSet.addEventListener('click', () => {
+          syncZenithWorkoutDraftFromDOM();
+          ex.sets.splice(setIdx, 1);
+          renderZenithWorkoutEditor();
+        });
+        tdSetActions.appendChild(btnRemoveSet);
+        row.appendChild(tdSetActions);
+
+        tbody.appendChild(row);
+
+        // Si es descendente (dropset), mostrar descensos
+        if (set.set_kind === 'dropset') {
+          const dropsRow = el('tr', { className: 'workout-drops-subrow' });
+          const tdDropsCol = el('td', { attrs: { colspan: '8' } });
+
+          const dropsBox = el('div', { className: 'workout-drops-box' });
+          const dropsHeader = el('div', { className: 'flex-between mb-1' });
+          dropsHeader.appendChild(el('span', {
+            className: 'text-xs text-muted',
+            style: 'font-weight: 700;',
+            text: `Descensos de la serie ${setIdx + 1} (máximo 14):`,
+          }));
+
+          const dropsList = set.drops || [];
+          const btnAddDrop = el('button', {
+            className: 'btn btn-xs btn-outline',
+            text: '+ Añadir descenso',
+            attrs: { type: 'button' },
+          });
+          if (dropsList.length >= 14) btnAddDrop.disabled = true;
+          btnAddDrop.addEventListener('click', () => {
+            syncZenithWorkoutDraftFromDOM();
+            if (set.drops.length < 14) {
+              set.drops.push({ id: null, weight_kg: '', reps: '', rpe: '', target_rpe: '' });
+              renderZenithWorkoutEditor();
+            }
+          });
+          dropsHeader.appendChild(btnAddDrop);
+          dropsBox.appendChild(dropsHeader);
+
+          if (dropsList.length === 0) {
+            dropsBox.appendChild(el('div', {
+              className: 'text-xs text-muted',
+              text: 'No hay descensos configurados. Pulsa «+ Añadir descenso».',
+            }));
+          } else {
+            dropsList.forEach((drop, dropIdx) => {
+              const dropRow = el('div', {
+                className: 'workout-drop-row',
+                attrs: { 'data-drop-idx': String(dropIdx), 'data-drop-id': drop.id || '' },
+              });
+
+              dropRow.appendChild(el('span', { className: 'text-xs font-mono', text: `D${dropIdx + 1}:` }));
+
+              // Peso descenso
+              const dropWeightVal = typeof drop.weight_kg === 'number'
+                ? formatWeightValue(drop.weight_kg)
+                : (drop.weight_kg ?? '');
+              const inputDropWeight = el('input', {
+                className: 'form-control form-control-sm drop-weight-input font-mono',
+                attrs: {
+                  type: 'text',
+                  placeholder: 'Peso kg',
+                  value: dropWeightVal,
+                  style: 'width: 85px;',
+                },
+              });
+              dropRow.appendChild(inputDropWeight);
+
+              // Reps descenso
+              const inputDropReps = el('input', {
+                className: 'form-control form-control-sm drop-reps-input font-mono',
+                attrs: {
+                  type: 'number',
+                  min: '0',
+                  placeholder: 'Reps',
+                  value: drop.reps !== null && drop.reps !== undefined ? String(drop.reps) : '',
+                  style: 'width: 70px;',
+                },
+              });
+              dropRow.appendChild(inputDropReps);
+
+              // RPE descenso
+              const inputDropRpe = el('input', {
+                className: 'form-control form-control-sm drop-rpe-input font-mono',
+                attrs: {
+                  type: 'number',
+                  step: '0.1',
+                  min: '0',
+                  max: '10',
+                  placeholder: 'RPE',
+                  value: drop.rpe !== null && drop.rpe !== undefined ? String(drop.rpe) : '',
+                  style: 'width: 65px;',
+                },
+              });
+              dropRow.appendChild(inputDropRpe);
+
+              // Quitar descenso
+              const btnRemoveDrop = el('button', {
+                className: 'btn btn-xs btn-danger-outline',
+                text: '×',
+                attrs: { type: 'button', title: 'Quitar descenso' },
+              });
+              btnRemoveDrop.addEventListener('click', () => {
+                syncZenithWorkoutDraftFromDOM();
+                set.drops.splice(dropIdx, 1);
+                renderZenithWorkoutEditor();
+              });
+              dropRow.appendChild(btnRemoveDrop);
+
+              dropsBox.appendChild(dropRow);
+            });
+          }
+
+          tdDropsCol.appendChild(dropsBox);
+          dropsRow.appendChild(tdDropsCol);
+          tbody.appendChild(dropsRow);
+        }
+      });
+    }
+
+    table.appendChild(tbody);
+    tableResp.appendChild(table);
+    card.appendChild(tableResp);
+
+    // Botones bajo la tabla: Añadir serie y Ver la última vez
+    const footerButtons = el('div', { className: 'flex-between' });
+
+    const btnAddSet = el('button', {
+      className: 'btn btn-xs btn-outline',
+      text: '+ Añadir serie',
+      attrs: { type: 'button' },
+    });
+    btnAddSet.addEventListener('click', () => {
+      syncZenithWorkoutDraftFromDOM();
+      ex.sets.push({
+        id: null,
+        set_type: 'R',
+        set_kind: 'normal',
+        weight_kg: '',
+        reps: '',
+        rpe: '',
+        target_rpe: '',
+        drops: [],
+      });
+      renderZenithWorkoutEditor();
+    });
+    footerButtons.appendChild(btnAddSet);
+
+    const lastTimeBox = el('div', { className: 'workout-last-time-box hidden' });
+
+    const btnLastTime = el('button', {
+      className: 'btn btn-xs btn-outline',
+      text: 'Ver la última vez',
+      attrs: { type: 'button' },
+    });
+    btnLastTime.addEventListener('click', async () => {
+      if (!lastTimeBox.classList.contains('hidden')) {
+        lastTimeBox.classList.add('hidden');
+        return;
+      }
+
+      clearNode(lastTimeBox);
+      lastTimeBox.appendChild(el('p', { className: 'text-xs text-muted mb-0', text: 'Consultando última sesión...' }));
+      lastTimeBox.classList.remove('hidden');
+
+      const res = await apiFetch(`/api/v1/zenith/exercises/${ex.exercise_id}/last`);
+      clearNode(lastTimeBox);
+
+      if (!res.ok) {
+        lastTimeBox.appendChild(el('p', { className: 'text-xs text-danger mb-0', text: 'Error al consultar el registro anterior.' }));
+        return;
+      }
+
+      const lastData = res.data?.data;
+      if (!lastData) {
+        lastTimeBox.appendChild(el('p', { className: 'text-xs text-muted mb-0', text: 'No hay sesiones anteriores para este ejercicio.' }));
+        return;
+      }
+
+      const setsArray = Array.isArray(lastData) ? lastData : (lastData.sets || []);
+      if (setsArray.length === 0) {
+        lastTimeBox.appendChild(el('p', { className: 'text-xs text-muted mb-0', text: 'La última sesión no tuvo series completadas.' }));
+        return;
+      }
+
+      const lastTitleBar = el('div', { className: 'flex-between mb-1' });
+      lastTitleBar.appendChild(el('span', {
+        className: 'text-xs',
+        style: 'font-weight: 700;',
+        text: `Última vez realizada${lastData.local_date ? ` (${lastData.local_date})` : ''}:`,
+      }));
+      const btnCloseLast = el('button', {
+        className: 'btn-close',
+        text: '×',
+        attrs: { type: 'button' },
+      });
+      btnCloseLast.addEventListener('click', () => lastTimeBox.classList.add('hidden'));
+      lastTitleBar.appendChild(btnCloseLast);
+      lastTimeBox.appendChild(lastTitleBar);
+
+      const tResp = el('div', { className: 'table-responsive' });
+      const t = el('table', { className: 'table table-sm' });
+      t.appendChild(el('thead', {
+        children: [
+          el('tr', {
+            children: [
+              el('th', { text: 'Nº' }),
+              el('th', { text: 'Tipo' }),
+              el('th', { text: 'Clase' }),
+              el('th', { text: 'Peso' }),
+              el('th', { text: 'Reps' }),
+              el('th', { text: 'RPE' }),
+            ],
+          }),
+        ],
+      }));
+
+      const tbd = el('tbody');
+      setsArray.forEach((ls, lsIdx) => {
+        const r = el('tr', {
+          children: [
+            el('td', { text: String(lsIdx + 1) }),
+            el('td', { text: ls.set_type || 'R' }),
+            el('td', { text: ls.set_kind === 'dropset' ? 'Descendente' : 'Normal' }),
+            el('td', { className: 'font-mono', text: formatWeight(ls.weight_kg) }),
+            el('td', { className: 'font-mono', text: ls.reps !== null && ls.reps !== undefined ? String(ls.reps) : '—' }),
+            el('td', { className: 'font-mono', text: ls.rpe !== null && ls.rpe !== undefined ? String(ls.rpe) : '—' }),
+          ],
+        });
+        tbd.appendChild(r);
+
+        if (ls.set_kind === 'dropset' && Array.isArray(ls.drops)) {
+          ls.drops.forEach((ld, ldIdx) => {
+            tbd.appendChild(el('tr', {
+              className: 'subrow-drops',
+              children: [
+                el('td', { className: 'text-xs text-muted', text: `↳ D${ldIdx + 1}` }),
+                el('td', { className: 'text-xs text-muted', text: 'Descenso' }),
+                el('td', { text: '—' }),
+                el('td', { className: 'font-mono text-xs', text: formatWeight(ld.weight_kg) }),
+                el('td', { className: 'font-mono text-xs', text: ld.reps !== null && ld.reps !== undefined ? String(ld.reps) : '—' }),
+                el('td', { className: 'font-mono text-xs', text: ld.rpe !== null && ld.rpe !== undefined ? String(ld.rpe) : '—' }),
+              ],
+            }));
+          });
+        }
+      });
+
+      t.appendChild(tbd);
+      tResp.appendChild(t);
+      lastTimeBox.appendChild(tResp);
+    });
+    footerButtons.appendChild(btnLastTime);
+
+    card.appendChild(footerButtons);
+    card.appendChild(lastTimeBox);
+
+    container.appendChild(card);
+  });
+}
+
+function syncZenithWorkoutDraftFromDOM() {
+  if (!zenithCurrentWorkout) return;
+
+  zenithCurrentWorkout.name = document.getElementById('zenith-workout-name')?.value || '';
+  zenithCurrentWorkout.notes = document.getElementById('zenith-workout-notes')?.value || '';
+  const startedAtInput = document.getElementById('zenith-workout-started-at');
+  if (startedAtInput?.value) {
+    zenithCurrentWorkout.started_at = startedAtInput.value;
+  }
+
+  const container = document.getElementById('zenith-workout-exercises-container');
+  if (!container) return;
+
+  const cardElements = container.querySelectorAll('.workout-exercise-card');
+  cardElements.forEach((card, exIdx) => {
+    if (!zenithCurrentWorkout.exercises[exIdx]) return;
+    const ex = zenithCurrentWorkout.exercises[exIdx];
+
+    const notesArea = card.querySelector('.workout-exercise-notes');
+    if (notesArea) ex.notes = notesArea.value;
+
+    const setRows = card.querySelectorAll('.workout-set-row');
+    setRows.forEach((row, setIdx) => {
+      if (!ex.sets[setIdx]) return;
+      const s = ex.sets[setIdx];
+
+      const selType = row.querySelector('.workout-set-type-select');
+      const selKind = row.querySelector('.workout-set-kind-select');
+      const inWeight = row.querySelector('.workout-set-weight-input');
+      const inReps = row.querySelector('.workout-set-reps-input');
+      const inRpe = row.querySelector('.workout-set-rpe-input');
+      const inTargetRpe = row.querySelector('.workout-set-target-rpe-input');
+
+      if (selType) s.set_type = selType.value;
+      if (selKind) s.set_kind = selKind.value;
+      if (inWeight) s.weight_kg = inWeight.value;
+      if (inReps) s.reps = inReps.value;
+      if (inRpe) s.rpe = inRpe.value;
+      if (inTargetRpe) s.target_rpe = inTargetRpe.value;
+    });
+
+    const dropsSubrows = card.querySelectorAll('.workout-drops-subrow');
+    dropsSubrows.forEach((subrow) => {
+      const prevSetRow = subrow.previousElementSibling;
+      if (!prevSetRow) return;
+      const setIdx = parseInt(prevSetRow.getAttribute('data-set-idx'), 10);
+      if (isNaN(setIdx) || !ex.sets[setIdx]) return;
+      const s = ex.sets[setIdx];
+
+      const dropRows = subrow.querySelectorAll('.workout-drop-row');
+      dropRows.forEach((dropRow, dropIdx) => {
+        if (!s.drops || !s.drops[dropIdx]) return;
+        const d = s.drops[dropIdx];
+        const inDropWeight = dropRow.querySelector('.drop-weight-input');
+        const inDropReps = dropRow.querySelector('.drop-reps-input');
+        const inDropRpe = dropRow.querySelector('.drop-rpe-input');
+
+        if (inDropWeight) d.weight_kg = inDropWeight.value;
+        if (inDropReps) d.reps = inDropReps.value;
+        if (inDropRpe) d.rpe = inDropRpe.value;
+      });
+    });
+  });
+}
+
+function buildWorkoutPayload() {
+  const startedAtVal = document.getElementById('zenith-workout-started-at')?.value;
+  return {
+    version: zenithCurrentWorkout.version,
+    name: (zenithCurrentWorkout.name || '').trim() || null,
+    notes: (zenithCurrentWorkout.notes || '').trim() || null,
+    started_at: startedAtVal ? toIsoWithTimezone(startedAtVal) : toIsoWithTimezone(zenithCurrentWorkout.started_at),
+    exercises: (zenithCurrentWorkout.exercises || []).map((ex) => {
+      const exObj = {
+        exercise_id: ex.exercise_id,
+        notes: (ex.notes || '').trim() || null,
+        sets: (ex.sets || []).map((s) => {
+          const isDropset = s.set_kind === 'dropset';
+          const setObj = {
+            set_type: isDropset && s.set_type === 'W' ? 'R' : (s.set_type || 'R'),
+            set_kind: s.set_kind || 'normal',
+            weight_kg: parseWeight(s.weight_kg),
+            reps: s.reps !== null && s.reps !== undefined && String(s.reps).trim() !== '' ? parseInt(String(s.reps).trim(), 10) : null,
+            rpe: s.rpe !== null && s.rpe !== undefined && String(s.rpe).trim() !== '' ? parseFloat(String(s.rpe).replace(',', '.')) : null,
+            target_rpe: s.target_rpe !== null && s.target_rpe !== undefined && String(s.target_rpe).trim() !== '' ? parseFloat(String(s.target_rpe).replace(',', '.')) : null,
+          };
+          if (s.id) setObj.id = s.id;
+          if (isDropset) {
+            setObj.drops = (s.drops || []).slice(0, 14).map((d) => {
+              const dropObj = {
+                weight_kg: parseWeight(d.weight_kg),
+                reps: d.reps !== null && d.reps !== undefined && String(d.reps).trim() !== '' ? parseInt(String(d.reps).trim(), 10) : null,
+                rpe: d.rpe !== null && d.rpe !== undefined && String(d.rpe).trim() !== '' ? parseFloat(String(d.rpe).replace(',', '.')) : null,
+                target_rpe: d.target_rpe !== null && d.target_rpe !== undefined && String(d.target_rpe).trim() !== '' ? parseFloat(String(d.target_rpe).replace(',', '.')) : null,
+              };
+              if (d.id) dropObj.id = d.id;
+              return dropObj;
+            });
+          } else {
+            setObj.drops = [];
+          }
+          return setObj;
+        }),
+      };
+      if (ex.id) exObj.id = ex.id;
+      return exObj;
+    }),
+  };
+}
+
+async function saveZenithWorkout() {
+  if (!zenithCurrentWorkout || !zenithCurrentWorkout.id) return;
+  syncZenithWorkoutDraftFromDOM();
+
+  const form = document.getElementById('form-zenith-workout-editor');
+  clearFormErrors(form);
+
+  const payload = buildWorkoutPayload();
+  const res = await apiFetch(`/api/v1/zenith/workouts/${zenithCurrentWorkout.id}`, {
+    method: 'PUT',
+    body: payload,
+  });
+
+  if (res.ok && res.data?.data) {
+    showAlert('success', 'Entrenamiento guardado correctamente.');
+    zenithCurrentWorkout = res.data.data;
+    if (!Array.isArray(zenithCurrentWorkout.exercises)) zenithCurrentWorkout.exercises = [];
+    renderZenithWorkoutEditor();
+  } else if (res.status === 409) {
+    // apiFetch ya mostró aviso: "El entrenamiento ha cambiado en otro sitio. Vuelve a cargarlo."
+    // No se pierde lo escrito
+  } else if (res.status === 422) {
+    setFormErrors(form, res.data?.errors);
+  }
+}
+
+async function completeZenithWorkout() {
+  if (!zenithCurrentWorkout || !zenithCurrentWorkout.id) return;
+  syncZenithWorkoutDraftFromDOM();
+
+  const form = document.getElementById('form-zenith-workout-editor');
+  clearFormErrors(form);
+
+  const payload = buildWorkoutPayload();
+  const saveRes = await apiFetch(`/api/v1/zenith/workouts/${zenithCurrentWorkout.id}`, {
+    method: 'PUT',
+    body: payload,
+  });
+
+  if (!saveRes.ok) {
+    if (saveRes.status === 409) {
+      // apiFetch ya mostró aviso de versión
+    } else if (saveRes.status === 422) {
+      setFormErrors(form, saveRes.data?.errors);
+    }
+    return;
+  }
+
+  const updatedWorkout = saveRes.data.data;
+  zenithCurrentWorkout = updatedWorkout;
+
+  const compRes = await apiFetch(`/api/v1/zenith/workouts/${updatedWorkout.id}/complete`, {
+    method: 'POST',
+    body: { version: updatedWorkout.version },
+  });
+
+  if (compRes.ok) {
+    showAlert('success', 'Entrenamiento terminado.');
+    showPersonalBestsOnComplete(compRes.data?.meta?.personal_bests);
+    zenithCurrentWorkout = null;
+    renderZenithWorkoutStartForm();
+    await loadRoutinesForWorkoutStart();
+  } else if (compRes.status === 409) {
+    // apiFetch ya mostró aviso de versión
+  } else if (compRes.status === 422) {
+    showAlert('warning', compRes.data?.message || 'No hay ninguna serie completada.');
+  }
+}
+
+async function cancelZenithWorkout() {
+  if (!zenithCurrentWorkout || !zenithCurrentWorkout.id) return;
+  if (!confirm('¿Descartar el entrenamiento en curso? Se perderán todos los datos no guardados.')) {
+    return;
+  }
+
+  const res = await apiFetch(`/api/v1/zenith/workouts/${zenithCurrentWorkout.id}/cancel`, {
+    method: 'POST',
+  });
+
+  if (res.ok || res.status === 200) {
+    showAlert('info', 'Entrenamiento descartado.');
+    zenithCurrentWorkout = null;
+    renderZenithWorkoutStartForm();
+    await loadRoutinesForWorkoutStart();
+  }
+}
+
+function showPersonalBestsOnComplete(pbs) {
+  const cardPbs = document.getElementById('card-zenith-workout-pbs');
+  const container = document.getElementById('zenith-workout-pbs-content');
+  if (!cardPbs || !container) return;
+
+  clearNode(container);
+
+  if (!Array.isArray(pbs) || pbs.length === 0) {
+    container.appendChild(el('p', {
+      className: 'text-sm text-muted p-3',
+      text: 'Entrenamiento completado con éxito. No se han superado marcas personales en esta sesión.',
+    }));
+  } else {
+    const list = el('div', { className: 'details-list' });
+    pbs.forEach((pb) => {
+      const kindLabel = pb.kind === 'max_weight' ? 'Peso máximo' : '1RM estimada';
+      const curVal = formatWeight(pb.value_kg);
+      const prevVal = pb.previous_value_kg !== null && pb.previous_value_kg !== undefined
+        ? formatWeight(pb.previous_value_kg)
+        : 'Sin marca previa';
+
+      const row = el('div', {
+        className: 'detail-row',
+        children: [
+          el('div', {
+            className: 'detail-label',
+            children: [
+              el('strong', { text: pb.name || 'Ejercicio' }),
+              el('div', { className: 'text-xs text-muted', text: kindLabel }),
+            ],
+          }),
+          el('div', {
+            className: 'detail-value',
+            children: [
+              el('strong', { className: 'text-success font-mono', text: curVal }),
+              el('span', { className: 'text-xs text-muted', text: ` (anterior: ${prevVal})` }),
+            ],
+          }),
+        ],
+      });
+      list.appendChild(row);
+    });
+    container.appendChild(list);
+  }
+
+  cardPbs.classList.remove('hidden');
+  cardPbs.scrollIntoView({ behavior: 'smooth' });
+}
+
+function setupZenithWorkoutForms() {
+  const formStart = document.getElementById('form-zenith-workout-start');
+  if (formStart) {
+    formStart.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearFormErrors(formStart);
+
+      const name = document.getElementById('zenith-workout-start-name')?.value.trim() || undefined;
+      const routine_id = document.getElementById('zenith-workout-start-routine')?.value || undefined;
+
+      const payload = {};
+      if (name) payload.name = name;
+      if (routine_id) payload.routine_id = routine_id;
+
+      const res = await apiFetch('/api/v1/zenith/workouts', {
+        method: 'POST',
+        body: payload,
+      });
+
+      if (res.ok && res.data?.data) {
+        showAlert('success', 'Entrenamiento iniciado.');
+        zenithCurrentWorkout = res.data.data;
+        if (!Array.isArray(zenithCurrentWorkout.exercises)) zenithCurrentWorkout.exercises = [];
+        renderZenithWorkoutEditor();
+      } else if (res.status === 409) {
+        showAlert('info', 'Ya hay una sesión en curso. Se ha cargado el entrenamiento activo.');
+        const curRes = await apiFetch('/api/v1/zenith/workouts/current');
+        if (curRes.ok && curRes.data?.data) {
+          zenithCurrentWorkout = curRes.data.data;
+          if (!Array.isArray(zenithCurrentWorkout.exercises)) zenithCurrentWorkout.exercises = [];
+          renderZenithWorkoutEditor();
+        }
+      } else if (res.status === 422) {
+        setFormErrors(formStart, res.data?.errors);
+      }
+    });
+  }
+
+  document.getElementById('btn-zenith-workout-add-exercise')?.addEventListener('click', () => {
+    const select = document.getElementById('zenith-workout-add-exercise-select');
+    const exId = select?.value;
+    if (!exId) {
+      showAlert('warning', 'Selecciona un ejercicio del catálogo para añadirlo.');
+      return;
+    }
+
+    const exMeta = zenithAllExercisesCache.find((e) => e.id === exId);
+    if (!exMeta) return;
+
+    syncZenithWorkoutDraftFromDOM();
+
+    if (!Array.isArray(zenithCurrentWorkout.exercises)) {
+      zenithCurrentWorkout.exercises = [];
+    }
+
+    zenithCurrentWorkout.exercises.push({
+      id: null,
+      exercise_id: exMeta.id,
+      name: exMeta.name,
+      muscle_code: exMeta.muscle_code,
+      equipment_code: exMeta.equipment_code,
+      notes: '',
+      sets: [
+        {
+          id: null,
+          set_type: 'R',
+          set_kind: 'normal',
+          weight_kg: '',
+          reps: '',
+          rpe: '',
+          target_rpe: '',
+          drops: [],
+        },
+      ],
+    });
+
+    renderZenithWorkoutEditor();
+  });
+
+  document.getElementById('btn-zenith-workout-save')?.addEventListener('click', saveZenithWorkout);
+  document.getElementById('btn-zenith-workout-complete')?.addEventListener('click', completeZenithWorkout);
+  document.getElementById('btn-zenith-workout-cancel')?.addEventListener('click', cancelZenithWorkout);
+
+  document.getElementById('btn-refresh-zenith-workout')?.addEventListener('click', () => {
+    if (confirm('¿Recargar el entrenamiento desde el servidor? Se perderán los cambios locales no guardados.')) {
+      loadZenithWorkout();
+    }
+  });
+
+  document.getElementById('btn-close-zenith-workout-pbs')?.addEventListener('click', () => {
+    document.getElementById('card-zenith-workout-pbs')?.classList.add('hidden');
+  });
+}
+
+// -----------------------------------------------------------------------------
+// Zenith: Pantalla · Historial
+// -----------------------------------------------------------------------------
+
+async function loadHistoryFilterOptions() {
+  const selRoutine = document.getElementById('filter-zenith-history-routine');
+  if (selRoutine && selRoutine.options.length <= 1) {
+    const res = await apiFetch('/api/v1/zenith/routines?status=all');
+    if (res.ok && Array.isArray(res.data?.data)) {
+      res.data.data.forEach((rt) => {
+        selRoutine.appendChild(el('option', { attrs: { value: rt.id }, text: rt.name }));
+      });
+    }
+  }
+
+  const selExercise = document.getElementById('filter-zenith-history-exercise');
+  if (selExercise && selExercise.options.length <= 1) {
+    await loadZenithExercisesCache();
+    zenithAllExercisesCache.forEach((ex) => {
+      selExercise.appendChild(el('option', {
+        attrs: { value: ex.id },
+        text: `${ex.name} (${getMuscleLabel(ex.muscle_code)})`,
+      }));
+    });
+  }
+}
+
+async function loadZenithHistory(page = 1) {
+  state.pagination.zenithHistory.page = page;
+  const tbody = document.getElementById('tbody-zenith-history');
+  if (!tbody) return;
+
+  clearNode(tbody);
+  tbody.appendChild(el('tr', {
+    children: [el('td', { attrs: { colspan: '8' }, text: 'Cargando historial de entrenamientos...' })],
+  }));
+
+  await loadHistoryFilterOptions();
+
+  const sessionType = document.getElementById('filter-zenith-history-type')?.value || '';
+  const from = document.getElementById('filter-zenith-history-from')?.value || '';
+  const to = document.getElementById('filter-zenith-history-to')?.value || '';
+  const routineId = document.getElementById('filter-zenith-history-routine')?.value || '';
+  const exerciseId = document.getElementById('filter-zenith-history-exercise')?.value || '';
+
+  const params = new URLSearchParams({ page: String(page), per_page: '20' });
+  if (sessionType) params.append('session_type', sessionType);
+  if (from) params.append('from', from);
+  if (to) params.append('to', to);
+  if (routineId) params.append('routine_id', routineId);
+  if (exerciseId) params.append('exercise_id', exerciseId);
+
+  const res = await apiFetch(`/api/v1/zenith/workouts?${params.toString()}`);
+  clearNode(tbody);
+
+  if (res.status === 403) {
+    tbody.appendChild(el('tr', {
+      children: [el('td', {
+        attrs: { colspan: '8' },
+        className: 'text-warning',
+        text: 'Esta cuenta no tiene Zenith activado. Actívalo en Aplicaciones.',
+      })],
+    }));
+    return;
+  }
+
+  if (!res.ok || !Array.isArray(res.data?.data)) {
+    tbody.appendChild(el('tr', {
+      children: [el('td', { attrs: { colspan: '8' }, text: 'Error al consultar el historial de entrenamientos.' })],
+    }));
+    return;
+  }
+
+  const entries = res.data.data;
+  const meta = res.data.meta || { current_page: 1, last_page: 1, total: entries.length };
+  state.pagination.zenithHistory.lastPage = meta.last_page;
+
+  const pageInfo = document.getElementById('zenith-history-page-info');
+  const prevBtn = document.getElementById('zenith-history-prev-btn');
+  const nextBtn = document.getElementById('zenith-history-next-btn');
+
+  if (pageInfo) pageInfo.textContent = `Página ${meta.current_page} de ${meta.last_page} (Total: ${meta.total} entrenamientos)`;
+  if (prevBtn) prevBtn.disabled = meta.current_page <= 1;
+  if (nextBtn) nextBtn.disabled = meta.current_page >= meta.last_page;
+
+  if (entries.length === 0) {
+    tbody.appendChild(el('tr', {
+      children: [el('td', { attrs: { colspan: '8' }, text: 'No se encontraron sesiones completadas con los filtros indicados.' })],
+    }));
+    return;
+  }
+
+  entries.forEach((w) => {
+    const tr = el('tr');
+
+    const tdDate = el('td', {
+      children: [
+        el('strong', { text: w.local_date || '—' }),
+        el('div', { className: 'text-xs text-muted', text: formatDate(w.started_at) }),
+      ],
+    });
+
+    const tdName = el('td', {
+      children: [
+        el('strong', { text: w.name || 'Sin nombre' }),
+        el('div', { className: 'text-xs text-muted font-mono', text: `ID: ${w.id}` }),
+      ],
+    });
+
+    const isCardio = w.session_type === 'cardio';
+    const tdType = el('td', {
+      children: [createBadge(isCardio ? 'info' : 'active', isCardio ? 'Cardio' : 'Fuerza')],
+    });
+
+    const tdDuration = el('td', {
+      children: [el('span', { className: 'font-mono', text: formatDurationHMM(w.duration_seconds) })],
+    });
+
+    const tdVolume = el('td', {
+      children: [el('span', { className: 'font-mono', text: !isCardio && w.total_volume_kg !== null && w.total_volume_kg !== undefined ? formatWeight(w.total_volume_kg) : '—' })],
+    });
+
+    const tdSets = el('td', {
+      text: !isCardio && w.completed_sets_count !== null && w.completed_sets_count !== undefined ? String(w.completed_sets_count) : '—',
+    });
+
+    const tdExercises = el('td', {
+      text: !isCardio && w.exercises_count !== null && w.exercises_count !== undefined ? String(w.exercises_count) : '—',
+    });
+
+    const tdActions = el('td', { className: 'text-right' });
+    const actionsWrapper = el('div', { className: 'table-actions' });
+
+    const btnView = el('button', {
+      className: 'btn btn-xs btn-outline',
+      text: 'Ver',
+      attrs: { type: 'button' },
+    });
+    btnView.addEventListener('click', () => loadZenithWorkoutDetail(w.id));
+    actionsWrapper.appendChild(btnView);
+
+    const btnDelete = el('button', {
+      className: 'btn btn-xs btn-danger-outline',
+      text: 'Eliminar',
+      attrs: { type: 'button' },
+    });
+    btnDelete.addEventListener('click', async () => {
+      if (!confirm(`¿Eliminar la sesión "${w.name || w.id}"? Esta acción recalcula las marcas personales de sus ejercicios.`)) return;
+      const r = await apiFetch(`/api/v1/zenith/workouts/${w.id}`, { method: 'DELETE' });
+      if (r.ok || r.status === 204) {
+        showAlert('info', `Sesión "${w.name || w.id}" eliminada.`);
+        const detailCard = document.getElementById('card-zenith-workout-detail');
+        if (detailCard && detailCard.getAttribute('data-loaded-id') === w.id) {
+          detailCard.classList.add('hidden');
+        }
+        loadZenithHistory(state.pagination.zenithHistory.page);
+      }
+    });
+    actionsWrapper.appendChild(btnDelete);
+
+    tdActions.appendChild(actionsWrapper);
+
+    tr.appendChild(tdDate);
+    tr.appendChild(tdName);
+    tr.appendChild(tdType);
+    tr.appendChild(tdDuration);
+    tr.appendChild(tdVolume);
+    tr.appendChild(tdSets);
+    tr.appendChild(tdExercises);
+    tr.appendChild(tdActions);
+    tbody.appendChild(tr);
+  });
+}
+
+async function loadZenithWorkoutDetail(workoutId) {
+  const card = document.getElementById('card-zenith-workout-detail');
+  const container = document.getElementById('zenith-workout-detail-body');
+  const subtitle = document.getElementById('zenith-workout-detail-subtitle');
+  if (!card || !container) return;
+
+  card.setAttribute('data-loaded-id', workoutId);
+  card.classList.remove('hidden');
+  clearNode(container);
+  container.appendChild(el('p', { className: 'text-sm text-muted p-3', text: 'Cargando detalle de la sesión...' }));
+  card.scrollIntoView({ behavior: 'smooth' });
+
+  const res = await apiFetch(`/api/v1/zenith/workouts/${workoutId}`);
+  clearNode(container);
+
+  if (!res.ok || !res.data?.data) {
+    container.appendChild(el('p', { className: 'text-danger p-3', text: 'No se pudo cargar el detalle de la sesión.' }));
+    return;
+  }
+
+  const w = res.data.data;
+  if (subtitle) {
+    subtitle.textContent = `${w.name || 'Sesión'} · ${w.local_date || ''} (${w.session_type === 'cardio' ? 'Cardio' : 'Fuerza'})`;
+  }
+
+  const headerDetails = el('div', { className: 'details-list mb-3' });
+
+  headerDetails.appendChild(el('div', {
+    className: 'detail-row',
+    children: [
+      el('div', { className: 'detail-label', text: 'Tipo de sesión' }),
+      el('div', { className: 'detail-value', text: w.session_type === 'cardio' ? 'Cardio' : 'Fuerza' }),
+    ],
+  }));
+
+  headerDetails.appendChild(el('div', {
+    className: 'detail-row',
+    children: [
+      el('div', { className: 'detail-label', text: 'Inicio y fin' }),
+      el('div', { className: 'detail-value', text: `${formatDate(w.started_at)} — ${formatDate(w.completed_at)}` }),
+    ],
+  }));
+
+  headerDetails.appendChild(el('div', {
+    className: 'detail-row',
+    children: [
+      el('div', { className: 'detail-label', text: 'Duración' }),
+      el('div', { className: 'detail-value font-mono', text: formatDurationHMM(w.duration_seconds) }),
+    ],
+  }));
+
+  if (w.session_type === 'strength') {
+    headerDetails.appendChild(el('div', {
+      className: 'detail-row',
+      children: [
+        el('div', { className: 'detail-label', text: 'Volumen total' }),
+        el('div', { className: 'detail-value font-mono', text: formatWeight(w.total_volume_kg) }),
+      ],
+    }));
+
+    headerDetails.appendChild(el('div', {
+      className: 'detail-row',
+      children: [
+        el('div', { className: 'detail-label', text: 'Series completadas' }),
+        el('div', { className: 'detail-value', text: String(w.completed_sets_count ?? 0) }),
+      ],
+    }));
+  }
+
+  if (w.notes) {
+    headerDetails.appendChild(el('div', {
+      className: 'detail-row',
+      children: [
+        el('div', { className: 'detail-label', text: 'Notas' }),
+        el('div', { className: 'detail-value', text: w.notes }),
+      ],
+    }));
+  }
+
+  container.appendChild(headerDetails);
+
+  if (w.session_type === 'cardio' && w.cardio) {
+    const c = w.cardio;
+    const cardioCard = el('div', { className: 'card p-3 mb-3 bg-light' });
+    cardioCard.appendChild(el('h3', { className: 'text-sm mb-2', style: 'font-weight: 700;', text: 'Métricas de cardio' }));
+
+    const grid = el('div', { className: 'grid grid-3' });
+
+    grid.appendChild(el('div', {
+      children: [
+        el('div', { className: 'text-xs text-muted', text: 'Actividad' }),
+        el('div', { className: 'text-sm font-bold', text: getCardioActivityLabel(c.activity_type) }),
+      ],
+    }));
+
+    grid.appendChild(el('div', {
+      children: [
+        el('div', { className: 'text-xs text-muted', text: 'Distancia' }),
+        el('div', { className: 'text-sm font-mono', text: c.distance_meters !== null && c.distance_meters !== undefined ? `${(c.distance_meters / 1000).toFixed(2).replace('.', ',')} km` : '—' }),
+      ],
+    }));
+
+    grid.appendChild(el('div', {
+      children: [
+        el('div', { className: 'text-xs text-muted', text: 'Calorías' }),
+        el('div', { className: 'text-sm font-mono', text: c.calories !== null && c.calories !== undefined ? `${c.calories} kcal` : '—' }),
+      ],
+    }));
+
+    grid.appendChild(el('div', {
+      children: [
+        el('div', { className: 'text-xs text-muted', text: 'Pulsaciones medias' }),
+        el('div', { className: 'text-sm font-mono', text: c.average_heart_rate !== null && c.average_heart_rate !== undefined ? `${c.average_heart_rate} ppm` : '—' }),
+      ],
+    }));
+
+    grid.appendChild(el('div', {
+      children: [
+        el('div', { className: 'text-xs text-muted', text: 'Pasos' }),
+        el('div', { className: 'text-sm font-mono', text: c.steps !== null && c.steps !== undefined ? String(c.steps) : '—' }),
+      ],
+    }));
+
+    cardioCard.appendChild(grid);
+    container.appendChild(cardioCard);
+  }
+
+  if (w.session_type === 'strength' && Array.isArray(w.exercises)) {
+    const exHeader = el('h3', { className: 'text-sm mb-2 mt-4', style: 'font-weight: 700;', text: 'Ejercicios y series' });
+    container.appendChild(exHeader);
+
+    if (w.exercises.length === 0) {
+      container.appendChild(el('p', { className: 'text-sm text-muted', text: 'No hay ejercicios registrados en esta sesión.' }));
+    }
+
+    w.exercises.forEach((ex, exIdx) => {
+      const exCard = el('div', { className: 'workout-exercise-card mb-3' });
+
+      const head = el('div', {
+        className: 'workout-exercise-header',
+        children: [
+          el('div', {
+            children: [
+              el('strong', { text: `${exIdx + 1}. ${ex.name}` }),
+              el('span', { className: 'text-xs text-muted', text: ` · ${getMuscleLabel(ex.muscle_code)} · ${getEquipmentLabel(ex.equipment_code)}` }),
+            ],
+          }),
+        ],
+      });
+      exCard.appendChild(head);
+
+      if (ex.notes) {
+        exCard.appendChild(el('div', { className: 'text-xs text-muted mb-2', text: `Notas: ${ex.notes}` }));
+      }
+
+      const tableResp = el('div', { className: 'table-responsive' });
+      const tbl = el('table', { className: 'table' });
+      tbl.appendChild(el('thead', {
+        children: [
+          el('tr', {
+            children: [
+              el('th', { text: 'Nº' }),
+              el('th', { text: 'Tipo' }),
+              el('th', { text: 'Clase' }),
+              el('th', { text: 'Peso' }),
+              el('th', { text: 'Reps' }),
+              el('th', { text: 'RPE' }),
+              el('th', { text: 'RPE objetivo' }),
+            ],
+          }),
+        ],
+      }));
+
+      const tb = el('tbody');
+      (ex.sets || []).forEach((s, sIdx) => {
+        const typeLabel = s.set_type === 'W' ? 'W (Calentamiento)' : s.set_type === 'F' ? 'F (Al fallo)' : 'R (Trabajo)';
+        const kindLabel = s.set_kind === 'dropset' ? 'Descendente' : 'Normal';
+
+        const row = el('tr', {
+          children: [
+            el('td', { text: String(sIdx + 1) }),
+            el('td', { text: typeLabel }),
+            el('td', { text: kindLabel }),
+            el('td', { className: 'font-mono', text: formatWeight(s.weight_kg) }),
+            el('td', { className: 'font-mono', text: s.reps !== null && s.reps !== undefined ? String(s.reps) : '—' }),
+            el('td', { className: 'font-mono', text: s.rpe !== null && s.rpe !== undefined ? String(s.rpe) : '—' }),
+            el('td', { className: 'font-mono', text: s.target_rpe !== null && s.target_rpe !== undefined ? String(s.target_rpe) : '—' }),
+          ],
+        });
+        tb.appendChild(row);
+
+        if (s.set_kind === 'dropset' && Array.isArray(s.drops) && s.drops.length > 0) {
+          s.drops.forEach((d, dIdx) => {
+            tb.appendChild(el('tr', {
+              className: 'subrow-drops',
+              children: [
+                el('td', { className: 'text-xs text-muted', text: `↳ D${dIdx + 1}` }),
+                el('td', { className: 'text-xs text-muted', text: 'Descenso' }),
+                el('td', { text: '—' }),
+                el('td', { className: 'font-mono text-xs', text: formatWeight(d.weight_kg) }),
+                el('td', { className: 'font-mono text-xs', text: d.reps !== null && d.reps !== undefined ? String(d.reps) : '—' }),
+                el('td', { className: 'font-mono text-xs', text: d.rpe !== null && d.rpe !== undefined ? String(d.rpe) : '—' }),
+                el('td', { text: '—' }),
+              ],
+            }));
+          });
+        }
+      });
+
+      tbl.appendChild(tb);
+      tableResp.appendChild(tbl);
+      exCard.appendChild(tableResp);
+      container.appendChild(exCard);
+    });
+  }
+}
+
+function setupZenithCardioForm() {
+  const form = document.getElementById('form-zenith-cardio');
+  if (!form) return;
+
+  const startedAtInput = document.getElementById('zenith-cardio-started-at');
+  if (startedAtInput && !startedAtInput.value) {
+    startedAtInput.value = getNowDateTimeLocalString();
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearFormErrors(form);
+
+    const activity_type = document.getElementById('zenith-cardio-activity')?.value;
+    const rawStartedAt = document.getElementById('zenith-cardio-started-at')?.value;
+    const rawDuration = document.getElementById('zenith-cardio-duration')?.value;
+    const rawDistance = document.getElementById('zenith-cardio-distance')?.value;
+    const rawCalories = document.getElementById('zenith-cardio-calories')?.value;
+    const rawHeartRate = document.getElementById('zenith-cardio-heart-rate')?.value;
+    const rawSteps = document.getElementById('zenith-cardio-steps')?.value;
+    const notes = document.getElementById('zenith-cardio-notes')?.value.trim() || null;
+
+    const started_at = toIsoWithTimezone(rawStartedAt);
+    const duration_minutes = rawDuration ? parseFloat(rawDuration) : null;
+    const duration_seconds = duration_minutes && duration_minutes > 0 ? Math.round(duration_minutes * 60) : null;
+
+    let distance_meters = null;
+    if (rawDistance && rawDistance.trim() !== '') {
+      const distKm = parseFloat(rawDistance.replace(',', '.'));
+      if (!isNaN(distKm) && distKm > 0) {
+        distance_meters = Math.round(distKm * 1000);
+      }
+    }
+
+    const calories = rawCalories && rawCalories.trim() !== '' ? parseInt(rawCalories, 10) : null;
+    const average_heart_rate = rawHeartRate && rawHeartRate.trim() !== '' ? parseInt(rawHeartRate, 10) : null;
+    const steps = rawSteps && rawSteps.trim() !== '' ? parseInt(rawSteps, 10) : null;
+
+    const payload = {
+      activity_type,
+      started_at,
+      duration_seconds,
+      distance_meters,
+      calories,
+      average_heart_rate,
+      steps,
+      notes,
+    };
+
+    const res = await apiFetch('/api/v1/zenith/workouts/cardio', {
+      method: 'POST',
+      body: payload,
+    });
+
+    if (res.ok) {
+      showAlert('success', 'Sesión de cardio registrada correctamente.');
+      form.reset();
+      if (startedAtInput) startedAtInput.value = getNowDateTimeLocalString();
+      loadZenithHistory(1);
+    } else if (res.status === 422) {
+      setFormErrors(form, res.data?.errors);
+    }
+  });
+}
+
+function setupZenithHistoryForms() {
+  setupZenithCardioForm();
+
+  document.getElementById('form-filter-zenith-history')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    loadZenithHistory(1);
+  });
+
+  document.getElementById('btn-reset-zenith-history-filter')?.addEventListener('click', () => {
+    document.getElementById('form-filter-zenith-history')?.reset();
+    loadZenithHistory(1);
+  });
+
+  document.getElementById('btn-refresh-zenith-history')?.addEventListener('click', () => {
+    loadZenithHistory(state.pagination.zenithHistory.page);
+  });
+
+  document.getElementById('zenith-history-prev-btn')?.addEventListener('click', () => {
+    if (state.pagination.zenithHistory.page > 1) {
+      loadZenithHistory(state.pagination.zenithHistory.page - 1);
+    }
+  });
+
+  document.getElementById('zenith-history-next-btn')?.addEventListener('click', () => {
+    if (state.pagination.zenithHistory.page < state.pagination.zenithHistory.lastPage) {
+      loadZenithHistory(state.pagination.zenithHistory.page + 1);
+    }
+  });
+
+  document.getElementById('btn-close-zenith-workout-detail')?.addEventListener('click', () => {
+    document.getElementById('card-zenith-workout-detail')?.classList.add('hidden');
+  });
+}
+
+// -----------------------------------------------------------------------------
+// Zenith: Pantalla · Marcas y estadísticas
+// -----------------------------------------------------------------------------
+
+async function loadZenithStats() {
+  const fromInput = document.getElementById('filter-zenith-stats-from');
+  const toInput = document.getElementById('filter-zenith-stats-to');
+  if (fromInput && !fromInput.value && toInput && !toInput.value) {
+    const range = getDefaultStatsRange();
+    fromInput.value = range.from;
+    toInput.value = range.to;
+  }
+  await Promise.all([loadZenithStatsSummary(), loadZenithPersonalBests()]);
+}
+
+async function loadZenithStatsSummary() {
+  const from = document.getElementById('filter-zenith-stats-from')?.value || '';
+  const to = document.getElementById('filter-zenith-stats-to')?.value || '';
+
+  const params = new URLSearchParams();
+  if (from) params.append('from', from);
+  if (to) params.append('to', to);
+
+  const res = await apiFetch(`/api/v1/zenith/stats/summary?${params.toString()}`);
+  if (res.status === 403) return;
+  if (!res.ok || !res.data?.data) return;
+
+  const s = res.data.data;
+
+  const elWorkouts = document.getElementById('zenith-stat-workouts');
+  const elDays = document.getElementById('zenith-stat-days');
+  const elVolume = document.getElementById('zenith-stat-volume');
+  const elEffectiveSets = document.getElementById('zenith-stat-effective-sets');
+  const elDuration = document.getElementById('zenith-stat-duration');
+  const elCardioDist = document.getElementById('zenith-stat-cardio-distance');
+
+  if (elWorkouts) elWorkouts.textContent = s.workouts_count !== null && s.workouts_count !== undefined ? String(s.workouts_count) : '—';
+  if (elDays) elDays.textContent = s.training_days_count !== null && s.training_days_count !== undefined ? String(s.training_days_count) : '—';
+  if (elVolume) elVolume.textContent = formatWeight(s.total_volume_kg);
+  if (elEffectiveSets) elEffectiveSets.textContent = s.effective_sets_count !== null && s.effective_sets_count !== undefined ? String(s.effective_sets_count) : '—';
+  if (elDuration) elDuration.textContent = formatDurationHMM(s.total_duration_seconds);
+  if (elCardioDist) {
+    elCardioDist.textContent = s.cardio_distance_meters !== null && s.cardio_distance_meters !== undefined && s.cardio_distance_meters > 0
+      ? `${(s.cardio_distance_meters / 1000).toFixed(2).replace('.', ',')} km`
+      : '—';
+  }
+
+  // Tabla por músculo
+  const tbodyMuscles = document.getElementById('tbody-zenith-stats-muscles');
+  if (tbodyMuscles) {
+    clearNode(tbodyMuscles);
+    const byMuscle = s.by_muscle || [];
+    if (byMuscle.length === 0) {
+      tbodyMuscles.appendChild(el('tr', {
+        children: [el('td', { attrs: { colspan: '3' }, className: 'text-muted text-xs', text: 'Sin datos musculares en el periodo.' })],
+      }));
+    } else {
+      byMuscle.forEach((m) => {
+        const effSets = m.effective_sets_count ?? m.sets_count ?? m.effective_sets ?? 0;
+        const vol = m.total_volume_kg ?? m.volume_kg ?? 0;
+
+        tbodyMuscles.appendChild(el('tr', {
+          children: [
+            el('td', { text: getMuscleLabel(m.muscle_code) }),
+            el('td', { text: String(effSets) }),
+            el('td', { className: 'font-mono', text: formatWeight(vol) }),
+          ],
+        }));
+      });
+    }
+  }
+
+  // Tabla por semana
+  const tbodyWeeks = document.getElementById('tbody-zenith-stats-weeks');
+  if (tbodyWeeks) {
+    clearNode(tbodyWeeks);
+    const byWeek = s.by_week || [];
+    if (byWeek.length === 0) {
+      tbodyWeeks.appendChild(el('tr', {
+        children: [el('td', { attrs: { colspan: '4' }, className: 'text-muted text-xs', text: 'Sin datos semanales en el periodo.' })],
+      }));
+    } else {
+      byWeek.forEach((w) => {
+        const weekDate = w.week_start || w.monday || w.start_date || w.date || '—';
+        const sessions = w.workouts_count ?? w.sessions_count ?? 0;
+        const days = w.training_days_count ?? w.days_count ?? 0;
+        const vol = w.total_volume_kg ?? w.volume_kg ?? 0;
+
+        tbodyWeeks.appendChild(el('tr', {
+          children: [
+            el('td', { text: weekDate }),
+            el('td', { text: String(sessions) }),
+            el('td', { text: String(days) }),
+            el('td', { className: 'font-mono', text: formatWeight(vol) }),
+          ],
+        }));
+      });
+    }
+  }
+}
+
+async function loadZenithPersonalBests() {
+  const tbody = document.getElementById('tbody-zenith-pbs');
+  if (!tbody) return;
+
+  clearNode(tbody);
+  tbody.appendChild(el('tr', {
+    children: [el('td', { attrs: { colspan: '6' }, text: 'Cargando marcas personales...' })],
+  }));
+
+  const muscle = document.getElementById('filter-zenith-pb-muscle')?.value || '';
+  const params = new URLSearchParams();
+  if (muscle) params.append('muscle', muscle);
+
+  const res = await apiFetch(`/api/v1/zenith/personal-bests?${params.toString()}`);
+  clearNode(tbody);
+
+  if (res.status === 403) {
+    tbody.appendChild(el('tr', {
+      children: [el('td', {
+        attrs: { colspan: '6' },
+        className: 'text-warning',
+        text: 'Esta cuenta no tiene Zenith activado. Actívalo en Aplicaciones.',
+      })],
+    }));
+    return;
+  }
+
+  if (!res.ok || !Array.isArray(res.data?.data)) {
+    tbody.appendChild(el('tr', {
+      children: [el('td', { attrs: { colspan: '6' }, text: 'Error al consultar las marcas personales.' })],
+    }));
+    return;
+  }
+
+  const pbs = res.data.data;
+  if (pbs.length === 0) {
+    tbody.appendChild(el('tr', {
+      children: [el('td', { attrs: { colspan: '6' }, text: 'No hay marcas personales registradas todavía.' })],
+    }));
+    return;
+  }
+
+  pbs.forEach((pb) => {
+    const exName = pb.exercise?.name || pb.name || '—';
+    const exMuscle = pb.exercise?.muscle_code ? getMuscleLabel(pb.exercise.muscle_code) : '';
+
+    const tr = el('tr', {
+      children: [
+        el('td', {
+          children: [
+            el('strong', { text: exName }),
+            exMuscle ? el('div', { className: 'text-xs text-muted', text: exMuscle }) : null,
+          ].filter(Boolean),
+        }),
+        el('td', { className: 'font-mono', text: formatWeight(pb.max_weight_kg) }),
+        el('td', { text: pb.max_weight_reps !== null && pb.max_weight_reps !== undefined ? `${pb.max_weight_reps} reps` : '—' }),
+        el('td', { text: pb.max_weight_date || '—' }),
+        el('td', { className: 'font-mono', text: formatWeight(pb.max_estimated_1rm_kg) }),
+        el('td', { text: pb.max_estimated_1rm_date || '—' }),
+      ],
+    });
+    tbody.appendChild(tr);
+  });
+}
+
+async function rebuildZenithPersonalBests() {
+  if (!confirm('¿Reconstruir todas las marcas personales de la cuenta a partir de las series completadas? Esta operación es idempotente.')) {
+    return;
+  }
+
+  const res = await apiFetch('/api/v1/zenith/personal-bests/rebuild', {
+    method: 'POST',
+  });
+
+  if (res.ok) {
+    showAlert('success', 'Marcas personales reconstruidas correctamente.');
+    await Promise.all([loadZenithPersonalBests(), loadZenithStatsSummary()]);
+  }
+}
+
+function setupZenithStatsForms() {
+  document.getElementById('form-filter-zenith-stats')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    loadZenithStatsSummary();
+  });
+
+  document.getElementById('btn-reset-zenith-stats-filter')?.addEventListener('click', () => {
+    const range = getDefaultStatsRange();
+    const fromInput = document.getElementById('filter-zenith-stats-from');
+    const toInput = document.getElementById('filter-zenith-stats-to');
+    if (fromInput) fromInput.value = range.from;
+    if (toInput) toInput.value = range.to;
+    loadZenithStatsSummary();
+  });
+
+  document.getElementById('btn-refresh-zenith-stats-summary')?.addEventListener('click', loadZenithStatsSummary);
+
+  document.getElementById('form-filter-zenith-pbs')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    loadZenithPersonalBests();
+  });
+
+  document.getElementById('btn-reset-zenith-pb-filter')?.addEventListener('click', () => {
+    const sel = document.getElementById('filter-zenith-pb-muscle');
+    if (sel) sel.value = '';
+    loadZenithPersonalBests();
+  });
+
+  document.getElementById('btn-refresh-zenith-pbs')?.addEventListener('click', loadZenithPersonalBests);
+  document.getElementById('btn-rebuild-zenith-pbs')?.addEventListener('click', rebuildZenithPersonalBests);
+}
+
+// -----------------------------------------------------------------------------
+// Zenith: Pantalla 3 · Peso corporal
+// -----------------------------------------------------------------------------
+
+async function loadZenithBodyWeight() {
+  const dateInput = document.getElementById('zenith-weight-date');
+  if (dateInput && !dateInput.value) {
+    dateInput.value = getLocalDateString();
+  }
+  await Promise.all([loadZenithBodyWeightSummary(), loadZenithBodyWeightList(1)]);
+}
+
+async function loadZenithBodyWeightSummary() {
+  const statLatest = document.getElementById('zenith-weight-stat-latest');
+  const statDelta = document.getElementById('zenith-weight-stat-delta');
+  const statDays = document.getElementById('zenith-weight-stat-days');
+  const statAvg7d = document.getElementById('zenith-weight-stat-avg7d');
+  const statMonthDelta = document.getElementById('zenith-weight-stat-month-delta');
+  const statMin = document.getElementById('zenith-weight-stat-min');
+  const statMax = document.getElementById('zenith-weight-stat-max');
+  const statTarget = document.getElementById('zenith-weight-stat-target');
+
+  const res = await apiFetch('/api/v1/zenith/body-weight/summary');
+  if (!res.ok || !res.data?.data) {
+    return;
+  }
+
+  const s = res.data.data;
+  if (statLatest) statLatest.textContent = s.latest ? formatWeight(s.latest.weight_kg) : '—';
+  if (statDelta) statDelta.textContent = formatDeltaWeight(s.delta_kg);
+  if (statDays) statDays.textContent = s.days_since_latest !== null && s.days_since_latest !== undefined ? `${s.days_since_latest} días` : '—';
+  if (statAvg7d) statAvg7d.textContent = formatWeight(s.average_7d_kg);
+  if (statMonthDelta) statMonthDelta.textContent = formatDeltaWeight(s.month_delta_kg);
+  if (statMin) statMin.textContent = formatWeight(s.min_kg);
+  if (statMax) statMax.textContent = formatWeight(s.max_kg);
+  if (statTarget) statTarget.textContent = formatWeight(s.target_weight_kg);
+}
+
+async function loadZenithBodyWeightList(page = 1) {
+  state.pagination.zenithBodyWeight.page = page;
+  const tbody = document.getElementById('tbody-zenith-body-weight');
+  if (!tbody) return;
+
+  clearNode(tbody);
+  tbody.appendChild(
+    el('tr', {
+      children: [el('td', { attrs: { colspan: '4' }, text: 'Cargando historial de peso...' })],
+    })
+  );
+
+  const from = document.getElementById('filter-zenith-weight-from')?.value || '';
+  const to = document.getElementById('filter-zenith-weight-to')?.value || '';
+
+  const params = new URLSearchParams({ page: String(page), per_page: '25' });
+  if (from) params.append('from', from);
+  if (to) params.append('to', to);
+
+  const res = await apiFetch(`/api/v1/zenith/body-weight?${params.toString()}`);
+  clearNode(tbody);
+
+  if (res.status === 403) {
+    tbody.appendChild(
+      el('tr', {
+        children: [
+          el('td', {
+            attrs: { colspan: '4' },
+            className: 'text-warning',
+            text: 'Esta cuenta no tiene Zenith activado. Actívalo en Aplicaciones.',
+          }),
+        ],
+      })
+    );
+    return;
+  }
+
+  if (!res.ok || !Array.isArray(res.data?.data)) {
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '4' }, text: 'Error al consultar el historial de peso.' })],
+      })
+    );
+    return;
+  }
+
+  const entries = res.data.data;
+  const meta = res.data.meta || { current_page: 1, last_page: 1, total: entries.length };
+  state.pagination.zenithBodyWeight.lastPage = meta.last_page;
+
+  const pageInfo = document.getElementById('zenith-weight-page-info');
+  const prevBtn = document.getElementById('zenith-weight-prev-btn');
+  const nextBtn = document.getElementById('zenith-weight-next-btn');
+
+  if (pageInfo) pageInfo.textContent = `Página ${meta.current_page} de ${meta.last_page} (Total: ${meta.total} registros)`;
+  if (prevBtn) prevBtn.disabled = meta.current_page <= 1;
+  if (nextBtn) nextBtn.disabled = meta.current_page >= meta.last_page;
+
+  if (entries.length === 0) {
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '4' }, text: 'No hay registros de peso con las fechas indicadas.' })],
+      })
+    );
+    return;
+  }
+
+  entries.forEach((entry) => {
+    const tr = el('tr');
+
+    const tdDate = el('td', {
+      children: [
+        el('strong', { text: entry.log_date }),
+        el('div', { className: 'text-xs text-muted font-mono', text: `ID: ${entry.id}` }),
+      ],
+    });
+
+    const tdWeight = el('td', {
+      children: [el('span', { className: 'font-mono', text: formatWeight(entry.weight_kg) })],
+    });
+
+    const tdNote = el('td', { text: entry.note || '—' });
+
+    const tdActions = el('td', { className: 'text-right' });
+    const actionsWrapper = el('div', { className: 'table-actions' });
+
+    // Editar
+    const btnEdit = el('button', {
+      className: 'btn btn-xs btn-outline',
+      text: 'Editar',
+      attrs: { type: 'button' },
+    });
+    btnEdit.addEventListener('click', () => {
+      const dateInput = document.getElementById('zenith-weight-date');
+      const valInput = document.getElementById('zenith-weight-value');
+      const noteInput = document.getElementById('zenith-weight-note');
+      const titleEl = document.getElementById('zenith-weight-form-title');
+      const cancelBtn = document.getElementById('btn-cancel-zenith-weight');
+
+      if (dateInput) dateInput.value = entry.log_date;
+      if (valInput) valInput.value = formatWeightValue(entry.weight_kg);
+      if (noteInput) noteInput.value = entry.note || '';
+      if (titleEl) titleEl.textContent = `Editar peso (${entry.log_date})`;
+      if (cancelBtn) cancelBtn.classList.remove('hidden');
+
+      document.getElementById('form-zenith-body-weight')?.scrollIntoView({ behavior: 'smooth' });
+    });
+    actionsWrapper.appendChild(btnEdit);
+
+    // Eliminar
+    const btnDelete = el('button', {
+      className: 'btn btn-xs btn-danger-outline',
+      text: 'Eliminar',
+      attrs: { type: 'button' },
+    });
+    btnDelete.addEventListener('click', async () => {
+      if (!confirm(`¿Eliminar el registro de peso de ${entry.log_date}?`)) return;
+      const r = await apiFetch(`/api/v1/zenith/body-weight/${entry.log_date}`, { method: 'DELETE' });
+      if (r.ok || r.status === 204) {
+        showAlert('info', `Registro de peso de ${entry.log_date} eliminado.`);
+        loadZenithBodyWeight();
+      }
+    });
+    actionsWrapper.appendChild(btnDelete);
+
+    tdActions.appendChild(actionsWrapper);
+
+    tr.appendChild(tdDate);
+    tr.appendChild(tdWeight);
+    tr.appendChild(tdNote);
+    tr.appendChild(tdActions);
+    tbody.appendChild(tr);
+  });
+}
+
+function resetZenithBodyWeightForm() {
+  const form = document.getElementById('form-zenith-body-weight');
+  if (form) {
+    form.reset();
+    clearFormErrors(form);
+  }
+  const dateInput = document.getElementById('zenith-weight-date');
+  if (dateInput) dateInput.value = getLocalDateString();
+  const titleEl = document.getElementById('zenith-weight-form-title');
+  if (titleEl) titleEl.textContent = 'Registrar peso corporal';
+  const cancelBtn = document.getElementById('btn-cancel-zenith-weight');
+  if (cancelBtn) cancelBtn.classList.add('hidden');
+}
+
+function setupZenithBodyWeightForms() {
+  const dateInput = document.getElementById('zenith-weight-date');
+  if (dateInput && !dateInput.value) {
+    dateInput.value = getLocalDateString();
+  }
+
+  const form = document.getElementById('form-zenith-body-weight');
+  if (form) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearFormErrors(form);
+
+      const date = document.getElementById('zenith-weight-date')?.value.trim();
+      const rawWeight = document.getElementById('zenith-weight-value')?.value.trim();
+      const note = document.getElementById('zenith-weight-note')?.value.trim() || null;
+
+      const weight_kg = parseWeight(rawWeight);
+      if (weight_kg === null || weight_kg <= 0) {
+        setFormErrors(form, { weight_kg: ['Introduce un peso válido en kg (ej: 75,50).'] });
+        return;
+      }
+
+      if (!date) {
+        setFormErrors(form, { date: ['Selecciona una fecha válida.'] });
+        return;
+      }
+
+      const res = await apiFetch(`/api/v1/zenith/body-weight/${date}`, {
+        method: 'PUT',
+        body: { weight_kg, note },
+      });
+
+      if (res.ok) {
+        showAlert('success', `Peso del día ${date} guardado correctamente.`);
+        resetZenithBodyWeightForm();
+        loadZenithBodyWeight();
+      } else if (res.status === 422) {
+        setFormErrors(form, res.data?.errors);
+      }
+    });
+  }
+
+  document.getElementById('btn-cancel-zenith-weight')?.addEventListener('click', resetZenithBodyWeightForm);
+}
+
+// -----------------------------------------------------------------------------
+// Zenith: Pantalla 4 · Ajustes
+// -----------------------------------------------------------------------------
+
+function getCheckedDays(containerId) {
+  const container = document.getElementById(containerId);
+  if (!container) return null;
+  const checkboxes = container.querySelectorAll('input[type="checkbox"]:checked');
+  if (checkboxes.length === 0) return null;
+  const days = Array.from(checkboxes).map((cb) => parseInt(cb.value, 10));
+  days.sort((a, b) => a - b);
+  return days;
+}
+
+function setCheckedDays(containerId, daysArray) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  const checkboxes = container.querySelectorAll('input[type="checkbox"]');
+  const set = new Set(Array.isArray(daysArray) ? daysArray.map(Number) : []);
+  checkboxes.forEach((cb) => {
+    cb.checked = set.has(parseInt(cb.value, 10));
+  });
+}
+
+async function loadZenithSettings() {
+  const form = document.getElementById('form-zenith-settings');
+  if (!form) return;
+
+  const res = await apiFetch('/api/v1/zenith/settings');
+  if (res.status === 403) return;
+  if (!res.ok || !res.data?.data) return;
+
+  const s = res.data.data;
+
+  const weightUnit = document.getElementById('zenith-settings-weight-unit');
+  if (weightUnit && s.weight_unit) weightUnit.value = s.weight_unit;
+
+  const distUnit = document.getElementById('zenith-settings-distance-unit');
+  if (distUnit && s.distance_unit) distUnit.value = s.distance_unit;
+
+  const effortScale = document.getElementById('zenith-settings-effort-scale');
+  if (effortScale && s.effort_scale) effortScale.value = s.effort_scale;
+
+  setCheckedDays('zenith-settings-available-days', s.available_days);
+
+  const heightInput = document.getElementById('zenith-settings-height');
+  if (heightInput) heightInput.value = s.height_cm !== null && s.height_cm !== undefined ? s.height_cm : '';
+
+  const birthInput = document.getElementById('zenith-settings-birth-date');
+  if (birthInput) birthInput.value = s.birth_date || '';
+
+  const targetWeightInput = document.getElementById('zenith-settings-target-weight');
+  if (targetWeightInput) targetWeightInput.value = formatWeightValue(s.target_weight_kg);
+
+  const goalInput = document.getElementById('zenith-settings-goal');
+  if (goalInput) goalInput.value = s.goal || '';
+
+  const injuriesInput = document.getElementById('zenith-settings-injuries');
+  if (injuriesInput) injuriesInput.value = s.injuries || '';
+
+  const descInput = document.getElementById('zenith-settings-desc');
+  if (descInput) descInput.value = s.description || '';
+
+  const remindersCb = document.getElementById('zenith-settings-reminders-enabled');
+  if (remindersCb) remindersCb.checked = Boolean(s.internal_reminders_enabled);
+
+  const timeInput = document.getElementById('zenith-settings-reminder-time');
+  if (timeInput) timeInput.value = s.reminder_time || '';
+
+  setCheckedDays('zenith-settings-reminder-days', s.reminder_days);
+}
+
+function setupZenithSettingsForms() {
+  const form = document.getElementById('form-zenith-settings');
+  if (!form) return;
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearFormErrors(form);
+
+    const weight_unit = document.getElementById('zenith-settings-weight-unit')?.value;
+    const distance_unit = document.getElementById('zenith-settings-distance-unit')?.value;
+    const effort_scale = document.getElementById('zenith-settings-effort-scale')?.value;
+
+    const available_days = getCheckedDays('zenith-settings-available-days');
+
+    const heightVal = document.getElementById('zenith-settings-height')?.value;
+    const height_cm = heightVal ? parseFloat(heightVal) : null;
+
+    const birth_date = document.getElementById('zenith-settings-birth-date')?.value || null;
+
+    const rawTargetWeight = document.getElementById('zenith-settings-target-weight')?.value;
+    const target_weight_kg = parseWeight(rawTargetWeight);
+
+    const goal = document.getElementById('zenith-settings-goal')?.value.trim() || null;
+    const injuries = document.getElementById('zenith-settings-injuries')?.value.trim() || null;
+    const description = document.getElementById('zenith-settings-desc')?.value.trim() || null;
+
+    const internal_reminders_enabled = Boolean(document.getElementById('zenith-settings-reminders-enabled')?.checked);
+    const reminder_time = document.getElementById('zenith-settings-reminder-time')?.value || null;
+    const reminder_days = getCheckedDays('zenith-settings-reminder-days');
+
+    const payload = {
+      weight_unit,
+      distance_unit,
+      available_days,
+      height_cm,
+      birth_date,
+      target_weight_kg,
+      goal,
+      injuries,
+      description,
+      effort_scale,
+      internal_reminders_enabled,
+      reminder_time,
+      reminder_days,
+    };
+
+    const res = await apiFetch('/api/v1/zenith/settings', {
+      method: 'PUT',
+      body: payload,
+    });
+
+    if (res.ok) {
+      showAlert('success', 'Ajustes de Zenith guardados correctamente.');
+      loadZenithSettings();
+    } else if (res.status === 422) {
+      setFormErrors(form, res.data?.errors);
+    }
+  });
+}
+
+// -----------------------------------------------------------------------------
+// Zenith: Plan semanal
+// -----------------------------------------------------------------------------
+
+let zenithRoutinesPlanCache = [];
+let zenithPlanData = null;
+
+async function loadZenithRoutinesForPlan() {
+  const res = await apiFetch('/api/v1/zenith/routines?status=active');
+  if (res.ok && Array.isArray(res.data?.data)) {
+    zenithRoutinesPlanCache = res.data.data;
+  }
+}
+
+async function loadZenithPlanDay() {
+  const dateEl = document.getElementById('zenith-plan-day-date');
+  const routineEl = document.getElementById('zenith-plan-day-routine');
+  const statusEl = document.getElementById('zenith-plan-day-status');
+  if (!dateEl || !routineEl || !statusEl) return;
+
+  dateEl.textContent = '—';
+  routineEl.textContent = 'Cargando...';
+  clearNode(statusEl);
+
+  const res = await apiFetch('/api/v1/zenith/plan/day');
+  if (res.status === 403) {
+    routineEl.textContent = 'Zenith no activado';
+    statusEl.appendChild(createBadge('warning', 'No disponible'));
+    return;
+  }
+  if (!res.ok || !res.data?.data) {
+    routineEl.textContent = 'Error al cargar';
+    statusEl.appendChild(createBadge('deleted', 'Error'));
+    return;
+  }
+
+  const d = res.data.data;
+  dateEl.textContent = d.date || getLocalDateString();
+  routineEl.textContent = d.routine ? d.routine.name : 'Descanso';
+  clearNode(statusEl);
+  statusEl.appendChild(createBadge(d.completed ? 'active' : 'outline', d.completed ? 'Completado' : 'Pendiente'));
+}
+
+async function loadZenithPlanTemplates() {
+  const tbody = document.getElementById('tbody-zenith-plan-templates');
+  if (!tbody) return;
+
+  clearNode(tbody);
+  tbody.appendChild(
+    el('tr', {
+      children: [el('td', { attrs: { colspan: '4' }, text: 'Cargando plantillas...' })],
+    })
+  );
+
+  const res = await apiFetch('/api/v1/zenith/plan-templates');
+  clearNode(tbody);
+
+  if (res.status === 403) {
+    tbody.appendChild(
+      el('tr', {
+        children: [
+          el('td', {
+            attrs: { colspan: '4' },
+            className: 'text-warning',
+            text: 'Esta cuenta no tiene Zenith activado.',
+          }),
+        ],
+      })
+    );
+    return;
+  }
+
+  if (!res.ok || !Array.isArray(res.data?.data)) {
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '4' }, text: 'Error al cargar las plantillas.' })],
+      })
+    );
+    return;
+  }
+
+  const templates = res.data.data;
+  if (templates.length === 0) {
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '4' }, text: 'No hay plantillas guardadas.' })],
+      })
+    );
+    return;
+  }
+
+  templates.forEach((tmpl) => {
+    const tr = el('tr');
+    const tdName = el('td', {
+      children: [
+        el('strong', { text: tmpl.name }),
+        el('div', { className: 'text-xs text-muted font-mono', text: `ID: ${tmpl.id}` }),
+      ],
+    });
+    const tdWeeks = el('td', { text: String(tmpl.weeks_count ?? 1) });
+    const tdDays = el('td', { text: String(tmpl.assigned_days_count ?? 0) });
+
+    const tdActions = el('td', { className: 'text-right' });
+    const actionsWrapper = el('div', { className: 'table-actions' });
+
+    const btnApply = el('button', {
+      className: 'btn btn-xs btn-outline',
+      text: 'Aplicar',
+      attrs: { type: 'button' },
+    });
+    btnApply.addEventListener('click', async () => {
+      if (!confirm(`¿Aplicar la plantilla "${tmpl.name}" al plan semanal vigente?`)) return;
+      const r = await apiFetch(`/api/v1/zenith/plan-templates/${tmpl.id}/apply`, {
+        method: 'POST',
+      });
+      if (r.ok) {
+        showAlert('success', `Plantilla "${tmpl.name}" aplicada al plan semanal.`);
+        loadZenithPlan();
+      }
+    });
+    actionsWrapper.appendChild(btnApply);
+
+    const btnDelete = el('button', {
+      className: 'btn btn-xs btn-danger-outline',
+      text: 'Eliminar',
+      attrs: { type: 'button' },
+    });
+    btnDelete.addEventListener('click', async () => {
+      if (!confirm(`¿Eliminar la plantilla "${tmpl.name}"?`)) return;
+      const r = await apiFetch(`/api/v1/zenith/plan-templates/${tmpl.id}`, {
+        method: 'DELETE',
+      });
+      if (r.ok || r.status === 204) {
+        showAlert('info', `Plantilla "${tmpl.name}" eliminada.`);
+        loadZenithPlanTemplates();
+      }
+    });
+    actionsWrapper.appendChild(btnDelete);
+
+    tdActions.appendChild(actionsWrapper);
+
+    tr.appendChild(tdName);
+    tr.appendChild(tdWeeks);
+    tr.appendChild(tdDays);
+    tr.appendChild(tdActions);
+    tbody.appendChild(tr);
+  });
+}
+
+function updateZenithPlanManualActiveWeekOptions(weeksCount, selectedVal) {
+  const select = document.getElementById('zenith-plan-manual-active-week');
+  if (!select) return;
+
+  clearNode(select);
+  const optAuto = el('option', { attrs: { value: '' }, text: 'Automática' });
+  select.appendChild(optAuto);
+
+  for (let i = 0; i < weeksCount; i++) {
+    const opt = el('option', { attrs: { value: String(i) }, text: `Semana ${i + 1}` });
+    if (selectedVal !== null && selectedVal !== undefined && String(selectedVal) === String(i)) {
+      opt.selected = true;
+    }
+    select.appendChild(opt);
+  }
+}
+
+function renderZenithPlanWeeksTable() {
+  const tbody = document.getElementById('tbody-zenith-plan-weeks');
+  if (!tbody) return;
+
+  clearNode(tbody);
+
+  const weeksCount = parseInt(document.getElementById('zenith-plan-weeks-count')?.value, 10) || 1;
+  const activeWeekIndex = zenithPlanData?.active_week_index ?? 0;
+  const dayKeys = ['1', '2', '3', '4', '5', '6', '0'];
+
+  for (let w = 0; w < weeksCount; w++) {
+    const tr = el('tr');
+    const isActive = w === activeWeekIndex;
+    if (isActive) {
+      tr.classList.add('plan-active-week-row');
+    }
+
+    const tdWeekChildren = [el('strong', { text: `Semana ${w + 1}` })];
+    if (isActive) {
+      tdWeekChildren.push(el('div', { className: 'badge badge-active text-xs mt-1', text: 'Activa' }));
+    }
+    const tdWeek = el('td', { children: tdWeekChildren });
+    tr.appendChild(tdWeek);
+
+    dayKeys.forEach((k) => {
+      const td = el('td');
+      const select = el('select', {
+        className: 'form-control form-control-sm zenith-plan-day-select',
+        attrs: { 'data-week-idx': String(w), 'data-day-key': k },
+      });
+
+      const optRest = el('option', { attrs: { value: '' }, text: 'Descanso' });
+      select.appendChild(optRest);
+
+      const currentVal = zenithPlanData?.weeks?.[w]?.[k];
+      const currentId = currentVal ? (typeof currentVal === 'object' ? currentVal.id : currentVal) : null;
+
+      zenithRoutinesPlanCache.forEach((rt) => {
+        const opt = el('option', { attrs: { value: rt.id }, text: rt.name });
+        if (currentId && String(rt.id) === String(currentId)) {
+          opt.selected = true;
+        }
+        select.appendChild(opt);
+      });
+
+      if (currentId && !zenithRoutinesPlanCache.some((r) => String(r.id) === String(currentId))) {
+        const fallbackName = typeof currentVal === 'object' && currentVal?.name ? currentVal.name : `Rutina (${currentId})`;
+        const opt = el('option', { attrs: { value: currentId }, text: fallbackName });
+        opt.selected = true;
+        select.appendChild(opt);
+      }
+
+      td.appendChild(select);
+      tr.appendChild(td);
+    });
+
+    tbody.appendChild(tr);
+  }
+}
+
+function syncZenithPlanWeeksFromDOM() {
+  if (!zenithPlanData) zenithPlanData = { weeks: [] };
+  const weeksCount = parseInt(document.getElementById('zenith-plan-weeks-count')?.value, 10) || 1;
+  const newWeeks = [];
+  const tbody = document.getElementById('tbody-zenith-plan-weeks');
+
+  for (let w = 0; w < weeksCount; w++) {
+    const weekObj = {};
+    ['0', '1', '2', '3', '4', '5', '6'].forEach((k) => {
+      const select = tbody?.querySelector(`select[data-week-idx="${w}"][data-day-key="${k}"]`);
+      if (select) {
+        weekObj[k] = select.value || null;
+      } else if (zenithPlanData?.weeks?.[w]?.[k]) {
+        const val = zenithPlanData.weeks[w][k];
+        weekObj[k] = typeof val === 'object' ? val.id : val;
+      } else {
+        weekObj[k] = null;
+      }
+    });
+    newWeeks.push(weekObj);
+  }
+  zenithPlanData.weeks = newWeeks;
+  zenithPlanData.weeks_count = weeksCount;
+}
+
+async function loadZenithPlan() {
+  await loadZenithRoutinesForPlan();
+  loadZenithPlanDay();
+  loadZenithPlanTemplates();
+
+  const res = await apiFetch('/api/v1/zenith/plan');
+  if (res.status === 403) return;
+  if (!res.ok || !res.data?.data) return;
+
+  zenithPlanData = res.data.data;
+
+  const weeksCountInput = document.getElementById('zenith-plan-weeks-count');
+  if (weeksCountInput) weeksCountInput.value = zenithPlanData.weeks_count || 1;
+
+  const startDateInput = document.getElementById('zenith-plan-start-date');
+  if (startDateInput) startDateInput.value = zenithPlanData.start_date || '';
+
+  updateZenithPlanManualActiveWeekOptions(zenithPlanData.weeks_count || 1, zenithPlanData.manual_active_week);
+
+  const activeInfo = document.getElementById('zenith-plan-active-week-info');
+  if (activeInfo) {
+    const activeIdx = (zenithPlanData.active_week_index ?? 0) + 1;
+    const isManual = zenithPlanData.manual_active_week !== null && zenithPlanData.manual_active_week !== undefined;
+    activeInfo.textContent = `Semana activa actual: Semana ${activeIdx} (${isManual ? 'fijada manualmente' : 'automática'})`;
+  }
+
+  renderZenithPlanWeeksTable();
+}
+
+function setupZenithPlanForms() {
+  const form = document.getElementById('form-zenith-plan');
+  if (form) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearFormErrors(form);
+
+      syncZenithPlanWeeksFromDOM();
+
+      const weeks_count = parseInt(document.getElementById('zenith-plan-weeks-count')?.value, 10) || 1;
+      const start_date = document.getElementById('zenith-plan-start-date')?.value || null;
+      const manualSelect = document.getElementById('zenith-plan-manual-active-week')?.value;
+      const manual_active_week = manualSelect !== '' ? parseInt(manualSelect, 10) : null;
+      const weeks = zenithPlanData?.weeks || [];
+
+      const payload = {
+        weeks_count,
+        manual_active_week,
+        weeks,
+      };
+      if (start_date) payload.start_date = start_date;
+
+      const res = await apiFetch('/api/v1/zenith/plan', {
+        method: 'PUT',
+        body: payload,
+      });
+
+      if (res.ok) {
+        showAlert('success', 'Plan semanal guardado correctamente.');
+        loadZenithPlan();
+      } else if (res.status === 422) {
+        setFormErrors(form, res.data?.errors);
+      }
+    });
+  }
+
+  document.getElementById('zenith-plan-weeks-count')?.addEventListener('change', () => {
+    syncZenithPlanWeeksFromDOM();
+    const count = parseInt(document.getElementById('zenith-plan-weeks-count')?.value, 10) || 1;
+    const curManual = document.getElementById('zenith-plan-manual-active-week')?.value;
+    updateZenithPlanManualActiveWeekOptions(count, curManual !== '' ? curManual : null);
+    renderZenithPlanWeeksTable();
+  });
+
+  document.getElementById('btn-zenith-plan-save-as-template')?.addEventListener('click', async () => {
+    const nameInput = document.getElementById('zenith-plan-template-name');
+    const name = nameInput?.value.trim();
+    if (!name) {
+      showAlert('warning', 'Introduce un nombre para la plantilla.');
+      nameInput?.focus();
+      return;
+    }
+
+    const res = await apiFetch('/api/v1/zenith/plan/save-as-template', {
+      method: 'POST',
+      body: { name },
+    });
+
+    if (res.ok || res.status === 201) {
+      showAlert('success', `Plantilla "${name}" guardada correctamente.`);
+      if (nameInput) nameInput.value = '';
+      loadZenithPlanTemplates();
+    } else if (res.status === 422) {
+      showAlert('danger', res.data?.message || 'Error al guardar la plantilla.');
+    }
+  });
+
+  document.getElementById('btn-refresh-zenith-plan')?.addEventListener('click', loadZenithPlan);
+  document.getElementById('btn-refresh-zenith-plan-day')?.addEventListener('click', loadZenithPlanDay);
+  document.getElementById('btn-refresh-zenith-plan-templates')?.addEventListener('click', loadZenithPlanTemplates);
+}
+
+// -----------------------------------------------------------------------------
+// Zenith: Racha y justificantes
+// -----------------------------------------------------------------------------
+
+const ZENITH_STREAK_DAY_NAMES = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+const ZENITH_PROTECTION_REASONS = {
+  sick: 'Enfermedad',
+  vacation: 'Vacaciones',
+  personal: 'Personal',
+  other: 'Otro',
+};
+
+async function loadZenithStreak() {
+  const currentDaysEl = document.getElementById('zenith-streak-current-days');
+  const currentWeeksEl = document.getElementById('zenith-streak-current-weeks');
+  const bestWeeksEl = document.getElementById('zenith-streak-best-weeks');
+  const weeklyGoalEl = document.getElementById('zenith-streak-weekly-goal');
+  const badgeEl = document.getElementById('zenith-streak-week-status-badge');
+  const daysContainer = document.getElementById('zenith-streak-days-container');
+  const doneText = document.getElementById('zenith-streak-done-text');
+  const neededText = document.getElementById('zenith-streak-needed-text');
+  const remainingText = document.getElementById('zenith-streak-remaining-text');
+  const explanationText = document.getElementById('zenith-streak-week-explanation');
+
+  loadZenithStreakProtections();
+
+  const res = await apiFetch('/api/v1/zenith/streak');
+  if (res.status === 403) return;
+  if (!res.ok || !res.data?.data) return;
+
+  const st = res.data.data;
+  if (currentDaysEl) currentDaysEl.textContent = String(st.current_days ?? 0);
+  if (currentWeeksEl) currentWeeksEl.textContent = String(st.current_weeks ?? 0);
+  if (bestWeeksEl) bestWeeksEl.textContent = String(st.best_weeks ?? 0);
+  if (weeklyGoalEl) weeklyGoalEl.textContent = String(st.weekly_goal ?? '—');
+
+  const cw = st.current_week;
+  if (!cw) return;
+
+  if (badgeEl) {
+    clearNode(badgeEl);
+    if (cw.completed) {
+      badgeEl.appendChild(createBadge('active', 'Semana cumplida'));
+    } else if (cw.bridge) {
+      badgeEl.appendChild(createBadge('pending', 'Semana puente'));
+    } else if (!cw.alive) {
+      badgeEl.appendChild(createBadge('deleted', 'Semana no alcanzable'));
+    } else {
+      badgeEl.appendChild(createBadge('outline', 'Semana en curso'));
+    }
+  }
+
+  if (doneText) {
+    clearNode(doneText);
+    doneText.appendChild(el('strong', { text: 'Hechos: ' }));
+    doneText.appendChild(document.createTextNode(`${cw.training_days ?? 0} de ${cw.effective_target ?? st.weekly_goal ?? 0}`));
+  }
+
+  if (neededText) {
+    clearNode(neededText);
+    neededText.appendChild(el('strong', { text: 'Faltan: ' }));
+    neededText.appendChild(document.createTextNode(String(cw.needed ?? 0)));
+  }
+
+  if (remainingText) {
+    clearNode(remainingText);
+    remainingText.appendChild(el('strong', { text: 'Quedan: ' }));
+    remainingText.appendChild(document.createTextNode(`${cw.remaining_days ?? 0} días`));
+  }
+
+  if (explanationText) {
+    if (cw.completed) {
+      explanationText.textContent = 'Objetivo semanal cumplido.';
+    } else if (cw.bridge) {
+      explanationText.textContent = 'Semana cubierta por días protegidos (puente).';
+    } else if (!cw.alive) {
+      explanationText.textContent = 'No quedan días suficientes para alcanzar el objetivo.';
+    } else {
+      explanationText.textContent = 'Semana en juego.';
+    }
+  }
+
+  if (daysContainer) {
+    clearNode(daysContainer);
+    const days = Array.isArray(cw.days) ? cw.days : [];
+    days.forEach((d, idx) => {
+      let stateClass = 'empty';
+      let tagLabel = 'Vacío';
+      if (d.trained) {
+        stateClass = 'trained';
+        tagLabel = 'Entrenado';
+      } else if (d.protected) {
+        stateClass = 'protected';
+        tagLabel = 'Justificado';
+      } else if (d.future) {
+        stateClass = 'future';
+        tagLabel = 'Futuro';
+      }
+
+      const cell = el('div', {
+        className: `streak-day-cell ${stateClass}`,
+        children: [
+          el('div', { className: 'streak-day-name', text: ZENITH_STREAK_DAY_NAMES[idx] || `Día ${idx + 1}` }),
+          el('div', { className: 'streak-day-date', text: d.date || '—' }),
+          el('div', { className: 'streak-day-tag', text: tagLabel }),
+        ],
+      });
+      daysContainer.appendChild(cell);
+    });
+  }
+}
+
+async function loadZenithStreakProtections() {
+  const tbody = document.getElementById('tbody-zenith-streak-protections');
+  if (!tbody) return;
+
+  clearNode(tbody);
+  tbody.appendChild(
+    el('tr', {
+      children: [el('td', { attrs: { colspan: '4' }, text: 'Cargando justificantes...' })],
+    })
+  );
+
+  const from = document.getElementById('filter-zenith-protection-from')?.value || '';
+  const to = document.getElementById('filter-zenith-protection-to')?.value || '';
+  const params = new URLSearchParams();
+  if (from) params.append('from', from);
+  if (to) params.append('to', to);
+
+  const res = await apiFetch(`/api/v1/zenith/streak-protections?${params.toString()}`);
+  clearNode(tbody);
+
+  if (res.status === 403) {
+    tbody.appendChild(
+      el('tr', {
+        children: [
+          el('td', {
+            attrs: { colspan: '4' },
+            className: 'text-warning',
+            text: 'Esta cuenta no tiene Zenith activado.',
+          }),
+        ],
+      })
+    );
+    return;
+  }
+
+  if (!res.ok || !Array.isArray(res.data?.data)) {
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '4' }, text: 'Error al consultar los justificantes.' })],
+      })
+    );
+    return;
+  }
+
+  const list = res.data.data;
+  if (list.length === 0) {
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '4' }, text: 'No hay justificantes registrados.' })],
+      })
+    );
+    return;
+  }
+
+  list.forEach((p) => {
+    const tr = el('tr');
+    const tdDate = el('td', { children: [el('strong', { text: p.date })] });
+    const reasonLabel = ZENITH_PROTECTION_REASONS[p.reason] || p.reason;
+    const tdReason = el('td', { children: [createBadge('pending', reasonLabel)] });
+    const tdNotes = el('td', { text: p.notes || '—' });
+
+    const tdActions = el('td', { className: 'text-right' });
+    const actionsWrapper = el('div', { className: 'table-actions' });
+
+    const btnEdit = el('button', {
+      className: 'btn btn-xs btn-outline',
+      text: 'Editar',
+      attrs: { type: 'button' },
+    });
+    btnEdit.addEventListener('click', () => {
+      const dateInput = document.getElementById('zenith-protection-date');
+      const reasonSelect = document.getElementById('zenith-protection-reason');
+      const notesInput = document.getElementById('zenith-protection-notes');
+      const titleEl = document.getElementById('zenith-streak-protection-title');
+      const cancelBtn = document.getElementById('btn-cancel-zenith-streak-protection');
+
+      if (dateInput) dateInput.value = p.date;
+      if (reasonSelect) reasonSelect.value = p.reason;
+      if (notesInput) notesInput.value = p.notes || '';
+      if (titleEl) titleEl.textContent = `Editar justificante: ${p.date}`;
+      if (cancelBtn) cancelBtn.classList.remove('hidden');
+
+      document.getElementById('card-zenith-streak-protection-form')?.scrollIntoView({ behavior: 'smooth' });
+    });
+    actionsWrapper.appendChild(btnEdit);
+
+    const btnDelete = el('button', {
+      className: 'btn btn-xs btn-danger-outline',
+      text: 'Eliminar',
+      attrs: { type: 'button' },
+    });
+    btnDelete.addEventListener('click', async () => {
+      if (!confirm(`¿Eliminar el justificante del día ${p.date}?`)) return;
+      const r = await apiFetch(`/api/v1/zenith/streak-protections/${p.date}`, {
+        method: 'DELETE',
+      });
+      if (r.ok || r.status === 204) {
+        showAlert('info', `Justificante del día ${p.date} eliminado.`);
+        loadZenithStreak();
+      }
+    });
+    actionsWrapper.appendChild(btnDelete);
+
+    tdActions.appendChild(actionsWrapper);
+
+    tr.appendChild(tdDate);
+    tr.appendChild(tdReason);
+    tr.appendChild(tdNotes);
+    tr.appendChild(tdActions);
+    tbody.appendChild(tr);
+  });
+}
+
+function resetZenithStreakProtectionForm() {
+  const form = document.getElementById('form-zenith-streak-protection');
+  if (form) {
+    form.reset();
+    clearFormErrors(form);
+  }
+  const dateInput = document.getElementById('zenith-protection-date');
+  if (dateInput) dateInput.value = getLocalDateString();
+  const titleEl = document.getElementById('zenith-streak-protection-title');
+  if (titleEl) titleEl.textContent = 'Registrar justificante';
+  const cancelBtn = document.getElementById('btn-cancel-zenith-streak-protection');
+  if (cancelBtn) cancelBtn.classList.add('hidden');
+}
+
+function setupZenithStreakForms() {
+  const dateInput = document.getElementById('zenith-protection-date');
+  if (dateInput && !dateInput.value) {
+    dateInput.value = getLocalDateString();
+  }
+
+  const form = document.getElementById('form-zenith-streak-protection');
+  if (form) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      clearFormErrors(form);
+
+      const date = document.getElementById('zenith-protection-date')?.value.trim();
+      const reason = document.getElementById('zenith-protection-reason')?.value;
+      const notes = document.getElementById('zenith-protection-notes')?.value.trim() || null;
+
+      if (!date) {
+        setFormErrors(form, { date: ['Selecciona una fecha válida.'] });
+        return;
+      }
+
+      const res = await apiFetch(`/api/v1/zenith/streak-protections/${date}`, {
+        method: 'PUT',
+        body: { reason, notes },
+      });
+
+      if (res.ok) {
+        showAlert('success', `Justificante para el día ${date} guardado.`);
+        resetZenithStreakProtectionForm();
+        loadZenithStreak();
+      } else if (res.status === 422) {
+        setFormErrors(form, res.data?.errors);
+      }
+    });
+  }
+
+  document.getElementById('btn-cancel-zenith-streak-protection')?.addEventListener('click', resetZenithStreakProtectionForm);
+  document.getElementById('btn-refresh-zenith-streak')?.addEventListener('click', loadZenithStreak);
+  document.getElementById('btn-refresh-zenith-streak-protections')?.addEventListener('click', loadZenithStreakProtections);
+
+  document.getElementById('form-filter-zenith-streak-protections')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    loadZenithStreakProtections();
+  });
+  document.getElementById('btn-reset-zenith-protection-filter')?.addEventListener('click', () => {
+    document.getElementById('form-filter-zenith-streak-protections')?.reset();
+    loadZenithStreakProtections();
+  });
+}
+
+// -----------------------------------------------------------------------------
+// Zenith: Logros
+// -----------------------------------------------------------------------------
+
+function formatZenithAchievementMetricValue(metric, val) {
+  if (val === null || val === undefined) return '—';
+  if (metric === 'max_session_volume_kg' || metric === 'max_weight_lifted_kg') {
+    return formatWeight(val);
+  }
+  if (metric === 'weekly_streak_best') {
+    return `${val} semanas`;
+  }
+  return String(val);
+}
+
+function renderZenithAchievementsTable(achievements) {
+  const tbody = document.getElementById('tbody-zenith-achievements');
+  if (!tbody) return;
+
+  clearNode(tbody);
+
+  if (!Array.isArray(achievements) || achievements.length === 0) {
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '5' }, text: 'No hay logros disponibles.' })],
+      })
+    );
+    return;
+  }
+
+  achievements.forEach((ach) => {
+    const tr = el('tr');
+
+    const tdName = el('td', {
+      children: [
+        el('strong', { text: ach.name || ach.code }),
+        el('div', { className: 'text-xs text-muted font-mono', text: `Código: ${ach.code}` }),
+      ],
+    });
+
+    const tdValue = el('td', {
+      text: formatZenithAchievementMetricValue(ach.metric, ach.value),
+    });
+
+    const totalTiers = Array.isArray(ach.tiers) ? ach.tiers.length : 0;
+    const currentLevel = ach.level ?? 0;
+    const tdLevel = el('td', {
+      children: [
+        el('div', { text: `${currentLevel} / ${totalTiers} niveles` }),
+        currentLevel > 0
+          ? createBadge('active', `Nivel ${currentLevel}`)
+          : createBadge('outline', 'Sin desbloquear'),
+      ],
+    });
+
+    const tdNextTier = el('td', {
+      text: ach.next_tier !== null && ach.next_tier !== undefined ? String(ach.next_tier) : 'Completado',
+    });
+
+    const unlockedList = Array.isArray(ach.unlocked) ? ach.unlocked : [];
+    const tdUnlockedChildren = [];
+    if (unlockedList.length === 0) {
+      tdUnlockedChildren.push(el('span', { className: 'text-muted text-xs', text: 'Ninguno' }));
+    } else {
+      unlockedList.forEach((u) => {
+        tdUnlockedChildren.push(
+          el('div', {
+            className: 'text-xs mb-1',
+            text: `Nivel ${u.level} (umbral ${u.tier}): ${formatDate(u.achieved_at)}`,
+          })
+        );
+      });
+    }
+    const tdUnlocked = el('td', { children: tdUnlockedChildren });
+
+    tr.appendChild(tdName);
+    tr.appendChild(tdValue);
+    tr.appendChild(tdLevel);
+    tr.appendChild(tdNextTier);
+    tr.appendChild(tdUnlocked);
+    tbody.appendChild(tr);
+  });
+}
+
+async function loadZenithAchievements() {
+  const tbody = document.getElementById('tbody-zenith-achievements');
+  if (!tbody) return;
+
+  clearNode(tbody);
+  tbody.appendChild(
+    el('tr', {
+      children: [el('td', { attrs: { colspan: '5' }, text: 'Cargando logros...' })],
+    })
+  );
+
+  const res = await apiFetch('/api/v1/zenith/achievements');
+  clearNode(tbody);
+
+  if (res.status === 403) {
+    tbody.appendChild(
+      el('tr', {
+        children: [
+          el('td', {
+            attrs: { colspan: '5' },
+            className: 'text-warning',
+            text: 'Esta cuenta no tiene Zenith activado.',
+          }),
+        ],
+      })
+    );
+    return;
+  }
+
+  if (!res.ok || !Array.isArray(res.data?.data)) {
+    tbody.appendChild(
+      el('tr', {
+        children: [el('td', { attrs: { colspan: '5' }, text: 'Error al cargar los logros.' })],
+      })
+    );
+    return;
+  }
+
+  renderZenithAchievementsTable(res.data.data);
+}
+
+function setupZenithAchievementsForms() {
+  document.getElementById('btn-sync-zenith-achievements')?.addEventListener('click', async () => {
+    const res = await apiFetch('/api/v1/zenith/achievements/sync', {
+      method: 'POST',
+    });
+
+    if (res.ok) {
+      const newlyUnlocked = res.data?.meta?.newly_unlocked;
+      const banner = document.getElementById('zenith-achievements-newly-unlocked');
+
+      if (Array.isArray(newlyUnlocked) && newlyUnlocked.length > 0) {
+        const descList = newlyUnlocked.map((u) => `${u.code} (Nivel ${u.level}, umbral ${u.tier})`).join(', ');
+        showAlert('success', `¡${newlyUnlocked.length} nuevo(s) logro(s) desbloqueado(s)!: ${descList}`);
+        if (banner) {
+          banner.textContent = `¡Logros desbloqueados recientemente!: ${descList}`;
+          banner.classList.remove('hidden');
+        }
+      } else {
+        showAlert('info', 'Comprobación completada. No hay nuevos logros desbloqueados.');
+        if (banner) banner.classList.add('hidden');
+      }
+
+      if (Array.isArray(res.data?.data)) {
+        renderZenithAchievementsTable(res.data.data);
+      } else {
+        loadZenithAchievements();
+      }
+    }
+  });
+
+  document.getElementById('btn-refresh-zenith-achievements')?.addEventListener('click', loadZenithAchievements);
+}
+
+// -----------------------------------------------------------------------------
 // Inicialización y eventos globales
 // -----------------------------------------------------------------------------
 
@@ -6490,6 +10543,63 @@ function setupGlobalEvents() {
   setupFlowtSettingsForm();
   setupFlowtPinForms();
   document.getElementById('btn-refresh-flowt-settings')?.addEventListener('click', loadFlowtSettings);
+
+  // Zenith: Formularios y eventos
+  setupZenithExerciseForms();
+  setupZenithRoutineForms();
+  setupZenithPlanForms();
+  setupZenithStreakForms();
+  setupZenithAchievementsForms();
+  setupZenithWorkoutForms();
+  setupZenithHistoryForms();
+  setupZenithStatsForms();
+  setupZenithBodyWeightForms();
+  setupZenithSettingsForms();
+
+  // Zenith · Ejercicios: Filtros y recarga
+  document.getElementById('form-filter-zenith-exercises')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    loadZenithExercises();
+  });
+  document.getElementById('btn-reset-zenith-exercises-filter')?.addEventListener('click', () => {
+    document.getElementById('form-filter-zenith-exercises')?.reset();
+    loadZenithExercises();
+  });
+  document.getElementById('btn-refresh-zenith-exercises')?.addEventListener('click', loadZenithExercises);
+
+  // Zenith · Rutinas: Filtros y recarga
+  document.getElementById('form-filter-zenith-routines')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    loadZenithRoutines();
+  });
+  document.getElementById('btn-refresh-zenith-routines')?.addEventListener('click', loadZenithRoutines);
+
+  // Zenith · Peso: Recarga, filtros y paginación
+  document.getElementById('btn-refresh-zenith-weight-summary')?.addEventListener('click', loadZenithBodyWeightSummary);
+  document.getElementById('form-filter-zenith-body-weight')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    loadZenithBodyWeightList(1);
+  });
+  document.getElementById('btn-reset-zenith-weight-filter')?.addEventListener('click', () => {
+    document.getElementById('form-filter-zenith-body-weight')?.reset();
+    loadZenithBodyWeightList(1);
+  });
+  document.getElementById('btn-refresh-zenith-weight-list')?.addEventListener('click', () => {
+    loadZenithBodyWeightList(state.pagination.zenithBodyWeight.page);
+  });
+  document.getElementById('zenith-weight-prev-btn')?.addEventListener('click', () => {
+    if (state.pagination.zenithBodyWeight.page > 1) {
+      loadZenithBodyWeightList(state.pagination.zenithBodyWeight.page - 1);
+    }
+  });
+  document.getElementById('zenith-weight-next-btn')?.addEventListener('click', () => {
+    if (state.pagination.zenithBodyWeight.page < state.pagination.zenithBodyWeight.lastPage) {
+      loadZenithBodyWeightList(state.pagination.zenithBodyWeight.page + 1);
+    }
+  });
+
+  // Zenith · Ajustes: Recarga
+  document.getElementById('btn-refresh-zenith-settings')?.addEventListener('click', loadZenithSettings);
 }
 
 // Arranque de la aplicación

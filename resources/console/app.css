@@ -1307,6 +1307,27 @@ body {
 
 .flowt-total-balance {
   font-size: 18px;
+   Zenith: Estilos para huecos, opciones, series y casillas
+   -------------------------------------------------------------------------- */
+.slot-card {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 6px;
+  padding: 16px;
+  background-color: var(--color-surface-hover);
+  margin-bottom: 14px;
+}
+
+.slot-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.slot-title {
+  font-size: 13px;
   font-weight: 700;
   color: var(--color-text-main);
 }
@@ -1383,4 +1404,161 @@ input[type="color"].form-control {
 }
 
 
+.slot-options-container {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.slot-option-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.days-checkbox-group {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.checkbox-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--color-text-main);
+}
+
+/* --------------------------------------------------------------------------
+   Zenith: Entrenamientos, series, descensos y marcas
+   -------------------------------------------------------------------------- */
+.workout-exercise-card {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 6px;
+  padding: 16px;
+  background-color: var(--color-surface-hover);
+  margin-bottom: 16px;
+}
+
+.workout-exercise-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.workout-drops-box {
+  background-color: var(--color-surface);
+  border: 1px dashed var(--color-border);
+  border-radius: 4px;
+  padding: 8px 12px;
+  margin-top: 6px;
+  margin-bottom: 6px;
+}
+
+.workout-drop-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.workout-last-time-box {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 4px;
+  background-color: var(--color-bg);
+  border: 1px solid var(--color-border-subtle);
+}
+
+.pb-summary-card {
+  border: 1px solid var(--color-success-border);
+  background-color: var(--color-success-bg);
+  color: var(--color-success-text);
+  border-radius: 6px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+}
+
+/* --------------------------------------------------------------------------
+   Zenith: Plan semanal, Racha y Logros
+   -------------------------------------------------------------------------- */
+.plan-active-week-row {
+  background-color: var(--color-primary-light);
+}
+
+.table tbody tr.plan-active-week-row:hover {
+  background-color: var(--color-primary-light);
+}
+
+.streak-days-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+}
+
+@media (max-width: 900px) {
+  .streak-days-grid {
+    grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+  }
+}
+
+.streak-day-cell {
+  padding: 10px 6px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 6px;
+  background-color: var(--color-surface);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.streak-day-cell.trained {
+  border-color: var(--color-success-border);
+  background-color: var(--color-success-bg);
+  color: var(--color-success-text);
+}
+
+.streak-day-cell.protected {
+  border-color: var(--color-info-border);
+  background-color: var(--color-info-bg);
+  color: var(--color-info-text);
+}
+
+.streak-day-cell.future {
+  background-color: var(--color-surface-hover);
+  color: var(--color-text-muted);
+  opacity: 0.7;
+}
+
+.streak-day-cell.empty {
+  border-color: var(--color-danger-border);
+  background-color: var(--color-danger-bg);
+  color: var(--color-danger-text);
+}
+
+.streak-day-name {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.streak-day-date {
+  font-size: 11px;
+  font-family: var(--font-mono);
+}
+
+.streak-day-tag {
+  font-size: 10px;
+  font-weight: 600;
+  margin-top: 4px;
+}
 

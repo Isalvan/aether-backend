@@ -25,3 +25,5 @@ Enlazar en lugar de duplicar especificaciones. Usar enlaces relativos, sin rutas
 El diseño de datos conserva detalles aún no implementados. Verificar el comportamiento de los proyectos fuente antes de fijar importadores. No convertir toda la visión en migraciones de una sola vez.
 - [Flowt: inventario de la aplicación actual y diferencias con el diseño](flowt/inventario-legacy.md)
 - [Flowt: guía de importación repetible desde Firebase](flowt/importacion.md)
+- [Zenith: inventario de la aplicación actual y diferencias con el diseño](zenith/inventario-legacy.md)
+- [Zenith: guía de importación repetible](zenith/importacion.md)

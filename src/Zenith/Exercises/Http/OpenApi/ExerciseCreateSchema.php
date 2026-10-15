@@ -1,0 +1,16 @@
+<?php
+
+namespace Zenith\Exercises\Http\OpenApi;
+
+use OpenApi\Attributes as OA;
+
+#[OA\Schema(
+    schema: 'ZenithExerciseCreate', type: 'object',
+    required: ['name', 'muscle_code', 'equipment_code'],
+    properties: [
+        new OA\Property(property: 'name', type: 'string', minLength: 1, maxLength: 100),
+        new OA\Property(property: 'muscle_code', type: 'string', enum: ['chest', 'back', 'legs', 'shoulders', 'arms', 'core', 'other']),
+        new OA\Property(property: 'equipment_code', type: 'string', enum: ['barbell', 'dumbbell', 'cable', 'machine', 'bodyweight', 'other']),
+    ],
+)]
+class ExerciseCreateSchema {}

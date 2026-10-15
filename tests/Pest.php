@@ -3,6 +3,7 @@
 use Tests\TestCase;
 
 require_once __DIR__.'/Support/FlowtTesting.php';
+require_once __DIR__.'/Support/ZenithTesting.php';
 
 /*
 |--------------------------------------------------------------------------

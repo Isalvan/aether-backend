@@ -1,0 +1,26 @@
+<?php
+
+namespace Zenith\Settings\Http\OpenApi;
+
+use OpenApi\Attributes as OA;
+
+#[OA\Schema(
+    schema: 'ZenithSettings', type: 'object',
+    description: 'Actualización parcial. Solo los campos opcionales de perfil, días y hora admiten null. Los campos desconocidos se ignoran. El objetivo semanal se obtiene del plan activo.',
+    properties: [
+        new OA\Property(property: 'weight_unit', type: 'string', enum: ['kg', 'lb'], default: 'kg', description: 'Preferencia de presentación; los pesos siempre son kg'),
+        new OA\Property(property: 'distance_unit', type: 'string', enum: ['km', 'mi'], default: 'km'),
+        new OA\Property(property: 'available_days', type: 'array', nullable: true, uniqueItems: true, items: new OA\Items(type: 'integer', minimum: 0, maximum: 6), description: '0 domingo; respuesta ordenada'),
+        new OA\Property(property: 'height_cm', type: 'number', nullable: true, minimum: 0, exclusiveMinimum: true, maximum: 300),
+        new OA\Property(property: 'birth_date', type: 'string', format: 'date', nullable: true, description: 'Anterior a hoy local y desde 1900-01-01'),
+        new OA\Property(property: 'target_weight_kg', type: 'number', nullable: true, minimum: 0, exclusiveMinimum: true, maximum: 1000),
+        new OA\Property(property: 'goal', type: 'string', nullable: true, maxLength: 200),
+        new OA\Property(property: 'injuries', type: 'string', nullable: true, maxLength: 2000),
+        new OA\Property(property: 'description', type: 'string', nullable: true, maxLength: 2000),
+        new OA\Property(property: 'effort_scale', type: 'string', enum: ['rpe', 'rir'], default: 'rpe'),
+        new OA\Property(property: 'internal_reminders_enabled', type: 'boolean', default: false),
+        new OA\Property(property: 'reminder_time', type: 'string', nullable: true, pattern: '^(?:[01][0-9]|2[0-3]):[0-5][0-9]$'),
+        new OA\Property(property: 'reminder_days', type: 'array', nullable: true, uniqueItems: true, items: new OA\Items(type: 'integer', minimum: 0, maximum: 6)),
+    ],
+)]
+class SettingsSchema {}

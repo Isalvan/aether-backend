@@ -363,3 +363,13 @@ docker compose -f compose.prod.yml --env-file .env.production exec app \
 ```
 
 El comando es repetible e idempotente, admite simulación reversible (`--dry-run`), depuración de entidades eliminadas (`--prune`), ajustes contables automáticos (`--adjust`) y generación de informes JSON (`--report`). El procedimiento operativo paso a paso, la sintaxis detallada de opciones, códigos de salida y resolución de incidencias se detallan en la [Guía de importación de Flowt](flowt/importacion.md).
+
+### Importador de Zenith (entrega 8.4)
+
+El comando `zenith:import` permite importar y sincronizar de forma repetible los datos de ZenithFit a partir de una exportación JSON generada previamente con `tools/zenith-export/export.mjs`:
+
+```bash
+docker compose exec app php artisan zenith:import /ruta/export.json --user=usuario@ejemplo.com --weight-unit=kg [opciones]
+```
+
+Admite `--dry-run` para simulación, `--prune` para podar entidades desaparecidas y `--report=/ruta/informe.json` para volcar el informe en JSON. La guía completa paso a paso, los requisitos, el formato del fichero, los códigos de salida y la lectura de incidencias se detallan en [guía de importación de Zenith](zenith/importacion.md).

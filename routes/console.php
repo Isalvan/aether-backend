@@ -14,3 +14,4 @@ Schedule::command('aether:notifications:prune')->dailyAt('03:10')->withoutOverla
 // Las bajas programadas de suscripciones pasan a ser efectivas con el cambio de día local de cada usuario:
 // cada cuarto de hora cubre todos los husos (enteros, de media hora y de 45 minutos).
 Schedule::command('flowt:subscriptions:sync')->everyFifteenMinutes()->withoutOverlapping();
+Schedule::command('zenith:compliance:evaluate')->hourly()->withoutOverlapping();

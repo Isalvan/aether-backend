@@ -38,7 +38,9 @@ Un ADR registra contexto, alternativas, decisión y consecuencias. Usar [TEMPLAT
 - [ADR-0007: Libro de movimientos, carteras y categorías de Flowt](0007-flowt-libro-de-movimientos.md) (aceptada, 2026-10-13).
 - [ADR-0008: Deudas entre carteras, subsanar, aportaciones extra y compensaciones de Flowt](0008-flowt-deudas-y-compensaciones.md) (aceptada, 2026-10-13).
 - [ADR-0009: Suscripciones, ajustes y PIN de privacidad de Flowt](0009-flowt-suscripciones-y-ajustes.md) (aceptada, 2026-10-13).
+- [ADR-0010: Catálogo, rutinas y unidades de Zenith](0010-zenith-catalogo-rutinas-y-unidades.md) (aceptada, 2026-10-13).
 - [ADR-0011: Importador repetible de Flowt desde exportación de Firestore](0011-flowt-importador-repetible.md) (aceptada, 2026-10-13).
+- [ADR-0012: Importador repetible de Zenith desde exportación de Firebase](0012-zenith-importador-repetible.md) (aceptada, 2026-10-14).
 - [ADR-0013: Tiempo real con Laravel Reverb](0013-tiempo-real-con-reverb.md) (aceptada, 2026-10-14).
 
 Una propuesta solo pasa a aceptada con evidencia de la decisión del propietario o dentro de una elección técnica rutinaria autorizada y coherente con PROJECT. Citar fecha y motivo; actualizar la especificación afectada. No crear ADR aceptados retroactivamente inventando conversaciones.

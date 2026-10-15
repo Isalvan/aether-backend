@@ -1,0 +1,22 @@
+<?php
+
+namespace Zenith\Workouts\Http\OpenApi;
+
+use OpenApi\Attributes as OA;
+
+#[OA\Schema(
+    schema: 'ZenithCardioReplace', type: 'object',
+    required: ['activity_type', 'duration_seconds', 'started_at', 'version'],
+    properties: [
+        new OA\Property(property: 'activity_type', type: 'string', enum: ['treadmill', 'running', 'cycling', 'stationary_bike', 'rowing', 'elliptical', 'walking', 'other']),
+        new OA\Property(property: 'duration_seconds', type: 'integer', minimum: 1, description: 'Máximo max_workout_hours por 3600 (y 172800 por el esquema).'),
+        new OA\Property(property: 'distance_meters', type: 'integer', nullable: true, minimum: 0, maximum: 2147483647),
+        new OA\Property(property: 'calories', type: 'integer', nullable: true, minimum: 0, maximum: 2147483647),
+        new OA\Property(property: 'average_heart_rate', type: 'integer', nullable: true, minimum: 20, maximum: 260),
+        new OA\Property(property: 'steps', type: 'integer', nullable: true, minimum: 0, maximum: 2147483647),
+        new OA\Property(property: 'started_at', type: 'string', format: 'date-time'),
+        new OA\Property(property: 'notes', type: 'string', nullable: true, maxLength: 5000),
+        new OA\Property(property: 'version', type: 'integer', minimum: 1),
+    ],
+)]
+class CardioReplaceSchema {}

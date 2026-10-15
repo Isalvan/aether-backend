@@ -1,0 +1,188 @@
+<?php
+
+namespace Zenith\Workouts\Http\Controllers;
+
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use OpenApi\Attributes as OA;
+use Platform\Identity\Models\User;
+use Platform\System\Http\Pagination;
+use Zenith\Shared\Http\HandlesZenithExceptions;
+use Zenith\Shared\Http\Validation;
+use Zenith\Workouts\Actions\CancelWorkout;
+use Zenith\Workouts\Actions\CompleteWorkout;
+use Zenith\Workouts\Actions\DeleteWorkout;
+use Zenith\Workouts\Actions\GetCurrentWorkout;
+use Zenith\Workouts\Actions\GetWorkout;
+use Zenith\Workouts\Actions\ListWorkouts;
+use Zenith\Workouts\Actions\LogWorkout;
+use Zenith\Workouts\Actions\ReplaceWorkout;
+use Zenith\Workouts\Actions\SaveCardioWorkout;
+use Zenith\Workouts\Actions\StartWorkout;
+use Zenith\Workouts\Exceptions\WorkoutAlreadyInProgress;
+use Zenith\Workouts\Http\ValidateWorkoutDocument;
+
+#[OA\Tag(name: 'Zenith entrenamientos')]
+class WorkoutController
+{
+    use HandlesZenithExceptions;
+
+    #[OA\Get(path: '/api/v1/zenith/workouts', operationId: 'zenithWorkoutsIndex', tags: ['Zenith entrenamientos'], security: [['sessionCookie' => []]], parameters: [
+        new OA\Parameter(name: 'per_page', in: 'query', schema: new OA\Schema(type: 'integer', minimum: 1, maximum: 100, default: 20)),
+        new OA\Parameter(name: 'page', in: 'query', schema: new OA\Schema(type: 'integer', minimum: 1)),
+        new OA\Parameter(name: 'session_type', in: 'query', schema: new OA\Schema(type: 'string', enum: ['strength', 'cardio'])),
+        new OA\Parameter(name: 'from', in: 'query', schema: new OA\Schema(type: 'string', format: 'date')),
+        new OA\Parameter(name: 'to', in: 'query', schema: new OA\Schema(type: 'string', format: 'date')),
+        new OA\Parameter(name: 'routine_id', in: 'query', schema: new OA\Schema(type: 'string', format: 'uuid')),
+        new OA\Parameter(name: 'exercise_id', in: 'query', schema: new OA\Schema(type: 'string', format: 'uuid')),
+    ], responses: [new OA\Response(response: 200, description: 'Historial completado por fin e id descendentes', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', type: 'array', items: new OA\Items(ref: '#/components/schemas/ZenithWorkoutSummary')), new OA\Property(property: 'meta', ref: '#/components/schemas/PaginationMeta')])), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith'), new OA\Response(response: 422, description: 'Filtros inválidos')])]
+    public function index(Request $request, ListWorkouts $action): JsonResponse
+    {
+        $rules = [
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'], 'page' => ['sometimes', 'integer', 'min:1'],
+            'session_type' => ['sometimes', 'string', 'in:strength,cardio'], 'from' => ['sometimes', 'date_format:Y-m-d'],
+            'to' => ['sometimes', 'date_format:Y-m-d'], 'routine_id' => ['sometimes', 'uuid'], 'exercise_id' => ['sometimes', 'uuid'],
+        ];
+        if ($request->has('from')) {
+            $rules['to'][] = 'after_or_equal:from';
+        }
+        $page = $action->execute((string) $request->user()->getAuthIdentifier(), $request->validate($rules, Validation::messages()));
+
+        return response()->json(['data' => $page->items(), 'meta' => Pagination::meta($page)]);
+    }
+
+    #[OA\Post(path: '/api/v1/zenith/workouts', operationId: 'zenithWorkoutsStart', tags: ['Zenith entrenamientos'], security: [['sessionCookie' => []]], requestBody: new OA\RequestBody(content: new OA\JsonContent(ref: '#/components/schemas/ZenithWorkoutStart')), responses: [new OA\Response(response: 201, description: 'Sesión iniciada', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ZenithWorkout')])), new OA\Response(response: 409, description: 'Sesión ya en curso', content: new OA\JsonContent(ref: '#/components/schemas/ZenithWorkoutConflict')), new OA\Response(response: 422, description: 'Validación'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith')])]
+    public function store(Request $request, StartWorkout $action): JsonResponse|Response
+    {
+        if (is_string($request->input('name'))) {
+            $request->merge(['name' => trim($request->input('name'))]);
+        }
+        $data = $request->validate(['name' => ['sometimes', 'string', 'min:1', 'max:200'], 'routine_id' => ['sometimes', 'nullable', 'uuid'], 'started_at' => ValidateWorkoutDocument::timestamp()], Validation::messages());
+        /** @var User $user */
+        $user = $request->user();
+
+        return $this->respond(function () use ($action, $user, $data): JsonResponse {
+            try {
+                return response()->json(['data' => $action->execute($user, $data)->payload()], 201);
+            } catch (WorkoutAlreadyInProgress $exception) {
+                return response()->json(['message' => $exception->getMessage(), 'data' => ['workout_id' => $exception->workoutId]], 409);
+            }
+        });
+    }
+
+    #[OA\Get(path: '/api/v1/zenith/workouts/current', operationId: 'zenithWorkoutsCurrent', tags: ['Zenith entrenamientos'], security: [['sessionCookie' => []]], responses: [new OA\Response(response: 200, description: 'Sesión en curso o null', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ZenithWorkout', nullable: true)])), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith')])]
+    public function current(Request $request, GetCurrentWorkout $action): JsonResponse
+    {
+        return response()->json(['data' => $action->execute((string) $request->user()->getAuthIdentifier())?->payload()]);
+    }
+
+    #[OA\Get(path: '/api/v1/zenith/workouts/{workout}', operationId: 'zenithWorkoutsShow', tags: ['Zenith entrenamientos'], security: [['sessionCookie' => []]], parameters: [new OA\Parameter(name: 'workout', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))], responses: [new OA\Response(response: 200, description: 'Documento completo', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ZenithWorkout')])), new OA\Response(response: 404, description: 'No encontrado'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith')])]
+    public function show(Request $request, string $workout, GetWorkout $action): JsonResponse|Response
+    {
+        return $this->respond(fn () => response()->json(['data' => $action->execute((string) $request->user()->getAuthIdentifier(), $workout)->payload()]));
+    }
+
+    #[OA\Put(path: '/api/v1/zenith/workouts/{workout}', operationId: 'zenithWorkoutsReplace', tags: ['Zenith entrenamientos'], security: [['sessionCookie' => []]], parameters: [new OA\Parameter(name: 'workout', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))], requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/ZenithWorkoutReplace')), responses: [new OA\Response(response: 200, description: 'Documento guardado y versión incrementada', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ZenithWorkout')])), new OA\Response(response: 409, description: 'Estado o versión incompatible', content: new OA\JsonContent(ref: '#/components/schemas/ZenithWorkoutConflict')), new OA\Response(response: 422, description: 'Validación'), new OA\Response(response: 404, description: 'No encontrado'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith')])]
+    public function replace(Request $request, string $workout, GetWorkout $get, ValidateWorkoutDocument $validate, ReplaceWorkout $action): JsonResponse|Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        return $this->respond(function () use ($request, $workout, $get, $validate, $action, $user): JsonResponse {
+            $get->execute($user->id, $workout);
+
+            return response()->json(['data' => $action->execute($user, $workout, $validate->execute($request, true))->payload()]);
+        });
+    }
+
+    #[OA\Post(path: '/api/v1/zenith/workouts/{workout}/complete', operationId: 'zenithWorkoutsComplete', tags: ['Zenith entrenamientos'], security: [['sessionCookie' => []]], parameters: [new OA\Parameter(name: 'workout', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))], requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/ZenithWorkoutComplete')), responses: [new OA\Response(response: 200, description: 'Completado, con marcas batidas', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ZenithWorkout'), new OA\Property(property: 'meta', type: 'object', properties: [new OA\Property(property: 'personal_bests', type: 'array', items: new OA\Items(ref: '#/components/schemas/ZenithWorkoutPersonalBest'))])])), new OA\Response(response: 409, description: 'Estado o versión incompatible', content: new OA\JsonContent(ref: '#/components/schemas/ZenithWorkoutConflict')), new OA\Response(response: 422, description: 'Validación o sin series completadas'), new OA\Response(response: 404, description: 'No encontrado'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith')])]
+    public function complete(Request $request, string $workout, GetWorkout $get, CompleteWorkout $action): JsonResponse|Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        return $this->respond(function () use ($request, $workout, $get, $action, $user): JsonResponse {
+            $get->execute($user->id, $workout);
+            $data = $request->validate(['version' => ['required', Validation::integer(), 'integer', 'min:1'], 'completed_at' => ValidateWorkoutDocument::timestamp()], Validation::messages());
+            $result = $action->execute($user, $workout, $data);
+
+            return response()->json(['data' => $result['workout']->payload(), 'meta' => ['personal_bests' => $result['personal_bests']]]);
+        });
+    }
+
+    #[OA\Post(path: '/api/v1/zenith/workouts/{workout}/cancel', operationId: 'zenithWorkoutsCancel', tags: ['Zenith entrenamientos'], security: [['sessionCookie' => []]], parameters: [new OA\Parameter(name: 'workout', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))], responses: [new OA\Response(response: 200, description: 'Cancelado', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ZenithWorkout')])), new OA\Response(response: 409, description: 'No está en curso'), new OA\Response(response: 404, description: 'No encontrado'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith')])]
+    public function cancel(Request $request, string $workout, CancelWorkout $action): JsonResponse|Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        return $this->respond(fn () => response()->json(['data' => $action->execute($user, $workout)->payload()]));
+    }
+
+    #[OA\Post(path: '/api/v1/zenith/workouts/log', operationId: 'zenithWorkoutsLog', tags: ['Zenith entrenamientos'], security: [['sessionCookie' => []]], requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/ZenithWorkoutLog')), responses: [new OA\Response(response: 201, description: 'Sesión pasada registrada', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ZenithWorkout')])), new OA\Response(response: 422, description: 'Validación o sin series completadas'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith')])]
+    public function log(Request $request, ValidateWorkoutDocument $validate, LogWorkout $action): JsonResponse|Response
+    {
+        $data = $validate->execute($request, false);
+        /** @var User $user */
+        $user = $request->user();
+
+        return $this->respond(fn () => response()->json(['data' => $action->execute($user, $data)->payload()], 201));
+    }
+
+    #[OA\Post(path: '/api/v1/zenith/workouts/cardio', operationId: 'zenithWorkoutsCardioStore', tags: ['Zenith entrenamientos'], security: [['sessionCookie' => []]], requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/ZenithCardioCreate')), responses: [new OA\Response(response: 201, description: 'Cardio registrado', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ZenithWorkout')])), new OA\Response(response: 422, description: 'Validación'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith')])]
+    public function cardioStore(Request $request, SaveCardioWorkout $action): JsonResponse|Response
+    {
+        $data = $this->validateCardio($request, false);
+        /** @var User $user */
+        $user = $request->user();
+
+        return $this->respond(fn () => response()->json(['data' => $action->execute($user, $data)->payload()], 201));
+    }
+
+    #[OA\Put(path: '/api/v1/zenith/workouts/{workout}/cardio', operationId: 'zenithWorkoutsCardioReplace', tags: ['Zenith entrenamientos'], security: [['sessionCookie' => []]], parameters: [new OA\Parameter(name: 'workout', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))], requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/ZenithCardioReplace')), responses: [new OA\Response(response: 200, description: 'Cardio corregido', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ZenithWorkout')])), new OA\Response(response: 409, description: 'Tipo o versión incompatible', content: new OA\JsonContent(ref: '#/components/schemas/ZenithWorkoutConflict')), new OA\Response(response: 422, description: 'Validación'), new OA\Response(response: 404, description: 'No encontrado'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith')])]
+    public function cardioReplace(Request $request, string $workout, GetWorkout $get, SaveCardioWorkout $action): JsonResponse|Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        return $this->respond(function () use ($request, $workout, $get, $action, $user): JsonResponse {
+            $get->execute($user->id, $workout);
+
+            return response()->json(['data' => $action->execute($user, $this->validateCardio($request, true), $workout)->payload()]);
+        });
+    }
+
+    #[OA\Delete(path: '/api/v1/zenith/workouts/{workout}', operationId: 'zenithWorkoutsDestroy', tags: ['Zenith entrenamientos'], security: [['sessionCookie' => []]], parameters: [new OA\Parameter(name: 'workout', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))], responses: [new OA\Response(response: 204, description: 'Borrado y marcas recalculadas'), new OA\Response(response: 409, description: 'Sesión en curso'), new OA\Response(response: 404, description: 'No encontrado'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith')])]
+    public function destroy(Request $request, string $workout, DeleteWorkout $action): JsonResponse|Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        return $this->respond(function () use ($action, $user, $workout): Response {
+            $action->execute($user, $workout);
+
+            return response()->noContent();
+        });
+    }
+
+    /** @return array<string, mixed> */
+    private function validateCardio(Request $request, bool $replacing): array
+    {
+        $rules = [
+            'activity_type' => ['required', 'string', 'in:'.implode(',', array_keys(config('zenith.cardio_activities')))],
+            'started_at' => ValidateWorkoutDocument::timestamp(true),
+            'duration_seconds' => ['required', Validation::integer(), 'integer', 'min:1', 'max:'.min(172800, (int) config('zenith.max_workout_hours') * 3600)],
+            'average_heart_rate' => ['sometimes', 'nullable', Validation::integer(), 'integer', 'min:20', 'max:260'],
+            'notes' => ['sometimes', 'nullable', 'string', 'max:5000'],
+        ];
+        foreach (['distance_meters', 'calories', 'steps'] as $field) {
+            $rules[$field] = ['sometimes', 'nullable', Validation::integer(), 'integer', 'min:0', 'max:2147483647'];
+        }
+        if ($replacing) {
+            $rules['version'] = ['required', Validation::integer(), 'integer', 'min:1'];
+        }
+
+        return $request->validate($rules, Validation::messages());
+    }
+}

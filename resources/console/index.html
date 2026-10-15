@@ -32,6 +32,17 @@
           <button type="button" class="nav-item" id="nav-item-flowt-subscriptions" data-view="flowt-subscriptions">Flowt · Suscripciones</button>
           <button type="button" class="nav-item" id="nav-item-flowt-settings" data-view="flowt-settings">Flowt · Ajustes</button>
         </div>
+        <div class="nav-group-title">Zenith</div>
+        <button type="button" class="nav-item" data-view="zenith-exercises">Zenith · Ejercicios</button>
+        <button type="button" class="nav-item" data-view="zenith-routines">Zenith · Rutinas</button>
+        <button type="button" class="nav-item" data-view="zenith-plan">Zenith · Plan semanal</button>
+        <button type="button" class="nav-item" data-view="zenith-streak">Zenith · Racha</button>
+        <button type="button" class="nav-item" data-view="zenith-achievements">Zenith · Logros</button>
+        <button type="button" class="nav-item" data-view="zenith-workout">Zenith · Entrenar</button>
+        <button type="button" class="nav-item" data-view="zenith-history">Zenith · Historial</button>
+        <button type="button" class="nav-item" data-view="zenith-stats">Zenith · Marcas y estadísticas</button>
+        <button type="button" class="nav-item" data-view="zenith-body-weight">Zenith · Peso</button>
+        <button type="button" class="nav-item" data-view="zenith-settings">Zenith · Ajustes</button>
 
         <div id="admin-nav-group" class="admin-only hidden">
           <div class="nav-group-title">Administración</div>
@@ -1879,6 +1890,1218 @@
                 <tbody id="tbody-events-failed"></tbody>
               </table>
             </div>
+          </div>
+        </section>
+
+        <!-- VISTA: ZENITH · EJERCICIOS -->
+        <section id="view-zenith-exercises" class="view-section">
+          <!-- Formulario de alta / edición de ejercicio propio -->
+          <div class="card mb-4" id="card-zenith-exercise-form">
+            <div class="card-header flex-between">
+              <div>
+                <h2 id="title-zenith-exercise-form">Nuevo ejercicio propio</h2>
+                <p class="card-desc">Crea un ejercicio personalizado para tu catálogo (POST /api/v1/zenith/exercises).</p>
+              </div>
+              <button type="button" id="btn-cancel-zenith-exercise" class="btn btn-sm btn-outline hidden">Cancelar edición</button>
+            </div>
+            <form id="form-zenith-exercise" class="form-vertical" novalidate>
+              <input type="hidden" id="zenith-exercise-id" value="">
+
+              <div class="grid grid-3">
+                <div class="form-group">
+                  <label for="zenith-exercise-name">Nombre</label>
+                  <input type="text" id="zenith-exercise-name" name="name" class="form-control" placeholder="Ej: Press francés con barra Z" maxlength="100" required>
+                  <div class="field-error" data-error-for="name"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-exercise-muscle">Músculo</label>
+                  <select id="zenith-exercise-muscle" name="muscle_code" class="form-control" required>
+                    <option value="chest">Pecho</option>
+                    <option value="back">Espalda</option>
+                    <option value="legs">Piernas</option>
+                    <option value="shoulders">Hombros</option>
+                    <option value="arms">Brazos</option>
+                    <option value="core">Core</option>
+                    <option value="other">Otro</option>
+                  </select>
+                  <div class="field-error" data-error-for="muscle_code"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-exercise-equipment">Equipamiento</label>
+                  <select id="zenith-exercise-equipment" name="equipment_code" class="form-control" required>
+                    <option value="barbell">Barra</option>
+                    <option value="dumbbell">Mancuerna</option>
+                    <option value="cable">Polea</option>
+                    <option value="machine">Máquina</option>
+                    <option value="bodyweight">Peso corporal</option>
+                    <option value="other">Otro</option>
+                  </select>
+                  <div class="field-error" data-error-for="equipment_code"></div>
+                </div>
+              </div>
+
+              <div class="form-actions">
+                <button type="submit" id="btn-submit-zenith-exercise" class="btn btn-primary">Crear ejercicio</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Catálogo de ejercicios -->
+          <div class="card">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Catálogo de ejercicios</h2>
+                <p class="card-desc">Ejercicios del sistema y propios (GET /api/v1/zenith/exercises).</p>
+              </div>
+              <button type="button" id="btn-refresh-zenith-exercises" class="btn btn-sm btn-outline">Recargar</button>
+            </div>
+
+            <!-- Filtros de catálogo -->
+            <form id="form-filter-zenith-exercises" class="filter-bar">
+              <div class="filter-group">
+                <label for="filter-zenith-exercise-scope">Ámbito</label>
+                <select id="filter-zenith-exercise-scope" class="form-control form-control-sm">
+                  <option value="all">Todos</option>
+                  <option value="system">Del sistema</option>
+                  <option value="custom">Propios</option>
+                </select>
+              </div>
+
+              <div class="filter-group">
+                <label for="filter-zenith-exercise-muscle">Músculo</label>
+                <select id="filter-zenith-exercise-muscle" class="form-control form-control-sm">
+                  <option value="">Todos los músculos</option>
+                  <option value="chest">Pecho</option>
+                  <option value="back">Espalda</option>
+                  <option value="legs">Piernas</option>
+                  <option value="shoulders">Hombros</option>
+                  <option value="arms">Brazos</option>
+                  <option value="core">Core</option>
+                  <option value="other">Otro</option>
+                </select>
+              </div>
+
+              <div class="filter-group">
+                <label for="filter-zenith-exercise-equipment">Equipamiento</label>
+                <select id="filter-zenith-exercise-equipment" class="form-control form-control-sm">
+                  <option value="">Todo el equipamiento</option>
+                  <option value="barbell">Barra</option>
+                  <option value="dumbbell">Mancuerna</option>
+                  <option value="cable">Polea</option>
+                  <option value="machine">Máquina</option>
+                  <option value="bodyweight">Peso corporal</option>
+                  <option value="other">Otro</option>
+                </select>
+              </div>
+
+              <div class="filter-group">
+                <label for="filter-zenith-exercise-status">Estado</label>
+                <select id="filter-zenith-exercise-status" class="form-control form-control-sm">
+                  <option value="active">Activos</option>
+                  <option value="archived">Archivados</option>
+                  <option value="all">Todos</option>
+                </select>
+              </div>
+
+              <div class="filter-group flex-grow">
+                <label for="filter-zenith-exercise-search">Búsqueda por texto</label>
+                <input type="text" id="filter-zenith-exercise-search" class="form-control form-control-sm" placeholder="Buscar por nombre..." maxlength="100">
+              </div>
+
+              <div class="filter-actions">
+                <button type="submit" class="btn btn-sm btn-primary">Filtrar</button>
+                <button type="button" id="btn-reset-zenith-exercises-filter" class="btn btn-sm btn-outline">Limpiar</button>
+              </div>
+            </form>
+
+            <div class="table-responsive">
+              <table class="table" id="table-zenith-exercises">
+                <thead>
+                  <tr>
+                    <th>Nombre</th>
+                    <th>Músculo</th>
+                    <th>Equipamiento</th>
+                    <th>Origen</th>
+                    <th>Estado</th>
+                    <th class="text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-zenith-exercises"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VISTA: ZENITH · RUTINAS -->
+        <section id="view-zenith-routines" class="view-section">
+          <!-- Editor de rutina en la propia vista -->
+          <div class="card mb-4" id="card-zenith-routine-editor">
+            <div class="card-header flex-between">
+              <div>
+                <h2 id="zenith-routine-editor-title">Nueva rutina</h2>
+                <p class="card-desc">Diseña una rutina completa con huecos, opciones de ejercicio y series planificadas.</p>
+              </div>
+              <button type="button" id="btn-cancel-zenith-routine" class="btn btn-sm btn-outline">Limpiar editor</button>
+            </div>
+            <form id="form-zenith-routine" class="form-vertical" novalidate>
+              <input type="hidden" id="zenith-routine-id" value="">
+              <input type="hidden" id="zenith-routine-version" value="">
+
+              <div class="grid grid-2">
+                <div class="form-group">
+                  <label for="zenith-routine-name">Nombre de la rutina</label>
+                  <input type="text" id="zenith-routine-name" name="name" class="form-control" placeholder="Ej: Torso Fuerza" maxlength="160" required>
+                  <div class="field-error" data-error-for="name"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-routine-notes">Notas generales</label>
+                  <textarea id="zenith-routine-notes" name="notes" class="form-control" rows="2" placeholder="Indicaciones, tiempos o enfoque de la sesión..." maxlength="2000"></textarea>
+                  <div class="field-error" data-error-for="notes"></div>
+                </div>
+              </div>
+
+              <!-- Lista de huecos -->
+              <div class="mt-3">
+                <div class="flex-between mb-2">
+                  <h3 class="text-sm" style="font-weight: 700;">Huecos planificados</h3>
+                  <button type="button" id="btn-zenith-routine-add-slot" class="btn btn-sm btn-outline">Añadir hueco</button>
+                </div>
+                <div id="zenith-routine-slots-container"></div>
+              </div>
+
+              <div class="form-actions mt-4">
+                <button type="submit" id="btn-submit-zenith-routine" class="btn btn-primary">Guardar rutina</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Listado resumen de rutinas -->
+          <div class="card">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Mis rutinas</h2>
+                <p class="card-desc">Resumen del catálogo de rutinas (GET /api/v1/zenith/routines).</p>
+              </div>
+              <button type="button" id="btn-refresh-zenith-routines" class="btn btn-sm btn-outline">Recargar</button>
+            </div>
+
+            <form id="form-filter-zenith-routines" class="filter-bar">
+              <div class="filter-group">
+                <label for="filter-zenith-routine-status">Estado</label>
+                <select id="filter-zenith-routine-status" class="form-control form-control-sm">
+                  <option value="active">Activas</option>
+                  <option value="archived">Archivadas</option>
+                  <option value="all">Todas</option>
+                </select>
+              </div>
+              <div class="filter-actions">
+                <button type="submit" class="btn btn-sm btn-primary">Filtrar</button>
+              </div>
+            </form>
+
+            <div class="table-responsive">
+              <table class="table" id="table-zenith-routines">
+                <thead>
+                  <tr>
+                    <th>Nombre</th>
+                    <th>Huecos</th>
+                    <th>Series</th>
+                    <th>Estado</th>
+                    <th>Versión</th>
+                    <th class="text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-zenith-routines"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VISTA: ZENITH · PLAN SEMANAL -->
+        <section id="view-zenith-plan" class="view-section">
+          <!-- Tarjeta "Hoy" -->
+          <div class="card mb-4" id="card-zenith-plan-day">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Hoy</h2>
+                <p class="card-desc">Planificación para el día de hoy (GET /api/v1/zenith/plan/day).</p>
+              </div>
+              <button type="button" id="btn-refresh-zenith-plan-day" class="btn btn-sm btn-outline">Recargar</button>
+            </div>
+            <div class="events-stats-grid">
+              <div class="events-stat-card">
+                <span class="events-stat-label">Fecha</span>
+                <span id="zenith-plan-day-date" class="events-stat-value text-sm font-mono">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Rutina programada</span>
+                <span id="zenith-plan-day-routine" class="events-stat-value text-sm">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Estado</span>
+                <span id="zenith-plan-day-status" class="events-stat-value text-sm">—</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Editor del Plan Semanal -->
+          <div class="card mb-4" id="card-zenith-plan-editor">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Plan de entrenamiento</h2>
+                <p class="card-desc">Ciclo semanal y asignación de rutinas (GET /api/v1/zenith/plan · PUT /api/v1/zenith/plan).</p>
+              </div>
+              <button type="button" id="btn-refresh-zenith-plan" class="btn btn-sm btn-outline">Recargar plan</button>
+            </div>
+
+            <form id="form-zenith-plan" class="form-vertical" novalidate>
+              <div class="grid grid-3">
+                <div class="form-group">
+                  <label for="zenith-plan-weeks-count">Número de semanas (1–12)</label>
+                  <input type="number" id="zenith-plan-weeks-count" name="weeks_count" class="form-control" min="1" max="12" value="1" required>
+                  <div class="field-error" data-error-for="weeks_count"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-plan-start-date">Fecha de inicio</label>
+                  <input type="date" id="zenith-plan-start-date" name="start_date" class="form-control">
+                  <div class="field-error" data-error-for="start_date"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-plan-manual-active-week">Semana activa</label>
+                  <select id="zenith-plan-manual-active-week" name="manual_active_week" class="form-control">
+                    <option value="">Automática</option>
+                  </select>
+                  <div class="field-error" data-error-for="manual_active_week"></div>
+                </div>
+              </div>
+
+              <!-- Indicador de semana activa actual -->
+              <div id="zenith-plan-active-week-info" class="text-xs text-muted mb-3">Semana activa actual: —</div>
+
+              <!-- Tabla de semanas y días -->
+              <div class="table-responsive">
+                <table class="table" id="table-zenith-plan-weeks">
+                  <thead>
+                    <tr>
+                      <th style="width: 110px;">Semana</th>
+                      <th>Lunes</th>
+                      <th>Martes</th>
+                      <th>Miércoles</th>
+                      <th>Jueves</th>
+                      <th>Viernes</th>
+                      <th>Sábado</th>
+                      <th>Domingo</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-zenith-plan-weeks"></tbody>
+                </table>
+              </div>
+              <div class="field-error" data-error-for="weeks"></div>
+
+              <div class="form-actions mt-3 flex-between">
+                <button type="submit" id="btn-submit-zenith-plan" class="btn btn-primary">Guardar plan</button>
+                <div class="search-with-btn">
+                  <input type="text" id="zenith-plan-template-name" class="form-control form-control-sm" placeholder="Nombre para la plantilla..." maxlength="160" style="min-width: 220px;">
+                  <button type="button" id="btn-zenith-plan-save-as-template" class="btn btn-outline">Guardar como plantilla</button>
+                </div>
+              </div>
+            </form>
+          </div>
+
+          <!-- Bloque "Plantillas" -->
+          <div class="card" id="card-zenith-plan-templates">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Plantillas de plan</h2>
+                <p class="card-desc">Plantillas guardadas para aplicar al plan vigente (GET /api/v1/zenith/plan-templates).</p>
+              </div>
+              <button type="button" id="btn-refresh-zenith-plan-templates" class="btn btn-sm btn-outline">Recargar plantillas</button>
+            </div>
+
+            <div class="table-responsive">
+              <table class="table" id="table-zenith-plan-templates">
+                <thead>
+                  <tr>
+                    <th>Nombre</th>
+                    <th>Semanas</th>
+                    <th>Días asignados</th>
+                    <th class="text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-zenith-plan-templates"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VISTA: ZENITH · RACHA -->
+        <section id="view-zenith-streak" class="view-section">
+          <!-- Tarjeta con GET /streak -->
+          <div class="card mb-4" id="card-zenith-streak-summary">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Racha de entrenamiento</h2>
+                <p class="card-desc">Estado actual de la racha y semana en curso (GET /api/v1/zenith/streak).</p>
+              </div>
+              <button type="button" id="btn-refresh-zenith-streak" class="btn btn-sm btn-outline">Recargar racha</button>
+            </div>
+
+            <div class="events-stats-grid">
+              <div class="events-stat-card">
+                <span class="events-stat-label">Racha en días</span>
+                <span id="zenith-streak-current-days" class="events-stat-value">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Racha en semanas</span>
+                <span id="zenith-streak-current-weeks" class="events-stat-value">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Mejor racha (semanas)</span>
+                <span id="zenith-streak-best-weeks" class="events-stat-value">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Objetivo semanal</span>
+                <span id="zenith-streak-weekly-goal" class="events-stat-value">—</span>
+              </div>
+            </div>
+
+            <!-- Semana actual: casillas y resumen -->
+            <div class="card p-3 bg-light mt-3">
+              <div class="flex-between mb-2">
+                <h3 class="text-sm" style="font-weight: 700;">Semana actual</h3>
+                <div id="zenith-streak-week-status-badge"></div>
+              </div>
+
+              <!-- 7 casillas de lunes a domingo -->
+              <div id="zenith-streak-days-container" class="streak-days-grid mb-3"></div>
+
+              <!-- Textos de estado: "Hechos X de Y", "Faltan N", "Quedan N días" -->
+              <div class="flex-between text-sm">
+                <div>
+                  <span id="zenith-streak-done-text"><strong>Hechos:</strong> —</span> &nbsp;|&nbsp;
+                  <span id="zenith-streak-needed-text"><strong>Faltan:</strong> —</span> &nbsp;|&nbsp;
+                  <span id="zenith-streak-remaining-text"><strong>Quedan:</strong> —</span>
+                </div>
+                <div id="zenith-streak-week-explanation" class="text-xs text-muted"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-2">
+            <!-- Formulario de justificante -->
+            <div class="card" id="card-zenith-streak-protection-form">
+              <div class="card-header flex-between">
+                <div>
+                  <h2 id="zenith-streak-protection-title">Registrar justificante</h2>
+                  <p class="card-desc">Protege un día sin romper la racha (PUT /api/v1/zenith/streak-protections/{fecha}).</p>
+                </div>
+                <button type="button" id="btn-cancel-zenith-streak-protection" class="btn btn-sm btn-outline hidden">Cancelar edición</button>
+              </div>
+
+              <form id="form-zenith-streak-protection" class="form-vertical" novalidate>
+                <div class="form-group">
+                  <label for="zenith-protection-date">Fecha</label>
+                  <input type="date" id="zenith-protection-date" name="date" class="form-control" required>
+                  <div class="field-error" data-error-for="date"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-protection-reason">Motivo</label>
+                  <select id="zenith-protection-reason" name="reason" class="form-control" required>
+                    <option value="sick">Enfermedad (sick)</option>
+                    <option value="vacation">Vacaciones (vacation)</option>
+                    <option value="personal">Personal (personal)</option>
+                    <option value="other">Otro (other)</option>
+                  </select>
+                  <div class="field-error" data-error-for="reason"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-protection-notes">Nota (opcional, máx 500 caracteres)</label>
+                  <textarea id="zenith-protection-notes" name="notes" class="form-control" rows="3" maxlength="500" placeholder="Motivo o detalle de la protección..."></textarea>
+                  <div class="field-error" data-error-for="notes"></div>
+                </div>
+
+                <div class="form-actions">
+                  <button type="submit" id="btn-submit-zenith-streak-protection" class="btn btn-primary">Guardar justificante</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Tabla de justificantes -->
+            <div class="card" id="card-zenith-streak-protections-list">
+              <div class="card-header flex-between">
+                <div>
+                  <h2>Justificantes registrados</h2>
+                  <p class="card-desc">Historial de protecciones (GET /api/v1/zenith/streak-protections).</p>
+                </div>
+                <button type="button" id="btn-refresh-zenith-streak-protections" class="btn btn-sm btn-outline">Recargar</button>
+              </div>
+
+              <!-- Filtro de fechas -->
+              <form id="form-filter-zenith-streak-protections" class="filter-bar">
+                <div class="filter-group">
+                  <label for="filter-zenith-protection-from">Desde</label>
+                  <input type="date" id="filter-zenith-protection-from" class="form-control form-control-sm">
+                </div>
+                <div class="filter-group">
+                  <label for="filter-zenith-protection-to">Hasta</label>
+                  <input type="date" id="filter-zenith-protection-to" class="form-control form-control-sm">
+                </div>
+                <div class="filter-actions">
+                  <button type="submit" class="btn btn-sm btn-primary">Filtrar</button>
+                  <button type="button" id="btn-reset-zenith-protection-filter" class="btn btn-sm btn-outline">Limpiar</button>
+                </div>
+              </form>
+
+              <div class="table-responsive">
+                <table class="table" id="table-zenith-streak-protections">
+                  <thead>
+                    <tr>
+                      <th>Fecha</th>
+                      <th>Motivo</th>
+                      <th>Nota</th>
+                      <th class="text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-zenith-streak-protections"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VISTA: ZENITH · LOGROS -->
+        <section id="view-zenith-achievements" class="view-section">
+          <div class="card">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Logros de entrenamiento</h2>
+                <p class="card-desc">Hitos alcanzados a partir del historial (GET /api/v1/zenith/achievements).</p>
+              </div>
+              <div class="form-actions mt-0">
+                <button type="button" id="btn-sync-zenith-achievements" class="btn btn-sm btn-primary">Comprobar logros</button>
+                <button type="button" id="btn-refresh-zenith-achievements" class="btn btn-sm btn-outline">Recargar</button>
+              </div>
+            </div>
+
+            <!-- Contenedor para recién desbloqueados (si hay) -->
+            <div id="zenith-achievements-newly-unlocked" class="alert alert-success hidden"></div>
+
+            <div class="table-responsive">
+              <table class="table" id="table-zenith-achievements">
+                <thead>
+                  <tr>
+                    <th>Logro</th>
+                    <th>Valor actual</th>
+                    <th>Nivel</th>
+                    <th>Siguiente umbral</th>
+                    <th>Niveles guardados</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-zenith-achievements"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VISTA: ZENITH · ENTRENAR -->
+        <section id="view-zenith-workout" class="view-section">
+          <!-- Formulario: Sin sesión en curso (Iniciar entrenamiento) -->
+          <div class="card mb-4 max-w-xl" id="card-zenith-workout-start">
+            <div class="card-header">
+              <h2>Empezar entrenamiento</h2>
+              <p class="card-desc">Inicia una nueva sesión de entrenamiento de fuerza (POST /api/v1/zenith/workouts).</p>
+            </div>
+            <form id="form-zenith-workout-start" class="form-vertical" novalidate>
+              <div class="form-group">
+                <label for="zenith-workout-start-name">Nombre de la sesión (opcional)</label>
+                <input type="text" id="zenith-workout-start-name" name="name" class="form-control" placeholder="Ej: Torso Hipertrofia o dejar en blanco" maxlength="160">
+                <div class="field-error" data-error-for="name"></div>
+              </div>
+
+              <div class="form-group">
+                <label for="zenith-workout-start-routine">Rutina base (opcional)</label>
+                <select id="zenith-workout-start-routine" name="routine_id" class="form-control">
+                  <option value="">-- Sin rutina (sesión libre) --</option>
+                </select>
+                <div class="field-error" data-error-for="routine_id"></div>
+              </div>
+
+              <div class="form-actions">
+                <button type="submit" id="btn-submit-zenith-workout-start" class="btn btn-primary">Empezar entrenamiento</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Resumen de marcas batidas al terminar (meta.personal_bests) -->
+          <div class="card mb-4 hidden" id="card-zenith-workout-pbs">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Marcas personales batidas</h2>
+                <p class="card-desc">Récords superados en la sesión finalizada.</p>
+              </div>
+              <button type="button" id="btn-close-zenith-workout-pbs" class="btn btn-sm btn-outline">Cerrar</button>
+            </div>
+            <div id="zenith-workout-pbs-content"></div>
+          </div>
+
+          <!-- Editor del documento de entrenamiento en curso -->
+          <div class="card mb-4 hidden" id="card-zenith-workout-editor">
+            <div class="card-header flex-between">
+              <div>
+                <h2 id="zenith-workout-editor-title">Entrenamiento en curso</h2>
+                <p class="card-desc">Edición del documento de entrenamiento en curso (PUT /api/v1/zenith/workouts/{id}).</p>
+              </div>
+              <div class="table-actions">
+                <button type="button" id="btn-refresh-zenith-workout" class="btn btn-sm btn-outline">Recargar sesión</button>
+              </div>
+            </div>
+
+            <form id="form-zenith-workout-editor" class="form-vertical" novalidate>
+              <input type="hidden" id="zenith-workout-id" value="">
+              <input type="hidden" id="zenith-workout-version" value="">
+
+              <div class="grid grid-3">
+                <div class="form-group">
+                  <label for="zenith-workout-name">Nombre</label>
+                  <input type="text" id="zenith-workout-name" name="name" class="form-control" maxlength="160" required>
+                  <div class="field-error" data-error-for="name"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-workout-started-at">Hora de inicio</label>
+                  <input type="datetime-local" id="zenith-workout-started-at" name="started_at" class="form-control" required>
+                  <div class="field-error" data-error-for="started_at"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-workout-version-display">Versión</label>
+                  <input type="text" id="zenith-workout-version-display" class="form-control font-mono" readonly>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="zenith-workout-notes">Notas generales</label>
+                <textarea id="zenith-workout-notes" name="notes" class="form-control" rows="2" placeholder="Sensaciones, calentamiento, observaciones..." maxlength="5000"></textarea>
+                <div class="field-error" data-error-for="notes"></div>
+              </div>
+
+              <!-- Lista de ejercicios del entrenamiento -->
+              <div class="mt-4">
+                <div class="flex-between mb-2">
+                  <h3 class="text-sm" style="font-weight: 700;">Ejercicios</h3>
+                  <div class="search-with-btn">
+                    <select id="zenith-workout-add-exercise-select" class="form-control form-control-sm" style="min-width: 220px;">
+                      <option value="">-- Seleccionar ejercicio para añadir --</option>
+                    </select>
+                    <button type="button" id="btn-zenith-workout-add-exercise" class="btn btn-sm btn-outline">+ Añadir ejercicio</button>
+                  </div>
+                </div>
+                <div id="zenith-workout-exercises-container"></div>
+              </div>
+
+              <!-- Botones del documento -->
+              <div class="form-actions mt-4 flex-between">
+                <div class="search-with-btn">
+                  <button type="button" id="btn-zenith-workout-save" class="btn btn-primary">Guardar</button>
+                  <button type="button" id="btn-zenith-workout-complete" class="btn btn-success">Terminar</button>
+                </div>
+                <div>
+                  <button type="button" id="btn-zenith-workout-cancel" class="btn btn-danger-outline">Descartar</button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- VISTA: ZENITH · HISTORIAL -->
+        <section id="view-zenith-history" class="view-section">
+          <!-- Formulario: Registrar cardio -->
+          <div class="card mb-4" id="card-zenith-history-cardio">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Registrar cardio</h2>
+                <p class="card-desc">Registra una sesión de ejercicio cardiovascular (POST /api/v1/zenith/workouts/cardio).</p>
+              </div>
+            </div>
+            <form id="form-zenith-cardio" class="form-vertical" novalidate>
+              <div class="grid grid-3">
+                <div class="form-group">
+                  <label for="zenith-cardio-activity">Actividad</label>
+                  <select id="zenith-cardio-activity" name="activity_type" class="form-control" required>
+                    <option value="treadmill">Cinta</option>
+                    <option value="running">Correr</option>
+                    <option value="cycling">Ciclismo</option>
+                    <option value="stationary_bike">Bici estática</option>
+                    <option value="rowing">Remo</option>
+                    <option value="elliptical">Elíptica</option>
+                    <option value="walking">Caminar</option>
+                    <option value="other">Otro</option>
+                  </select>
+                  <div class="field-error" data-error-for="activity_type"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-cardio-started-at">Fecha y hora de inicio</label>
+                  <input type="datetime-local" id="zenith-cardio-started-at" name="started_at" class="form-control" required>
+                  <div class="field-error" data-error-for="started_at"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-cardio-duration">Duración (minutos)</label>
+                  <input type="number" id="zenith-cardio-duration" name="duration_minutes" class="form-control font-mono" min="1" step="1" placeholder="Ej: 30" required>
+                  <div class="field-error" data-error-for="duration_seconds"></div>
+                </div>
+              </div>
+
+              <div class="grid grid-2">
+                <div class="form-group">
+                  <label for="zenith-cardio-distance">Distancia (km, opcional)</label>
+                  <input type="text" id="zenith-cardio-distance" name="distance_km" class="form-control font-mono" placeholder="Ej: 5,20">
+                  <div class="field-error" data-error-for="distance_meters"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-cardio-calories">Calorías (kcal, opcional)</label>
+                  <input type="number" id="zenith-cardio-calories" name="calories" class="form-control font-mono" min="0" placeholder="Ej: 250">
+                  <div class="field-error" data-error-for="calories"></div>
+                </div>
+              </div>
+
+              <div class="grid grid-2">
+                <div class="form-group">
+                  <label for="zenith-cardio-heart-rate">Pulsaciones medias (ppm, opcional)</label>
+                  <input type="number" id="zenith-cardio-heart-rate" name="average_heart_rate" class="form-control font-mono" min="20" max="260" placeholder="Ej: 145">
+                  <div class="field-error" data-error-for="average_heart_rate"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-cardio-steps">Pasos (opcional)</label>
+                  <input type="number" id="zenith-cardio-steps" name="steps" class="form-control font-mono" min="0" placeholder="Ej: 4500">
+                  <div class="field-error" data-error-for="steps"></div>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="zenith-cardio-notes">Notas (opcional)</label>
+                <textarea id="zenith-cardio-notes" name="notes" class="form-control" rows="2" placeholder="Sensaciones, ritmo, desnivel..." maxlength="1000"></textarea>
+                <div class="field-error" data-error-for="notes"></div>
+              </div>
+
+              <div class="form-actions">
+                <button type="submit" id="btn-submit-zenith-cardio" class="btn btn-primary">Registrar cardio</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Historial de sesiones paginado -->
+          <div class="card mb-4">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Historial de sesiones</h2>
+                <p class="card-desc">Sesiones completadas (GET /api/v1/zenith/workouts).</p>
+              </div>
+              <button type="button" id="btn-refresh-zenith-history" class="btn btn-sm btn-outline">Recargar</button>
+            </div>
+
+            <!-- Filtros de historial -->
+            <form id="form-filter-zenith-history" class="filter-bar">
+              <div class="filter-group">
+                <label for="filter-zenith-history-type">Tipo</label>
+                <select id="filter-zenith-history-type" class="form-control form-control-sm">
+                  <option value="">Todos</option>
+                  <option value="strength">Fuerza</option>
+                  <option value="cardio">Cardio</option>
+                </select>
+              </div>
+
+              <div class="filter-group">
+                <label for="filter-zenith-history-from">Desde</label>
+                <input type="date" id="filter-zenith-history-from" class="form-control form-control-sm">
+              </div>
+
+              <div class="filter-group">
+                <label for="filter-zenith-history-to">Hasta</label>
+                <input type="date" id="filter-zenith-history-to" class="form-control form-control-sm">
+              </div>
+
+              <div class="filter-group flex-grow">
+                <label for="filter-zenith-history-routine">Rutina</label>
+                <select id="filter-zenith-history-routine" class="form-control form-control-sm">
+                  <option value="">Todas las rutinas</option>
+                </select>
+              </div>
+
+              <div class="filter-group flex-grow">
+                <label for="filter-zenith-history-exercise">Ejercicio</label>
+                <select id="filter-zenith-history-exercise" class="form-control form-control-sm">
+                  <option value="">Todos los ejercicios</option>
+                </select>
+              </div>
+
+              <div class="filter-actions">
+                <button type="submit" class="btn btn-sm btn-primary">Filtrar</button>
+                <button type="button" id="btn-reset-zenith-history-filter" class="btn btn-sm btn-outline">Limpiar</button>
+              </div>
+            </form>
+
+            <div class="table-responsive">
+              <table class="table" id="table-zenith-history">
+                <thead>
+                  <tr>
+                    <th>Fecha</th>
+                    <th>Nombre</th>
+                    <th>Tipo</th>
+                    <th>Duración</th>
+                    <th>Volumen</th>
+                    <th>Series</th>
+                    <th>Ejercicios</th>
+                    <th class="text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-zenith-history"></tbody>
+              </table>
+            </div>
+
+            <div class="pagination-bar" id="pagination-zenith-history">
+              <span class="pagination-info" id="zenith-history-page-info">Página 1</span>
+              <div class="pagination-controls">
+                <button type="button" id="zenith-history-prev-btn" class="btn btn-sm btn-outline" disabled>Anterior</button>
+                <button type="button" id="zenith-history-next-btn" class="btn btn-sm btn-outline" disabled>Siguiente</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Panel de solo lectura: Detalle de entrenamiento -->
+          <div class="card mb-4 hidden" id="card-zenith-workout-detail">
+            <div class="card-header flex-between">
+              <div>
+                <h2 id="zenith-workout-detail-title">Detalle de sesión</h2>
+                <p class="card-desc" id="zenith-workout-detail-subtitle">Información completa de la sesión seleccionada (GET /api/v1/zenith/workouts/{id}).</p>
+              </div>
+              <button type="button" id="btn-close-zenith-workout-detail" class="btn btn-sm btn-outline">Cerrar detalle</button>
+            </div>
+            <div id="zenith-workout-detail-body"></div>
+          </div>
+        </section>
+
+        <!-- VISTA: ZENITH · MARCAS Y ESTADÍSTICAS -->
+        <section id="view-zenith-stats" class="view-section">
+          <!-- Tarjeta de resumen estadístico -->
+          <div class="card mb-4" id="card-zenith-stats-summary">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Resumen estadístico</h2>
+                <p class="card-desc">Métricas agregadas del periodo (GET /api/v1/zenith/stats/summary).</p>
+              </div>
+              <button type="button" id="btn-refresh-zenith-stats-summary" class="btn btn-sm btn-outline">Actualizar</button>
+            </div>
+
+            <!-- Selector de rango -->
+            <form id="form-filter-zenith-stats" class="filter-bar">
+              <div class="filter-group">
+                <label for="filter-zenith-stats-from">Desde</label>
+                <input type="date" id="filter-zenith-stats-from" class="form-control form-control-sm">
+              </div>
+              <div class="filter-group">
+                <label for="filter-zenith-stats-to">Hasta</label>
+                <input type="date" id="filter-zenith-stats-to" class="form-control form-control-sm">
+              </div>
+              <div class="filter-actions">
+                <button type="submit" class="btn btn-sm btn-primary">Filtrar</button>
+                <button type="button" id="btn-reset-zenith-stats-filter" class="btn btn-sm btn-outline">Últimos 28 días</button>
+              </div>
+            </form>
+
+            <div class="events-stats-grid">
+              <div class="events-stat-card">
+                <span class="events-stat-label">Sesiones</span>
+                <span id="zenith-stat-workouts" class="events-stat-value">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Días entrenados</span>
+                <span id="zenith-stat-days" class="events-stat-value">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Volumen total</span>
+                <span id="zenith-stat-volume" class="events-stat-value">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Series efectivas</span>
+                <span id="zenith-stat-effective-sets" class="events-stat-value">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Duración total</span>
+                <span id="zenith-stat-duration" class="events-stat-value">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Distancia cardio</span>
+                <span id="zenith-stat-cardio-distance" class="events-stat-value">—</span>
+              </div>
+            </div>
+
+            <div class="grid grid-2 mt-4">
+              <!-- Tabla por músculo -->
+              <div>
+                <h3 class="text-sm mb-2" style="font-weight: 700;">Volumen y series por músculo</h3>
+                <div class="table-responsive">
+                  <table class="table" id="table-zenith-stats-muscles">
+                    <thead>
+                      <tr>
+                        <th>Músculo</th>
+                        <th>Series efectivas</th>
+                        <th>Volumen</th>
+                      </tr>
+                    </thead>
+                    <tbody id="tbody-zenith-stats-muscles"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- Tabla por semana -->
+              <div>
+                <h3 class="text-sm mb-2" style="font-weight: 700;">Evolución por semana</h3>
+                <div class="table-responsive">
+                  <table class="table" id="table-zenith-stats-weeks">
+                    <thead>
+                      <tr>
+                        <th>Semana (lunes)</th>
+                        <th>Sesiones</th>
+                        <th>Días</th>
+                        <th>Volumen</th>
+                      </tr>
+                    </thead>
+                    <tbody id="tbody-zenith-stats-weeks"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Marcas personales -->
+          <div class="card mb-4" id="card-zenith-personal-bests">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Marcas personales</h2>
+                <p class="card-desc">Récords vigentes por ejercicio (GET /api/v1/zenith/personal-bests).</p>
+              </div>
+              <div class="table-actions">
+                <button type="button" id="btn-rebuild-zenith-pbs" class="btn btn-sm btn-outline">Reconstruir marcas</button>
+                <button type="button" id="btn-refresh-zenith-pbs" class="btn btn-sm btn-outline">Recargar</button>
+              </div>
+            </div>
+
+            <!-- Filtro de músculo -->
+            <form id="form-filter-zenith-pbs" class="filter-bar">
+              <div class="filter-group">
+                <label for="filter-zenith-pb-muscle">Músculo</label>
+                <select id="filter-zenith-pb-muscle" class="form-control form-control-sm">
+                  <option value="">Todos los músculos</option>
+                  <option value="chest">Pecho</option>
+                  <option value="back">Espalda</option>
+                  <option value="legs">Piernas</option>
+                  <option value="shoulders">Hombros</option>
+                  <option value="arms">Brazos</option>
+                  <option value="core">Core</option>
+                  <option value="other">Otro</option>
+                </select>
+              </div>
+              <div class="filter-actions">
+                <button type="submit" class="btn btn-sm btn-primary">Filtrar</button>
+                <button type="button" id="btn-reset-zenith-pb-filter" class="btn btn-sm btn-outline">Limpiar</button>
+              </div>
+            </form>
+
+            <div class="table-responsive">
+              <table class="table" id="table-zenith-pbs">
+                <thead>
+                  <tr>
+                    <th>Ejercicio</th>
+                    <th>Peso máx.</th>
+                    <th>Reps</th>
+                    <th>Fecha peso máx.</th>
+                    <th>1RM estimada</th>
+                    <th>Fecha 1RM</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-zenith-pbs"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VISTA: ZENITH · PESO -->
+        <section id="view-zenith-body-weight" class="view-section">
+          <!-- Tarjeta de resumen estadístico -->
+          <div class="card mb-4" id="card-zenith-weight-summary">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Resumen de peso corporal</h2>
+                <p class="card-desc">Métricas y evolución reciente (GET /api/v1/zenith/body-weight/summary).</p>
+              </div>
+              <button type="button" id="btn-refresh-zenith-weight-summary" class="btn btn-sm btn-outline">Actualizar</button>
+            </div>
+
+            <div class="events-stats-grid">
+              <div class="events-stat-card">
+                <span class="events-stat-label">Último</span>
+                <span id="zenith-weight-stat-latest" class="events-stat-value">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Diferencia anterior</span>
+                <span id="zenith-weight-stat-delta" class="events-stat-value">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Días desde último</span>
+                <span id="zenith-weight-stat-days" class="events-stat-value">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Media 7 días</span>
+                <span id="zenith-weight-stat-avg7d" class="events-stat-value">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Diferencia del mes</span>
+                <span id="zenith-weight-stat-month-delta" class="events-stat-value">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Mínimo</span>
+                <span id="zenith-weight-stat-min" class="events-stat-value">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Máximo</span>
+                <span id="zenith-weight-stat-max" class="events-stat-value">—</span>
+              </div>
+              <div class="events-stat-card">
+                <span class="events-stat-label">Objetivo</span>
+                <span id="zenith-weight-stat-target" class="events-stat-value">—</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-2">
+            <!-- Formulario de registro -->
+            <div class="card">
+              <div class="card-header flex-between">
+                <div>
+                  <h2 id="zenith-weight-form-title">Registrar peso corporal</h2>
+                  <p class="card-desc">Una entrada por día local (PUT /api/v1/zenith/body-weight/{fecha}).</p>
+                </div>
+                <button type="button" id="btn-cancel-zenith-weight" class="btn btn-sm btn-outline hidden">Cancelar</button>
+              </div>
+              <form id="form-zenith-body-weight" class="form-vertical" novalidate>
+                <div class="form-group">
+                  <label for="zenith-weight-date">Fecha</label>
+                  <input type="date" id="zenith-weight-date" name="log_date" class="form-control" required>
+                  <div class="field-error" data-error-for="date"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-weight-value">Peso en kg</label>
+                  <input type="text" id="zenith-weight-value" name="weight_kg" class="form-control font-mono" placeholder="Ej: 75,50" required>
+                  <p class="text-xs text-muted mt-1">Acepta coma o punto decimal (máximo dos decimales).</p>
+                  <div class="field-error" data-error-for="weight_kg"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-weight-note">Nota (opcional)</label>
+                  <textarea id="zenith-weight-note" name="note" class="form-control" rows="2" placeholder="En ayunas, hidratación, etc." maxlength="1000"></textarea>
+                  <div class="field-error" data-error-for="note"></div>
+                </div>
+
+                <div class="form-actions">
+                  <button type="submit" id="btn-submit-zenith-weight" class="btn btn-primary">Guardar peso</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Historial paginado -->
+            <div class="card">
+              <div class="card-header flex-between">
+                <div>
+                  <h2>Historial de peso</h2>
+                  <p class="card-desc">Registro histórico ordenado (GET /api/v1/zenith/body-weight).</p>
+                </div>
+                <button type="button" id="btn-refresh-zenith-weight-list" class="btn btn-sm btn-outline">Recargar</button>
+              </div>
+
+              <!-- Filtro de fechas -->
+              <form id="form-filter-zenith-body-weight" class="filter-bar">
+                <div class="filter-group">
+                  <label for="filter-zenith-weight-from">Desde</label>
+                  <input type="date" id="filter-zenith-weight-from" class="form-control form-control-sm">
+                </div>
+                <div class="filter-group">
+                  <label for="filter-zenith-weight-to">Hasta</label>
+                  <input type="date" id="filter-zenith-weight-to" class="form-control form-control-sm">
+                </div>
+                <div class="filter-actions">
+                  <button type="submit" class="btn btn-sm btn-primary">Filtrar</button>
+                  <button type="button" id="btn-reset-zenith-weight-filter" class="btn btn-sm btn-outline">Limpiar</button>
+                </div>
+              </form>
+
+              <div class="table-responsive">
+                <table class="table" id="table-zenith-body-weight">
+                  <thead>
+                    <tr>
+                      <th>Fecha</th>
+                      <th>Peso</th>
+                      <th>Nota</th>
+                      <th class="text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-zenith-body-weight"></tbody>
+                </table>
+              </div>
+
+              <div class="pagination-bar" id="pagination-zenith-body-weight">
+                <span class="pagination-info" id="zenith-weight-page-info">Página 1</span>
+                <div class="pagination-controls">
+                  <button type="button" id="zenith-weight-prev-btn" class="btn btn-sm btn-outline" disabled>Anterior</button>
+                  <button type="button" id="zenith-weight-next-btn" class="btn btn-sm btn-outline" disabled>Siguiente</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VISTA: ZENITH · AJUSTES -->
+        <section id="view-zenith-settings" class="view-section">
+          <div class="card max-w-xl">
+            <div class="card-header flex-between">
+              <div>
+                <h2>Ajustes de Zenith</h2>
+                <p class="card-desc">Parámetros y objetivos de la cuenta (GET /api/v1/zenith/settings · PUT /api/v1/zenith/settings).</p>
+              </div>
+              <button type="button" id="btn-refresh-zenith-settings" class="btn btn-sm btn-outline">Recargar</button>
+            </div>
+
+            <form id="form-zenith-settings" class="form-vertical" novalidate>
+              <div class="grid grid-2">
+                <div class="form-group">
+                  <label for="zenith-settings-weight-unit">Unidad de peso</label>
+                  <select id="zenith-settings-weight-unit" name="weight_unit" class="form-control">
+                    <option value="kg">Kilogramos (kg)</option>
+                    <option value="lb">Libras (lb)</option>
+                  </select>
+                  <div class="field-error" data-error-for="weight_unit"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-settings-distance-unit">Unidad de distancia</label>
+                  <select id="zenith-settings-distance-unit" name="distance_unit" class="form-control">
+                    <option value="km">Kilómetros (km)</option>
+                    <option value="mi">Millas (mi)</option>
+                  </select>
+                  <div class="field-error" data-error-for="distance_unit"></div>
+                </div>
+              </div>
+
+              <div class="grid grid-2">
+                <div class="form-group">
+                  <label for="zenith-settings-effort-scale">Escala de esfuerzo</label>
+                  <select id="zenith-settings-effort-scale" name="effort_scale" class="form-control">
+                    <option value="rpe">RPE (Esfuerzo percibido 1–10)</option>
+                    <option value="rir">RIR (Repeticiones en recámara)</option>
+                  </select>
+                  <div class="field-error" data-error-for="effort_scale"></div>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label>Días disponibles para entrenar</label>
+                <div class="days-checkbox-group" id="zenith-settings-available-days">
+                  <label class="checkbox-inline"><input type="checkbox" value="1"> Lun</label>
+                  <label class="checkbox-inline"><input type="checkbox" value="2"> Mar</label>
+                  <label class="checkbox-inline"><input type="checkbox" value="3"> Mié</label>
+                  <label class="checkbox-inline"><input type="checkbox" value="4"> Jue</label>
+                  <label class="checkbox-inline"><input type="checkbox" value="5"> Vie</label>
+                  <label class="checkbox-inline"><input type="checkbox" value="6"> Sáb</label>
+                  <label class="checkbox-inline"><input type="checkbox" value="0"> Dom</label>
+                </div>
+                <div class="field-error" data-error-for="available_days"></div>
+              </div>
+
+              <div class="grid grid-3">
+                <div class="form-group">
+                  <label for="zenith-settings-height">Altura (cm)</label>
+                  <input type="number" id="zenith-settings-height" name="height_cm" class="form-control" min="0.1" max="300" step="0.1" placeholder="Ej: 175.5">
+                  <div class="field-error" data-error-for="height_cm"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-settings-birth-date">Fecha de nacimiento</label>
+                  <input type="date" id="zenith-settings-birth-date" name="birth_date" class="form-control">
+                  <div class="field-error" data-error-for="birth_date"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-settings-target-weight">Peso objetivo (kg)</label>
+                  <input type="text" id="zenith-settings-target-weight" name="target_weight_kg" class="form-control font-mono" placeholder="Ej: 75,00">
+                  <div class="field-error" data-error-for="target_weight_kg"></div>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="zenith-settings-goal">Objetivo principal</label>
+                <input type="text" id="zenith-settings-goal" name="goal" class="form-control" placeholder="Ej: Ganancia de masa muscular y fuerza" maxlength="200">
+                <div class="field-error" data-error-for="goal"></div>
+              </div>
+
+              <div class="form-group">
+                <label for="zenith-settings-injuries">Lesiones o limitaciones</label>
+                <textarea id="zenith-settings-injuries" name="injuries" class="form-control" rows="2" placeholder="Molestias en hombro derecho, evitar press banca plano..." maxlength="2000"></textarea>
+                <div class="field-error" data-error-for="injuries"></div>
+              </div>
+
+              <div class="form-group">
+                <label for="zenith-settings-desc">Descripción o notas</label>
+                <textarea id="zenith-settings-desc" name="description" class="form-control" rows="2" placeholder="Experiencia, equipo disponible, etc." maxlength="2000"></textarea>
+                <div class="field-error" data-error-for="description"></div>
+              </div>
+
+              <div class="card p-3 mb-3 bg-light">
+                <h3 class="text-sm mb-2" style="font-weight: 700;">Recordatorios internos</h3>
+
+                <div class="form-group flex-align-center mb-3">
+                  <label class="checkbox-label mt-0" for="zenith-settings-reminders-enabled">
+                    <input type="checkbox" id="zenith-settings-reminders-enabled" name="internal_reminders_enabled">
+                    <span>Activar recordatorios internos de entrenamiento</span>
+                  </label>
+                  <div class="field-error" data-error-for="internal_reminders_enabled"></div>
+                </div>
+
+                <div class="form-group">
+                  <label for="zenith-settings-reminder-time">Hora del recordatorio (HH:MM)</label>
+                  <input type="time" id="zenith-settings-reminder-time" name="reminder_time" class="form-control" style="max-width: 160px;">
+                  <div class="field-error" data-error-for="reminder_time"></div>
+                </div>
+
+                <div class="form-group">
+                  <label>Días de recordatorio</label>
+                  <div class="days-checkbox-group" id="zenith-settings-reminder-days">
+                    <label class="checkbox-inline"><input type="checkbox" value="1"> Lun</label>
+                    <label class="checkbox-inline"><input type="checkbox" value="2"> Mar</label>
+                    <label class="checkbox-inline"><input type="checkbox" value="3"> Mié</label>
+                    <label class="checkbox-inline"><input type="checkbox" value="4"> Jue</label>
+                    <label class="checkbox-inline"><input type="checkbox" value="5"> Vie</label>
+                    <label class="checkbox-inline"><input type="checkbox" value="6"> Sáb</label>
+                    <label class="checkbox-inline"><input type="checkbox" value="0"> Dom</label>
+                  </div>
+                  <div class="field-error" data-error-for="reminder_days"></div>
+                </div>
+              </div>
+
+              <div class="form-actions">
+                <button type="submit" id="btn-submit-zenith-settings" class="btn btn-primary">Guardar ajustes</button>
+              </div>
+            </form>
           </div>
         </section>
 
