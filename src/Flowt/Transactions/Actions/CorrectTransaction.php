@@ -2,7 +2,9 @@
 
 namespace Flowt\Transactions\Actions;
 
+use Flowt\Penalties\Models\PenaltyTransaction;
 use Flowt\Transactions\Exceptions\CorrectionHasCompensations;
+use Flowt\Transactions\Exceptions\TransactionHasPenalty;
 use Flowt\Transactions\Exceptions\TransactionNotPosted;
 use Flowt\Transactions\Exceptions\TransactionVoided;
 use Flowt\Transactions\Models\Transaction;
@@ -32,6 +34,9 @@ class CorrectTransaction
             }
             if ($original->status !== Transaction::STATUS_POSTED) {
                 throw new TransactionNotPosted;
+            }
+            if (PenaltyTransaction::query()->where('user_id', $actor->id)->where('transaction_id', $original->id)->exists()) {
+                throw new TransactionHasPenalty;
             }
             $compensations = $this->compensations->forTransactions($actor->id, [$original]);
             if ($compensations[$original->id]['compensations'] !== []) {

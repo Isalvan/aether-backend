@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use Flowt\Contracts\WalletDirectory;
+use Flowt\Wallets\EloquentWalletDirectory;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
@@ -13,7 +15,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(WalletDirectory::class, EloquentWalletDirectory::class);
     }
 
     /**

@@ -4399,6 +4399,192 @@ Las definiciones y niveles residen en `config/zenith.php`:
 
 ---
 
+## Automation
+
+Módulo de reglas y ejecuciones de automatización de la cuenta autenticada (Fase 9.2 y 9.3, ADR-0014). Todos los endpoints se encuentran bajo el prefijo `/api/v1/automation` (`routes/automation.php`).
+
+### Requisitos de acceso y autorización
+
+Todas las rutas bajo `/api/v1/automation` aplican los siguientes middleware del framework y de plataforma:
+- `web`: gestión de cookies de sesión seguras y protección CSRF.
+- `account.session`: verificación de sesión activa, cuenta activa e integridad de `session_version`.
+- `auth:sanctum`: autenticación con sesión web de primera parte.
+- `throttle:session`: límite de 120 peticiones por minuto por cuenta.
+
+No exigen pertenencia al catálogo de aplicaciones ni permisos de administración: cada usuario autenticado gestiona exclusivamente su propia regla e historial de penalizaciones. Toda consulta y actualización está estrictamente aislada por el `user_id` de la cuenta autenticada.
+
+### Formas de los recursos
+
+#### Regla de penalización (`AutomationPenaltyRule`)
+
+```json
+{
+  "enabled": false,
+  "amount_minor": 1000,
+  "currency": "EUR",
+  "source_wallet_id": null,
+  "target_wallet_id": null,
+  "activated_at": null,
+  "activation_week_start": null
+}
+```
+
+*Nota*: `amount_minor` es el importe en unidades menores (céntimos). Por defecto `enabled = false`, `amount_minor = 1000` (10,00 EUR) y `currency = "EUR"`. `activated_at` es la marca temporal ISO 8601 en UTC de la última activación. `activation_week_start` es la fecha `YYYY-MM-DD` del lunes de la semana local en el momento de la activación.
+
+#### Penalización (`AutomationPenalty`)
+
+```json
+{
+  "id": "01928df7-e000-7000-8000-000000000001",
+  "week_start": "2026-10-12",
+  "unit": 1,
+  "amount_minor": 1000,
+  "currency": "EUR",
+  "source_wallet_id": "01926b10-7000-7000-8000-000000000001",
+  "target_wallet_id": "01926b10-7000-7000-8000-000000000002",
+  "status": "posted",
+  "rejection_reason": null,
+  "transaction_id": "01928df7-f000-7000-8000-000000000001",
+  "requested_at": "2026-10-14T12:00:00Z",
+  "posted_at": "2026-10-14T12:00:01Z",
+  "refund_requested_at": null,
+  "refunded_at": null
+}
+```
+
+*Nota*: `status` es una de las constantes: `'requested'`, `'posted'`, `'refund_requested'`, `'refunded'`, `'rejected'`, `'skipped'`. `unit` es el número ordinal de déficit (1 a 7) dentro de la semana `week_start`. `transaction_id` es el UUID del movimiento contable en `flowt_transactions`, presente tras ser contabilizado (`posted`).
+
+### Endpoints de multas de Zenith (`/api/v1/automation/*`)
+
+#### `GET /api/v1/automation/penalty-rule`
+Consulta la regla propia de penalizaciones del usuario autenticado.
+
+- **Comportamiento**: Si aún no existe registro persistido en la base de datos (`automation_penalty_rules`), devuelve los valores predeterminados (desactivada, 10,00 EUR) sin crear ninguna fila.
+- **Respuesta HTTP 200 OK** (`AutomationPenaltyRuleResponse`):
+  ```json
+  {
+    "data": {
+      "enabled": false,
+      "amount_minor": 1000,
+      "currency": "EUR",
+      "source_wallet_id": null,
+      "target_wallet_id": null,
+      "activated_at": null,
+      "activation_week_start": null
+    }
+  }
+  ```
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 429: Demasiadas solicitudes.
+
+#### `PUT /api/v1/automation/penalty-rule`
+Configura la regla propia de multas mediante actualización parcial.
+
+- **Cuerpo JSON** (`AutomationPenaltyRuleInput`):
+  - `enabled`: booleano opcional (`sometimes`, `required`, `boolean`).
+  - `amount_minor`: entero opcional en unidades menores entre 1 y 100000 (`sometimes`, `required`, `integer`, `min:1`, `max:100000`).
+  - `currency`: cadena opcional de 3 letras mayúsculas ISO 4217 (`sometimes`, `required`, `string`, `regex:/^[A-Z]{3}$/D`).
+  - `source_wallet_id`: UUID nullable opcional (`sometimes`, `nullable`, `uuid`).
+  - `target_wallet_id`: UUID nullable opcional (`sometimes`, `nullable`, `uuid`).
+- **Reglas de negocio y validación**:
+  - Exige indicar al menos un ajuste en el cuerpo; un cuerpo vacío responde HTTP 422 (`rule: ["Debe indicar al menos un ajuste."]`).
+  - Si la regla queda activada (`enabled = true`):
+    - Requiere que `source_wallet_id` y `target_wallet_id` no sean nulos y sean distintos entre sí (`target_wallet_id: ["Las carteras de origen y destino deben ser distintas."]`).
+    - Valida mediante el contrato `Flowt\Contracts\WalletDirectory` que ambas carteras pertenezcan al usuario autenticado, estén activas (`is_active = true`) y su divisa coincida con la configurada en la regla (`currency`). Si no existen o están inactivas: `"La cartera no existe o no está disponible."`. Si la divisa no coincide: `"La divisa de la cartera debe coincidir con la de la regla."`.
+  - Desactivar (`enabled = false`) se permite en cualquier momento, incluso si una cartera configurada previamente ha sido archivada o eliminada.
+  - En la transición a activada (`enabled = true` habiendo estado previamente `false`):
+    - Fija `activated_at` al instante UTC actual (`now()->utc()`).
+    - Fija `activation_week_start` al lunes de la semana local de la cuenta (`CarbonImmutable::now(UserPreference::forUser($user->id)->timezone)->startOfWeek()->toDateString()`).
+    - Las unidades omitidas o semanas anteriores a dicha fecha límite nunca se cobran posteriormente.
+  - Tras guardar, emite un aviso de cambio en tiempo real por WebSockets (`notify->execute($userId, 'automation', 'penalty-rule', 'updated', [$rule->id])`).
+- **Ejemplo de solicitud**:
+  ```json
+  {
+    "enabled": true,
+    "amount_minor": 1500,
+    "currency": "EUR",
+    "source_wallet_id": "01926b10-7000-7000-8000-000000000001",
+    "target_wallet_id": "01926b10-7000-7000-8000-000000000002"
+  }
+  ```
+- **Respuesta HTTP 200 OK** (`AutomationPenaltyRuleResponse`):
+  ```json
+  {
+    "data": {
+      "enabled": true,
+      "amount_minor": 1500,
+      "currency": "EUR",
+      "source_wallet_id": "01926b10-7000-7000-8000-000000000001",
+      "target_wallet_id": "01926b10-7000-7000-8000-000000000002",
+      "activated_at": "2026-10-15T10:00:00Z",
+      "activation_week_start": "2026-10-12"
+    }
+  }
+  ```
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 422: Datos no válidos, cartera inexistente, inactiva, de distinta divisa, o carteras idénticas (`ValidationErrorResponse`).
+  - HTTP 429: Demasiadas solicitudes.
+
+#### `GET /api/v1/automation/penalties`
+Lista las penalizaciones de la cuenta autenticada, paginadas y ordenadas descendentemente por `week_start DESC, unit DESC, id DESC`.
+
+- **Parámetros de consulta (query string)**:
+  - `page`: entero opcional mayor o igual a 1 (`min:1`).
+  - `per_page`: entero opcional entre 1 y 100 (por defecto 25).
+- **Respuesta HTTP 200 OK** (`AutomationPenaltiesResponse`):
+  ```json
+  {
+    "data": [
+      {
+        "id": "01928df7-e000-7000-8000-000000000001",
+        "week_start": "2026-10-12",
+        "unit": 2,
+        "amount_minor": 1000,
+        "currency": "EUR",
+        "source_wallet_id": "01926b10-7000-7000-8000-000000000001",
+        "target_wallet_id": "01926b10-7000-7000-8000-000000000002",
+        "status": "posted",
+        "rejection_reason": null,
+        "transaction_id": "01928df7-f000-7000-8000-000000000002",
+        "requested_at": "2026-10-14T12:00:00Z",
+        "posted_at": "2026-10-14T12:00:01Z",
+        "refund_requested_at": null,
+        "refunded_at": null
+      },
+      {
+        "id": "01928df7-e000-7000-8000-000000000002",
+        "week_start": "2026-10-12",
+        "unit": 1,
+        "amount_minor": 1000,
+        "currency": "EUR",
+        "source_wallet_id": "01926b10-7000-7000-8000-000000000001",
+        "target_wallet_id": "01926b10-7000-7000-8000-000000000002",
+        "status": "refunded",
+        "rejection_reason": null,
+        "transaction_id": "01928df7-f000-7000-8000-000000000001",
+        "requested_at": "2026-10-14T12:00:00Z",
+        "posted_at": "2026-10-14T12:00:01Z",
+        "refund_requested_at": "2026-10-14T15:30:00Z",
+        "refunded_at": "2026-10-14T15:30:01Z"
+      }
+    ],
+    "meta": {
+      "current_page": 1,
+      "per_page": 25,
+      "total": 2,
+      "last_page": 1
+    }
+  }
+  ```
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 422: Parámetros de paginación no válidos.
+  - HTTP 429: Demasiadas solicitudes.
+
+---
+
 ## Recorrido manual de la Fase 8.1 desde la consola de pruebas
 
 Para verificar de forma interactiva en la consola de pruebas (`http://localhost:8000/console`) el funcionamiento de ajustes, catálogo de ejercicios, rutinas con alternativas y series descendentes, concurrencia y registro de peso corporal:

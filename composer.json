@@ -35,6 +35,7 @@
             "Platform\\": "src/Platform/",
             "Flowt\\": "src/Flowt/",
             "Zenith\\": "src/Zenith/",
+            "Automation\\": "src/Automation/",
             "Database\\Factories\\": "database/factories/",
             "Database\\Seeders\\": "database/seeders/"
         }

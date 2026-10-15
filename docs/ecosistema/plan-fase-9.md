@@ -44,12 +44,14 @@ Cada entrega con su PR, apiladas, y probable desde la consola y la API.
 - Módulo `src/Automation` con la regla de cada usuario, configurable desde la API: activada o no, importe por entrenamiento que falte (10,00 EUR por defecto, máximo 1000,00), divisa y carteras de origen y de destino. **Desactivada por defecto.**
 - Consumidor de los eventos de Zenith que registra cada penalización (pedida, aplicada, reembolsada, rechazada) y envía el comando a Flowt.
 - Validación de las carteras mediante un comando o consulta publicada por Flowt, nunca leyendo sus tablas.
+- **Estado**: implementada y verificada con pruebas locales (2026-10-15).
 
 ### 9.3 Multa y reembolso en Flowt
 
 - Consumidor del comando: traspaso con `PostTransaction`, clave idempotente por usuario, semana y unidad de déficit, y un concepto equivalente al de hoy. El reembolso anula ese movimiento, sin límite de tiempo.
 - Rechazo explícito (y evento) si la cartera ya no existe, no es del usuario o la divisa no cuadra.
 - Publica `flowt.penalty.posted`, `flowt.penalty.voided` y `flowt.penalty.rejected`.
+- **Estado**: implementada y verificada con pruebas locales (2026-10-15).
 
 ### 9.4 Avisos, historial y puesta en marcha
 

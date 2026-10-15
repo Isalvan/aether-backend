@@ -165,7 +165,7 @@ class TransactionController
     #[OA\Patch(
         path: '/api/v1/flowt/transactions/{transaction}', operationId: 'flowtTransactionUpdate',
         summary: 'Editar concepto, categoría, suscripción, banco, notas y fecha de un movimiento contabilizado',
-        description: 'Enviar amount_minor, kind, entries, wallet_id, from_wallet_id, to_wallet_id, currency, source, status o campos internos produce 422 incluso si el valor no cambia. Los asientos y el saldo no cambian.',
+        description: 'Enviar amount_minor, kind, entries, wallet_id, from_wallet_id o to_wallet_id produce 409 si el movimiento está vinculado a una multa automática y 422 en los demás casos, incluso si el valor no cambia. Enviar currency, source, status o campos internos produce 422. Los asientos y el saldo no cambian.',
         security: [['sessionCookie' => []]], tags: ['Flowt · Movimientos'],
         parameters: [new OA\Parameter(name: 'transaction', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/FlowtUpdateTransactionRequest')),
@@ -173,7 +173,7 @@ class TransactionController
             new OA\Response(response: 200, description: 'Movimiento editado', content: new OA\JsonContent(ref: '#/components/schemas/FlowtTransactionResponse')),
             new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin acceso a Flowt'),
             new OA\Response(response: 404, description: 'Movimiento no encontrado o ajeno'),
-            new OA\Response(response: 409, description: 'El movimiento está anulado o no está contabilizado'),
+            new OA\Response(response: 409, description: 'El movimiento está anulado, no está contabilizado o se intenta modificar la contabilidad de una multa automática'),
             new OA\Response(response: 422, description: 'Campo inválido, financiero o categoría no aplicable', content: new OA\JsonContent(ref: '#/components/schemas/ValidationErrorResponse')),
             new OA\Response(response: 429, description: 'Demasiadas solicitudes'),
         ]
@@ -183,6 +183,11 @@ class TransactionController
         $userId = (string) $request->user()->getAuthIdentifier();
         if (! Transaction::query()->where('user_id', $userId)->whereKey($transaction)->exists()) {
             return $this->notFound();
+        }
+        try {
+            $update->ensureFinancialChangesAllowed($userId, $transaction, $request->all());
+        } catch (TransactionRejected $exception) {
+            return $this->rejected($exception);
         }
         /** @var array{concept?: string, category_id?: string|null, subscription_id?: string|null, financial_account_id?: string|null, notes?: string|null, occurred_at?: string} $data */
         $data = $request->validate(TransactionInput::updateRules($request));
@@ -226,7 +231,7 @@ class TransactionController
     #[OA\Post(
         path: '/api/v1/flowt/transactions/{transaction}/correct', operationId: 'flowtTransactionCorrect',
         summary: 'Anular y sustituir un movimiento en una sola operación atómica',
-        description: 'Requiere un original contabilizado sin compensaciones vigentes. Deshace sus devoluciones de deuda y extras. El nuevo aplica el reparto automático cuando no se indican carteras. Si falla, el original permanece intacto.',
+        description: 'Requiere un original contabilizado sin compensaciones vigentes y sin vínculo con una multa automática. Deshace sus devoluciones de deuda y extras. El nuevo aplica el reparto automático cuando no se indican carteras. Si falla, el original permanece intacto.',
         tags: ['Flowt · Movimientos'], security: [['sessionCookie' => []]],
         parameters: [new OA\Parameter(name: 'transaction', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/FlowtPostTransactionRequest')),
@@ -234,7 +239,7 @@ class TransactionController
             new OA\Response(response: 201, description: 'Nuevo movimiento y meta.voided_transaction_id', content: new OA\JsonContent(ref: '#/components/schemas/FlowtCorrectTransactionResponse')),
             new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin acceso a Flowt'),
             new OA\Response(response: 404, description: 'Movimiento no encontrado o ajeno'),
-            new OA\Response(response: 409, description: 'Original anulado, no contabilizado, con compensaciones o deuda incompatible'),
+            new OA\Response(response: 409, description: 'Original anulado, no contabilizado, vinculado a una multa automática, con compensaciones o deuda incompatible'),
             new OA\Response(response: 422, description: 'Datos del nuevo movimiento inválidos', content: new OA\JsonContent(ref: '#/components/schemas/ValidationErrorResponse')),
             new OA\Response(response: 429, description: 'Demasiadas solicitudes'),
         ]

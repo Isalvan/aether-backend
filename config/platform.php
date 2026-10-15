@@ -1,5 +1,8 @@
 <?php
 
+use Automation\Penalties\Consumers\FlowtPenaltyResultsConsumer;
+use Automation\Penalties\Consumers\ZenithComplianceConsumer;
+use Flowt\Penalties\Consumers\PenaltiesConsumer;
 use Platform\Events\Consumers\DiagnosticsConsumer;
 use Platform\Notifications\Consumers\NotificationsConsumer;
 
@@ -44,6 +47,18 @@ return [
         'retention_days' => (int) env('AETHER_EVENTS_RETENTION_DAYS', 30),
         // Consumidores: nombre estable => clase que aplica el efecto y eventos a los que se suscribe.
         'consumers' => [
+            'automation.compliance' => [
+                'handler' => ZenithComplianceConsumer::class,
+                'events' => ['zenith.compliance.shortfall_declared', 'zenith.compliance.shortfall_resolved'],
+            ],
+            'flowt.penalties' => [
+                'handler' => PenaltiesConsumer::class,
+                'events' => ['automation.penalty.requested', 'automation.penalty.refund_requested'],
+            ],
+            'automation.penalty_results' => [
+                'handler' => FlowtPenaltyResultsConsumer::class,
+                'events' => ['flowt.penalty.posted', 'flowt.penalty.voided', 'flowt.penalty.rejected'],
+            ],
             'platform.notifications' => [
                 'handler' => NotificationsConsumer::class,
                 'events' => ['platform.user.registered', 'platform.application.access_granted'],
