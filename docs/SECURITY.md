@@ -273,6 +273,34 @@ Dinero exacto con moneda; cambios financieros atómicos; duplicados de mensajes 
 - **Inaccesibilidad total por HTTP**: El importador no dispone de controladores, rutas, endpoints HTTP ni webhooks en la API REST de la plataforma. La importación solo es ejecutable como comando CLI de consola Artisan (`zenith:import`) desde dentro del contenedor `app` o por un operador con acceso directo al shell del servidor.
 - **Aislamiento multiinquilino de correspondencias**: La tabla `migration_id_mappings` incluye obligatoriamente `user_id` y una restricción de unicidad compuesta `UNIQUE (source, source_entity, source_id, user_id)` (`migration_id_mappings_source_unique`), asegurando que los identificadores de un usuario no colisionen ni permitan consultar, sobreescribir o enlazar datos de otra cuenta.
 
+### Automatizaciones y multas entre módulos (Fase 9.2 y 9.3, ADR-0014)
+
+- **Aislamiento por cuenta y principio "ajeno = inexistente"**:
+  - Toda consulta y actualización de la regla de penalización (`/api/v1/automation/penalty-rule`) o del historial de multas (`/api/v1/automation/penalties`) opera exclusivamente bajo el `user_id` de la cuenta autenticada.
+  - Ni siquiera un administrador del sistema tiene acceso para consultar ni modificar reglas o historiales de penalización ajenos.
+  - Al configurar carteras en la regla (`source_wallet_id`, `target_wallet_id`), el backend valida mediante el contrato `WalletDirectory` que ambas carteras pertenezcan a la cuenta autenticada, estén activas y compartan la divisa de la regla. Enviar identificadores de carteras ajenas, inexistentes o inactivas es rechazado con HTTP 422 (`"La cartera no existe o no está disponible."`) sin desvelar su existencia en la base de datos.
+- **Idempotencia transaccional y deduplicación de eventos**:
+  - Clave de negocio compuesta `UNIQUE (user_id, week_start, unit)` en `automation_penalties`: impide que un déficit declarado repetidamente por Zenith genere más de una solicitud o registro por unidad ordinal de déficit dentro de una misma semana.
+  - Clave única `UNIQUE (penalty_id)` en `flowt_penalty_transactions`: garantiza que una orden de cargo procedente de Automation no pueda generar más de un traspaso contable en el libro de Flowt ante reentregas o fallos de red en el broker RabbitMQ.
+  - Deduplicación relacional en `consumed_messages` con `UNIQUE (message_id, consumer)` en todos los consumidores (`ZenithComplianceConsumer`, `PenaltiesConsumer`, `FlowtPenaltyResultsConsumer`) dentro de la misma transacción PostgreSQL que aplica los cambios.
+- **Comunicación desacoplada y contrato de carteras**:
+  - Los dominios Zenith, Automation y Flowt mantienen aislamiento estricto: ningún módulo lee tablas ajenas ni ejecuta consultas SQL cruzadas.
+  - La comunicación entre módulos se realiza exclusivamente mediante eventos duraderos sobre RabbitMQ empaquetados en el sobre neutral `Envelope` (v1) con identificador, emisor, versión y marcas temporales UTC (`zenith.compliance.*`, `automation.penalty.*`, `flowt.penalty.*`).
+  - Para la validación síncrona de carteras requerida por la API de Automation, Flowt publica una interfaz de solo lectura acotada (`Flowt\Contracts\WalletDirectory::findForUser`), desacoplando a Automation de los modelos internos de Flowt y previniendo fugas de dependencias relacionales.
+- **Regla desactivada por defecto y límite temporal de activación**:
+  - La regla de penalización se inicializa siempre desactivada (`enabled = false`). Su activación requiere una acción explícita del usuario indicando carteras válidas y distintas.
+  - Activar la regla fija como límite temporal el lunes de la semana local en curso (`activation_week_start`). Cualquier déficit de semanas anteriores a dicho lunes se registra con estado `skipped` y nunca se traslada a cobro en Flowt, garantizando que activar la regla jamás genere cargos retroactivos imprevistos.
+- **Una multa por cada entrenamiento de fuerza que falte**:
+  - Zenith evalúa el cumplimiento comparando exclusivamente las sesiones completadas de fuerza (`strength`) frente al objetivo fijado el lunes a las 00:00 según el plan activo.
+  - Cada entrenamiento de fuerza faltante respecto al objetivo genera una unidad ordinal de penalización independiente (unidades 1 a 7).
+- **Sin comprobación de saldo en la cartera de origen**:
+  - La acción de contabilización `PostPenalty` invoca `PostTransaction` sin verificar el saldo disponible de la cartera de origen, admitiendo descubierto contable (saldo negativo provisional). Esta decisión preserva el efecto de cumplimiento acordado por el usuario y se alinea con el libro contable de Flowt (ADR-0007).
+- **Reembolsos como anulación contable sin límite de tiempo**:
+  - Cuando se resuelve un déficit (por aportación tardía de un justificante o registro retroactivo de un entrenamiento de fuerza), el reembolso no borra movimientos ni asientos: ejecuta `VoidTransaction`, estableciendo `status = 'voided'` en el movimiento y liberando los fondos de forma inmutable y auditable.
+  - El reembolso no tiene caducidad temporal: puede procesarse en cualquier momento, incluso si la regla de multas fue desactivada posteriormente o si una de las carteras involucradas fue eliminada lógicamente.
+- **Limitación aceptada: no recobro tras devolución**:
+  - Una unidad de penalización que ya ha alcanzado el estado `refunded` o `skipped` queda definitivamente saldada. Si el déficit de esa misma semana reaparece con posterioridad (por ejemplo, si se elimina el justificante tardío), el sistema nunca vuelve a cobrar dicha unidad ordinal, evitando cobros reiterados sobre la misma posición.
+
 ## Producción (Fase 6, ADR-0006)
 
 El modelo de seguridad para el despliegue en servidor doméstico implementa defensa en profundidad y aislamiento estricto sobre `compose.prod.yml`:

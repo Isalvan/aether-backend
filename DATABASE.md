@@ -951,6 +951,10 @@ UUIDv7 generado por `HasUuidV7`. Almacena los ajustes de lectura y extracción d
 
 UUIDv7 generado por `HasUuidV7`. Registro propio de correos bancarios detectados en Gmail, su estado de procesamiento, las propuestas extraídas y los movimientos contables generados (Fase 7.5a, ADR-0015).
 
+### automation_penalty_rules
+
+UUIDv7 generado por `HasUuidV7`. Almacena la configuración de la regla de penalización automática de cada cuenta para los déficits de entrenamiento de Zenith (Fase 9.2, ADR-0014). Dispone de como máximo una fila por usuario; si no existe, la API expone los valores por defecto (desactivada, 10,00 EUR) sin persistirla.
+
 - **Campos**:
   - `id`: UUIDv7, clave primaria.
   - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
@@ -992,6 +996,58 @@ UUIDv7 generado por `HasUuidV7`. Tabla de enlace e idempotencia entre cada posic
   - Clave primaria sobre `id`.
   - Restricción de unicidad compuesta: `UNIQUE (bank_email_id, movement_index)` (impide contabilizar dos veces el mismo movimiento de un correo).
   - Restricción de unicidad: `UNIQUE (transaction_id)`.
+
+  - `enabled`: booleano (BOOLEAN, por defecto `false`), estado de activación de la regla.
+  - `amount_minor`: entero (INTEGER, por defecto `1000`), importe por entrenamiento no realizado en unidades mínimas de la divisa (1–100000).
+  - `currency`: código ISO 4217 de 3 caracteres en mayúsculas (VARCHAR 3, por defecto `'EUR'`).
+  - `source_wallet_id`: UUIDv7 nullable, clave foránea referenciando a `flowt_wallets.id` (`nullOnDelete`), cartera de origen del traspaso de la multa.
+  - `target_wallet_id`: UUIDv7 nullable, clave foránea referenciando a `flowt_wallets.id` (`nullOnDelete`), cartera de destino del traspaso de la multa.
+  - `activated_at`: timestamp nullable con zona horaria (TIMESTAMPTZ), instante UTC de la activación.
+  - `activation_week_start`: fecha nullable (DATE), lunes de la semana local en el momento de la activación.
+  - `created_at`, `updated_at`: timestamps con zona horaria (`timestampsTz`).
+- **Restricciones e índices**:
+  - Restricción de unicidad: `UNIQUE (user_id)` (`automation_penalty_rules_user_id_unique`), asegurando una única regla por usuario.
+
+### automation_penalties
+
+UUIDv7 generado por `HasUuidV7`. Registra el estado individual de cada unidad ordinal de penalización por semana y usuario ante déficits de entrenamientos de fuerza (Fase 9.2, ADR-0014).
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `week_start`: fecha (DATE), lunes de la semana evaluada.
+  - `unit`: entero (INTEGER / SMALLINT), número ordinal del entrenamiento faltante en la semana (1 a 7).
+  - `amount_minor`: entero (INTEGER), importe congelado en unidades menores al solicitar la multa.
+  - `currency`: código ISO 4217 de 3 caracteres en mayúsculas (VARCHAR 3).
+  - `source_wallet_id`: UUIDv7 nullable, cartera de origen del traspaso.
+  - `target_wallet_id`: UUIDv7 nullable, cartera de destino del traspaso.
+  - `status`: cadena (VARCHAR 20), estado del ciclo de vida de la penalización (`requested`, `posted`, `refund_requested`, `refunded`, `rejected`, `skipped`).
+  - `rejection_reason`: cadena nullable (VARCHAR 255), motivo en caso de rechazo emitido por Flowt.
+  - `transaction_id`: UUIDv7 nullable, clave foránea o enlace al movimiento contable generado en `flowt_transactions`.
+  - `requested_at`: timestamp nullable con zona horaria (TIMESTAMPTZ), instante de emisión del evento de cobro.
+  - `posted_at`: timestamp nullable con zona horaria (TIMESTAMPTZ), instante de confirmación del traspaso.
+  - `refund_requested_at`: timestamp nullable con zona horaria (TIMESTAMPTZ), instante de emisión de la solicitud de devolución.
+  - `refunded_at`: timestamp nullable con zona horaria (TIMESTAMPTZ), instante de confirmación de anulación contable.
+  - `created_at`, `updated_at`: timestamps con zona horaria (`timestampsTz`).
+- **Restricciones e índices**:
+  - Restricción de unicidad compuesta: `UNIQUE (user_id, week_start, unit)` (`automation_penalties_user_week_unit_unique`), clave de negocio que previene duplicidades y confiere idempotencia ante reentregas de eventos.
+  - Índice compuesto: `(user_id, week_start)`.
+
+### flowt_penalty_transactions
+
+UUIDv7 generado por `HasUuidV7`. Registro de correspondencia e idempotencia financiera en Flowt que vincula cada penalización con su movimiento contable en el libro de movimientos (Fase 9.3, ADR-0014).
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `penalty_id`: UUIDv7, identificador de la penalización originaria en `automation_penalties`.
+  - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `transaction_id`: UUIDv7 nullable, clave foránea referenciando a `flowt_transactions.id` (`nullOnDelete`).
+  - `status`: cadena (VARCHAR 20), estado de la transacción de multa (`posted`, `voided`, `rejected`).
+  - `rejection_reason`: cadena nullable (VARCHAR 255), motivo de rechazo en caso de que las carteras de origen o destino no cumplan los requisitos.
+  - `created_at`, `updated_at`: timestamps con zona horaria (`timestampsTz`).
+- **Restricciones e índices**:
+  - Restricción de unicidad: `UNIQUE (penalty_id)` (`flowt_penalty_transactions_penalty_id_unique`), garantizando que una misma penalización no genere traspasos duplicados.
+  - Índice: `user_id`.
 
 ### Diferencias respecto al diseño de docs/database/database.md
 

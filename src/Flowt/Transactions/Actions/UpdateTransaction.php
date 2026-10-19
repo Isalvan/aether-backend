@@ -2,7 +2,9 @@
 
 namespace Flowt\Transactions\Actions;
 
+use Flowt\Penalties\Models\PenaltyTransaction;
 use Flowt\Subscriptions\TransactionSubscription;
+use Flowt\Transactions\Exceptions\TransactionHasPenalty;
 use Flowt\Transactions\Exceptions\TransactionNotPosted;
 use Flowt\Transactions\Exceptions\TransactionVoided;
 use Flowt\Transactions\Models\Transaction;
@@ -15,10 +17,26 @@ class UpdateTransaction
 {
     public function __construct(private ValidateTransactionCategory $category) {}
 
+    /** @param array<string, mixed> $data */
+    public function ensureFinancialChangesAllowed(string $userId, string $transactionId, array $data): void
+    {
+        if (array_intersect(['amount_minor', 'kind', 'entries', 'wallet_id', 'from_wallet_id', 'to_wallet_id'], array_keys($data)) === []) {
+            return;
+        }
+        DB::transaction(function () use ($userId, $transactionId): void {
+            $transaction = Transaction::query()->where('user_id', $userId)->whereKey($transactionId)->lockForUpdate()->first();
+            // El bloqueo del movimiento serializa esta comprobación con su anulación o corrección.
+            if ($transaction !== null && PenaltyTransaction::query()->where('user_id', $userId)->where('transaction_id', $transaction->id)->exists()) {
+                throw new TransactionHasPenalty;
+            }
+        });
+    }
+
     /** @param array{concept?: string, category_id?: string|null, subscription_id?: string|null, financial_account_id?: string|null, notes?: string|null, occurred_at?: string} $data */
     public function execute(string $userId, string $transactionId, array $data): ?Transaction
     {
         return DB::transaction(function () use ($userId, $transactionId, $data): ?Transaction {
+            $this->ensureFinancialChangesAllowed($userId, $transactionId, $data);
             $transaction = Transaction::query()->where('user_id', $userId)->whereKey($transactionId)->lockForUpdate()->first();
             if ($transaction === null) {
                 return null;
