@@ -7,6 +7,7 @@ use Flowt\Mail\Models\BankEmail;
 use Flowt\Mail\Models\MailConnection;
 use Flowt\Mail\Models\MailSettings;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Platform\Applications\ApplicationAccess;
 use Platform\Identity\Models\User;
 use Platform\Realtime\Actions\NotifyChange;
@@ -18,11 +19,20 @@ class SyncBankEmails
 
     public function execute(MailConnection $connection): bool
     {
-        $lock = Cache::lock('flowt:mail:sync:'.$connection->user_id, 600);
+        $lockKey = 'flowt:mail:sync:'.$connection->user_id;
+        $lock = Cache::lock($lockKey, 600);
         if (! $lock->get()) {
-            return true;
+            // El lector no confirma un aviso omitido: Pub/Sub podrá volver a entregarlo.
+            return false;
         }
+        $databaseLocked = false;
         try {
+            // La exclusión de PostgreSQL no caduca si el lote supera los diez minutos de caché.
+            // Es de sesión: conserva los commits de 7.5a y se libera si muere el proceso.
+            $databaseLocked = (int) DB::selectOne('SELECT CASE WHEN pg_try_advisory_lock(hashtextextended(?, 0)) THEN 1 ELSE 0 END AS acquired', [$lockKey], false)->acquired === 1;
+            if (! $databaseLocked) {
+                return false;
+            }
             $connection->refresh();
             $settings = MailSettings::forUser($connection->user_id);
             $user = User::query()->find($connection->user_id);
@@ -68,7 +78,13 @@ class SyncBankEmails
 
             return $success;
         } finally {
-            $lock->release();
+            try {
+                if ($databaseLocked) {
+                    DB::selectOne('SELECT pg_advisory_unlock(hashtextextended(?, 0))', [$lockKey], false);
+                }
+            } finally {
+                $lock->release();
+            }
         }
     }
 }

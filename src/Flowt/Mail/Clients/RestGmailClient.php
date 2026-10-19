@@ -10,6 +10,7 @@ use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
+use Throwable;
 use ValueError;
 
 class RestGmailClient implements GmailClient
@@ -117,6 +118,59 @@ class RestGmailClient implements GmailClient
             CarbonImmutable::createFromTimestampUTC(intdiv((int) $data['internalDate'], 1000)),
             mb_substr($this->body($data['payload']), 0, 100_000), $authenticated,
         );
+    }
+
+    public function watch(MailConnection $connection, string $topic): array
+    {
+        if (preg_match('#^projects/[a-zA-Z0-9._:-]+/topics/[a-zA-Z0-9._~-]+$#D', $topic) !== 1) {
+            throw new RuntimeException('El tema de Gmail no tiene un formato válido.');
+        }
+        $data = $this->post($connection, '/watch', [
+            'topicName' => $topic, 'labelIds' => ['INBOX'], 'labelFilterBehavior' => 'include',
+        ]);
+        $historyId = $data['historyId'] ?? null;
+        $expiration = $data['expiration'] ?? null;
+        if ((! is_string($historyId) && ! is_int($historyId)) || ! ctype_digit((string) $historyId)
+            || (! is_string($expiration) && ! is_int($expiration)) || ! ctype_digit((string) $expiration)
+            || strlen((string) $expiration) > 15 || intdiv((int) $expiration, 1000) <= now()->timestamp) {
+            throw new RuntimeException('Gmail devolvió una vigilancia incompleta.');
+        }
+
+        return ['history_id' => (string) $historyId, 'expires_at' => intdiv((int) $expiration, 1000)];
+    }
+
+    public function stop(MailConnection $connection): void
+    {
+        $this->post($connection, '/stop');
+    }
+
+    /** @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    private function post(MailConnection $connection, string $path, array $data = []): array
+    {
+        // Tampoco propagar excepciones de transporte: pueden contener cabeceras o tokens.
+        try {
+            $send = function (bool $refresh = false) use ($connection, $path, $data): Response {
+                $request = Http::withToken($this->accessToken($connection, $refresh))->connectTimeout(5)->timeout(30);
+
+                return $path === '/stop'
+                    ? $request->withBody('', 'application/json')->post(self::API.$path)
+                    : $request->post(self::API.$path, $data);
+            };
+            $response = $send();
+            if ($response->status() === 401) {
+                $response = $send(true);
+            }
+            if (! $response->successful()) {
+                throw new RuntimeException('No se pudo actualizar la vigilancia de Gmail.');
+            }
+
+            // users.stop responde sin cuerpo.
+            return $path === '/stop' ? [] : $this->json($response);
+        } catch (Throwable) {
+            throw new RuntimeException('No se pudo actualizar la vigilancia de Gmail.');
+        }
     }
 
     /** @param array<string, mixed> $payload */

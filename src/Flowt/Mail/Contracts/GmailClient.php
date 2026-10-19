@@ -18,4 +18,9 @@ interface GmailClient
     public function listMessageIds(MailConnection $connection, array $senders): array;
 
     public function readMessage(MailConnection $connection, string $messageId): GmailMessage;
+
+    /** @return array{history_id: string, expires_at: int} */
+    public function watch(MailConnection $connection, string $topic): array;
+
+    public function stop(MailConnection $connection): void;
 }

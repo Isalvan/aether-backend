@@ -146,6 +146,31 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  # Lee Gmail por Pub/Sub pull; no requiere puertos públicos.
+  mail-listener:
+    image: aether-backend-app
+    container_name: aether_backend_mail_listener
+    restart: unless-stopped
+    working_dir: /var/www/html
+    command: ["php", "artisan", "flowt:mail:listen"]
+    stop_signal: SIGTERM
+    stop_grace_period: 10m
+    environment:
+      SERVICE_NAME: mail-listener
+      APP_ENV: local
+    volumes:
+      - .:/var/www/html
+      - aether_vendor:/var/www/html/vendor
+    networks:
+      - aether_network
+    depends_on:
+      app:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   # Tareas programadas (limpieza de eventos y notificaciones).
   scheduler:
     image: aether-backend-app

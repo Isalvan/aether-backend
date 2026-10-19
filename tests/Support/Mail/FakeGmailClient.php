@@ -32,6 +32,16 @@ class FakeGmailClient implements GmailClient
     /** @var list<string> */
     public array $listedUsers = [];
 
+    /** @var list<array{user_id: string, topic: string}> */
+    public array $watches = [];
+
+    /** @var list<string> */
+    public array $stops = [];
+
+    public bool $failWatch = false;
+
+    public bool $failStop = false;
+
     public function authorizationUrl(string $state): string
     {
         $this->state = $state;
@@ -71,5 +81,23 @@ class FakeGmailClient implements GmailClient
         }
 
         return $this->messages[$messageId];
+    }
+
+    public function watch(MailConnection $connection, string $topic): array
+    {
+        $this->watches[] = ['user_id' => $connection->user_id, 'topic' => $topic];
+        if ($this->failWatch) {
+            throw new RuntimeException('Fallo simulado de vigilancia.');
+        }
+
+        return ['history_id' => '456', 'expires_at' => now()->addDays(7)->timestamp];
+    }
+
+    public function stop(MailConnection $connection): void
+    {
+        $this->stops[] = $connection->user_id;
+        if ($this->failStop) {
+            throw new RuntimeException('Fallo simulado al detener vigilancia.');
+        }
     }
 }
