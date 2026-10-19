@@ -145,10 +145,12 @@ Todas las rutas cuelgan de `/api/v1/flowt`. Campos exactos en la especificación
 | **Ajustes: preferencias y privacidad** | `GET /settings`, `GET /api/v1/account/preferences` | `PUT /settings`, PIN, `PUT /api/v1/account/preferences` (tema, idioma, zona) |
 | **Ajustes: exportar** | `GET /transactions` paginado | — (sigue en el cliente) |
 
+## Correos bancarios (Fase 7.5a)
+
+Los correos bancarios y su bandeja de revisión ya están disponibles en la API bajo `/api/v1/flowt/mail` (conexión OAuth de Gmail en modo de solo lectura, ajustes y clave de Gemini por usuario, listado y detalle de correos, aprobación manual de movimientos, reintento y descarte, además de los recursos de tiempo real `mail_settings`, `mail_connection` y `bank_emails`). El funcionamiento completo y la puesta en marcha se detallan en [docs/flowt/correos-bancarios.md](../flowt/correos-bancarios.md) y el contrato de rutas en [docs/API.md](../API.md).
+
 ## Lo que todavía no está en la API (dejar en Firebase)
 
-- **Correos bancarios y revisión** (`correos_pendientes`, `correos_historico`, aprobar o descartar, historial de revisión, preguntas): fase 7.5, pendiente.
-- **Mapa categoría → hucha** (`review_configuration`): va con la revisión de correos.
 - **Conexiones** (`connectionsApi`) e **historial de revisión** (`/api/reviews/history`): son de otro servicio.
 - **Modo demo**: es local y no depende de la API.
 

@@ -348,6 +348,8 @@ La introducción de la mensajería asíncrona y el Transactional Outbox (Fase 5,
   - `aether:events:prune`: limpieza diaria a las 03:00 UTC (`dailyAt('03:00')->withoutOverlapping()`) de eventos ya publicados y registros de mensajes consumidos.
   - `aether:notifications:prune`: purga diaria a las 03:10 UTC (`dailyAt('03:10')->withoutOverlapping()`) de notificaciones internas caducadas.
   - `flowt:subscriptions:sync`: sincronización cada 15 minutos (`everyFifteenMinutes()->withoutOverlapping()`) para recalcular la cartera de suscripciones de cada cuenta cuando las bajas programadas se hacen efectivas con el cambio de día local en su zona horaria (omite cuentas con borrado lógico).
+  - `flowt:mail:sync`: sincronización cada 5 minutos (`everyFiveMinutes()->withoutOverlapping()`) que lista mensajes nuevos en Gmail (solo lectura) para las cuentas con lectura automática activada, extrae movimientos con Gemini y contabiliza los claros o envía los dudosos a revisión.
+  - `flowt:mail:prune`: limpieza diaria a las 03:20 UTC (`dailyAt('03:20')->withoutOverlapping()`) que vacía `body = null` en `flowt_bank_emails` una vez superados los `retention_days` de cada usuario (por defecto 90 días), conservando la fila del correo y los recibos en `flowt_mail_movements`.
 
 ## Corte desde Firebase
 
@@ -373,3 +375,15 @@ docker compose exec app php artisan zenith:import /ruta/export.json --user=usuar
 ```
 
 Admite `--dry-run` para simulación, `--prune` para podar entidades desaparecidas y `--report=/ruta/informe.json` para volcar el informe en JSON. La guía completa paso a paso, los requisitos, el formato del fichero, los códigos de salida y la lectura de incidencias se detallan en [guía de importación de Zenith](zenith/importacion.md).
+
+### Correos bancarios de Flowt (entrega 7.5a)
+
+Comandos Artisan para sincronizar correos bancarios desde Gmail y vaciar cuerpos caducados (programados en `routes/console.php` cada 5 minutos y a diario a las `03:20`, respectivamente, y ejecutables manualmente en el contenedor `app`):
+
+```bash
+docker compose exec app php artisan flowt:mail:sync [--user=<uuid>]
+docker compose exec app php artisan flowt:mail:prune
+```
+
+El detalle del flujo OAuth de solo lectura, variables `FLOWT_GMAIL_REDIRECT_URI` y `FLOWT_GMAIL_RETURN_URL`, requisitos en Google Cloud y resolución de fallos se documenta en la [guía de correos bancarios de Flowt](flowt/correos-bancarios.md).
+
