@@ -2567,6 +2567,304 @@ Verifica si el PIN introducido coincide con el configurado en la cuenta.
 
 ---
 
+### Correos bancarios (`/api/v1/flowt/mail`)
+
+Endpoints para conectar Gmail en modo de solo lectura, configurar la clave de Gemini y los remitentes bancarios de la cuenta, y revisar, aprobar, reintentar o descartar correos bancarios (`routes/flowt/mail.php`).
+
+Todas las rutas bajo `/api/v1/flowt/mail` aplican los middlewares `web`, `account.session`, `auth:sanctum`, `app.access:flowt` y `throttle:session` (120 peticiones por minuto por cuenta), y devuelven la cabecera `Cache-Control: no-store`. La guía funcional completa se encuentra en [docs/flowt/correos-bancarios.md](flowt/correos-bancarios.md).
+
+#### `GET /api/v1/flowt/mail/settings`
+Consulta los ajustes de lectura y extracción de correos bancarios y el estado de la conexión con Gmail de la cuenta autenticada.
+
+- **Comportamiento**:
+  - Devuelve en `data` los ajustes de `flowt_mail_settings` (o los valores por defecto si aún no se han guardado: `has_gemini_api_key: false`, `model: "gemini-3.5-flash"`, `senders: []`, `retention_days: 90`, `confidence_threshold: 90`, `enabled: false`).
+  - Devuelve en `connection` el estado de `flowt_mail_connections` (`gmail_account`, `status`, `read_from_at`, `last_read_at`) o `null` si nunca se ha conectado una cuenta de Gmail.
+  - **Nunca devuelve la clave de Gemini en claro (`gemini_api_key`) ni el token OAuth (`token`).**
+- **Ejemplo de respuesta HTTP 200 OK**:
+  ```json
+  {
+    "data": {
+      "has_gemini_api_key": true,
+      "model": "gemini-3.5-flash",
+      "senders": [
+        "alertas@bbva.com",
+        "avisos@caixabank.es"
+      ],
+      "retention_days": 90,
+      "confidence_threshold": 90,
+      "enabled": true
+    },
+    "connection": {
+      "gmail_account": "usuario@gmail.com",
+      "status": "active",
+      "read_from_at": "2026-10-15T10:00:00.000000Z",
+      "last_read_at": "2026-10-15T10:05:00.000000Z"
+    }
+  }
+  ```
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 429: Demasiadas solicitudes.
+
+#### `PUT /api/v1/flowt/mail/settings`
+Actualiza uno o varios ajustes de lectura y extracción de correos bancarios de la cuenta autenticada.
+
+- **Cuerpo JSON**: Cualquier subconjunto no vacío de los siguientes campos (cualquier campo ajeno a esta lista es rechazado con HTTP 422; enviar un cuerpo vacío devuelve HTTP 422 con `{"errors": {"settings": ["Indica al menos un ajuste."]}}`):
+  - `gemini_api_key`: cadena nullable de 1 a 500 caracteres sin espacios en blanco (`not_regex:/\s/u`). Si se omite en la petición, se conserva la clave guardada actualmente; si se envía `null`, se elimina la clave guardada. Se persiste cifrada (`encrypted`).
+  - `model`: cadena de hasta 100 caracteres con formato `^gemini-[a-zA-Z0-9._-]+$`.
+  - `senders`: lista (`array` indexado) de hasta 100 elementos. Cada elemento debe ser una dirección de correo válida (`email:rfc`), de hasta 254 caracteres, con formato `^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9.-]+$` y sin duplicados (`distinct:ignore_case`). Se normalizan a minúsculas. No se admiten operadores ni sintaxis de búsqueda de Gmail.
+  - `retention_days`: entero entre `1` y `3650`.
+  - `confidence_threshold`: entero entre `0` y `100` (en el alta automática el umbral efectivo es siempre `max(90, confidence_threshold)`).
+  - `enabled`: booleano.
+- **Comportamiento**:
+  - Guarda los ajustes bajo bloqueo pesimista del usuario (`lockForUpdate`).
+  - Emite aviso en tiempo real por el canal privado de la cuenta (`app: "flowt"`, `resource: "mail_settings"`, `action: "updated"`).
+- **Ejemplo de solicitud**:
+  ```json
+  {
+    "gemini_api_key": "AIzaSyEjemploClaveUsuario",
+    "model": "gemini-3.5-flash",
+    "senders": [
+      "alertas@bbva.com"
+    ],
+    "retention_days": 90,
+    "confidence_threshold": 90,
+    "enabled": true
+  }
+  ```
+- **Respuesta HTTP 200 OK**: Devuelve `{ "data": { ... } }` con el recurso de ajustes actualizado (sin exponer `gemini_api_key`).
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 422: Cuerpo vacío, campos desconocidos, modelo inválido, remitente que no es un correo exacto o valores fuera de rango.
+  - HTTP 429: Demasiadas solicitudes.
+
+#### `POST /api/v1/flowt/mail/gmail/connect`
+Inicia el flujo OAuth 2.0 para conectar una cuenta de Gmail con permiso exclusivo de solo lectura.
+
+- **Middleware adicional**: `throttle:sensitive` (6 peticiones por minuto por cuenta).
+- **Cuerpo JSON**: Vacío.
+- **Comportamiento**:
+  - Genera un parámetro `state` aleatorio de 64 caracteres y guarda en la sesión del servidor (`flowt.gmail`) el objeto `{ state, user_id, expires_at: now + 600 }`.
+  - Construye la URL de autorización de Google (`https://accounts.google.com/o/oauth2/v2/auth`) usando `services.google.client_id`, `redirect_uri = config('flowt.mail.redirect_uri')`, `response_type = code`, `scope = https://www.googleapis.com/auth/gmail.readonly`, `access_type = offline`, `prompt = consent` e `include_granted_scopes = false`.
+  - Si las credenciales de Google (`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`) no están configuradas en el servidor, devuelve HTTP 503.
+- **Ejemplo de respuesta HTTP 200 OK**:
+  ```json
+  {
+    "data": {
+      "url": "https://accounts.google.com/o/oauth2/v2/auth?client_id=...&redirect_uri=...&response_type=code&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fgmail.readonly&access_type=offline&prompt=consent&include_granted_scopes=false&state=..."
+    }
+  }
+  ```
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 429: Límite de peticiones excedido (`throttle:sensitive`).
+  - HTTP 503: Credenciales OAuth de Google no configuradas (`{"message": "No se pudo iniciar la conexión de Gmail."}`).
+
+#### `GET /api/v1/flowt/mail/gmail/callback`
+Recibe el retorno de Google OAuth tras autorizar la lectura de Gmail y redirige de vuelta al cliente o consola.
+
+- **Parámetros de consulta recibidos de Google**: `code`, `state` (o `error`).
+- **Comportamiento**:
+  - Extrae y elimina de la sesión `flowt.gmail` (`session()->pull('flowt.gmail')`).
+  - Verifica que el estado de sesión exista, no haya expirado (`expires_at >= now`), pertenezca al mismo `user_id` autenticado, que `state` coincida en tiempo constante (`hash_equals`), que no venga `error` y que `code` sea una cadena no vacía.
+  - Intercambia `code` en `https://oauth2.googleapis.com/token` y verifica que los permisos concedidos incluyan `https://www.googleapis.com/auth/gmail.readonly` y **ningún otro permiso de Gmail** (`https://mail.google.com/` ni otro `https://www.googleapis.com/auth/gmail.*`), y que la respuesta contenga `access_token` y `refresh_token`.
+  - Consulta `https://gmail.googleapis.com/gmail/v1/users/me/profile` para obtener `emailAddress` y `historyId`.
+  - Bajo bloqueo del usuario (`lockForUpdate`), guarda o actualiza `flowt_mail_connections` con `status = 'active'`, `gmail_account`, `token` cifrado (`encrypted:array`) y `last_history_id`. Si es la primera conexión o cambia la dirección `gmail_account` respecto a la anterior, fija `read_from_at = now()->utc()->startOfSecond()` y `last_read_at = null`; si es la misma dirección `gmail_account`, conserva `read_from_at` y `last_read_at`.
+  - Emite aviso en tiempo real (`app: "flowt"`, `resource: "mail_connection"`, `action: "connected"`).
+  - Redirige siempre mediante **HTTP 302 Found** (con cabeceras `Cache-Control: no-store` y `Referrer-Policy: no-referrer`) a `config('flowt.mail.return_url') ?: config('platform.auth.google_return_url')` añadiendo `?gmail=connected` en caso de éxito o `?gmail=error` ante cualquier fallo. Nunca incluye tokens ni datos sensibles en la URL.
+- **Respuesta**: HTTP 302 Found.
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+
+#### `DELETE /api/v1/flowt/mail/gmail`
+Desconecta la cuenta de Gmail y borra el token OAuth almacenado.
+
+- **Middleware adicional**: `throttle:sensitive` (6 peticiones por minuto por cuenta).
+- **Comportamiento**:
+  - Si existe registro en `flowt_mail_connections`, actualiza `status = 'disconnected'` y `token = null`.
+  - Elimina `flowt.gmail` de la sesión.
+  - Conserva los registros históricos en `flowt_bank_emails` y `flowt_mail_movements` para mantener la trazabilidad e idempotencia. No modifica el buzón de Gmail ni revoca en Google el token del cliente OAuth compartido con el inicio de sesión.
+  - Emite aviso en tiempo real (`app: "flowt"`, `resource: "mail_connection"`, `action: "disconnected"`).
+- **Respuesta HTTP 204 No Content**.
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 429: Límite de peticiones excedido (`throttle:sensitive`).
+
+#### `GET /api/v1/flowt/mail/emails`
+Lista paginada de los correos bancarios registrados en la cuenta autenticada, ordenados por `created_at DESC, id DESC`.
+
+- **Parámetros de consulta (query string)**:
+  - `status`: opcional, uno de los estados válidos: `pending`, `processing`, `processed`, `failed`, `needs_review`, `discarded`.
+  - `page`: entero opcional `>= 1` (por defecto `1`).
+  - `per_page`: entero opcional entre `1` y `100` (por defecto `25`).
+- **Comportamiento**:
+  - Devuelve la lista resumida de correos de la cuenta sin incluir `body`, `authenticated` ni `extracted_movements` (esos campos solo se incluyen en el detalle individual).
+- **Ejemplo de respuesta HTTP 200 OK**:
+  ```json
+  {
+    "data": [
+      {
+        "id": "01929000-1000-7000-8000-000000000001",
+        "gmail_account": "usuario@gmail.com",
+        "gmail_message_id": "1928f9a1b2c3d4e5",
+        "gmail_thread_id": "1928f9a1b2c3d4e5",
+        "gmail_url": "https://mail.google.com/mail/u/0/#all/1928f9a1b2c3d4e5",
+        "sender": "BBVA <alertas@bbva.com>",
+        "subject": "Aviso de cargo con tarjeta",
+        "received_at": "2026-10-15T10:12:00.000000Z",
+        "status": "needs_review",
+        "error_reason": "La confianza del análisis es inferior al umbral configurado.",
+        "attempts": 1,
+        "transaction_ids": [],
+        "processed_at": null,
+        "created_at": "2026-10-15T10:15:00.000000Z",
+        "updated_at": "2026-10-15T10:15:02.000000Z"
+      }
+    ],
+    "meta": {
+      "current_page": 1,
+      "per_page": 25,
+      "total": 1,
+      "last_page": 1
+    }
+  }
+  ```
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 422: Filtro `status` o parámetros de paginación inválidos.
+  - HTTP 429: Demasiadas solicitudes.
+
+#### `GET /api/v1/flowt/mail/emails/{email}`
+Obtiene el detalle completo de un correo bancario propio, incluyendo el cuerpo (`body`, o `null` si ya fue vaciado por retención), el indicador `authenticated` (verificación DMARC) y la lista de movimientos propuestos (`extracted_movements`).
+
+- **Parámetros de ruta**: `email` (UUIDv7 del correo en `flowt_bank_emails`).
+- **Ejemplo de respuesta HTTP 200 OK**:
+  ```json
+  {
+    "data": {
+      "id": "01929000-1000-7000-8000-000000000001",
+      "gmail_account": "usuario@gmail.com",
+      "gmail_message_id": "1928f9a1b2c3d4e5",
+      "gmail_thread_id": "1928f9a1b2c3d4e5",
+      "gmail_url": "https://mail.google.com/mail/u/0/#all/1928f9a1b2c3d4e5",
+      "sender": "BBVA <alertas@bbva.com>",
+      "subject": "Aviso de cargo con tarjeta",
+      "received_at": "2026-10-15T10:12:00.000000Z",
+      "status": "needs_review",
+      "error_reason": "La confianza del análisis es inferior al umbral configurado.",
+      "attempts": 1,
+      "transaction_ids": [],
+      "processed_at": null,
+      "created_at": "2026-10-15T10:15:00.000000Z",
+      "updated_at": "2026-10-15T10:15:02.000000Z",
+      "body": "Has realizado un pago de 24,50 EUR en Supermercado.",
+      "authenticated": true,
+      "extracted_movements": [
+        {
+          "kind": "expense",
+          "amount": 24.5,
+          "currency": "EUR",
+          "date": "2026-10-15T10:12:00Z",
+          "description": "Supermercado",
+          "confidence": 80,
+          "category_id": null
+        }
+      ]
+    }
+  }
+  ```
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 404: Correo no encontrado o perteneciente a otro usuario (`"Correo bancario no encontrado."`).
+  - HTTP 429: Demasiadas solicitudes.
+
+#### `POST /api/v1/flowt/mail/emails/{email}/retry`
+Devuelve un correo con estado `failed` a la cola `pending` reiniciando su contador de intentos para que la siguiente ejecución de `flowt:mail:sync` vuelva a procesarlo.
+
+- **Parámetros de ruta**: `email` (UUIDv7).
+- **Cuerpo JSON**: Vacío.
+- **Comportamiento**:
+  - Exige que el correo esté actualmente en `status = 'failed'`; en cualquier otro estado responde HTTP 409 Conflict (`"Solo se pueden reintentar correos fallidos."`).
+  - Restablece `status = 'pending'`, `attempts = 0`, `error_reason = null`, `processing_token = null` y `processing_started_at = null`, concediendo hasta 3 nuevos intentos.
+  - Emite aviso en tiempo real (`app: "flowt"`, `resource: "bank_emails"`, `action: "pending"`).
+- **Respuesta HTTP 200 OK**: Devuelve `{ "data": { ... } }` con el detalle completo del correo en estado `pending`.
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 404: Correo no encontrado o ajeno (`"Correo bancario no encontrado."`).
+  - HTTP 409: El correo no está en estado `failed` (`"Solo se pueden reintentar correos fallidos."`).
+  - HTTP 429: Demasiadas solicitudes.
+
+#### `POST /api/v1/flowt/mail/emails/{email}/approve`
+Aprueba un correo en revisión (`needs_review`) contabilizando los movimientos indicados por el usuario.
+
+- **Parámetros de ruta**: `email` (UUIDv7).
+- **Cuerpo JSON**:
+  - `movements`: lista obligatoria de entre `1` y `20` objetos (en la raíz se prohíben `user_id`, `status` y `transaction_ids` con `missing`). Cada elemento admite únicamente las claves `kind`, `concept`, `amount_minor`, `currency`, `occurred_at`, `wallet_id` y `category_id`:
+    - `kind`: obligatorio, `"income"` o `"expense"`.
+    - `concept`: cadena obligatoria de 1 a 100 caracteres sin caracteres de control ni de formato (`not_regex:/[\p{Cc}\p{Cf}]/u`).
+    - `amount_minor`: entero JSON estricto obligatorio positivo menor de `10000000` (`1 <= amount_minor < 10_000_000`, es decir, menos de `100.000,00 €`).
+    - `currency`: obligatorio, `"EUR"`.
+    - `occurred_at`: fecha/hora ISO 8601 obligatoria con zona horaria explícita (`Z` o desplazamiento `±HH:MM`), con año `>= 1900` y no posterior a mañana en UTC (`now('UTC')->addDay()`).
+    - `wallet_id`: UUID opcional nullable de una cartera propia, activa y en `EUR`. Si se omite o es `null`, los ingresos se reparten según las reglas de aportación de la cuenta y los gastos se cargan en la cartera de la suscripción coincidente o en la cartera `primary` activa en `EUR`.
+    - `category_id`: UUID opcional nullable de una categoría visible para el usuario del mismo tipo (`income` o `expense`).
+- **Comportamiento**:
+  - Si el correo ya se encontraba en `status = 'processed'`, la operación es idempotente y devuelve HTTP 200 con el detalle del correo sin duplicar movimientos.
+  - Si el correo está en un estado distinto de `needs_review` (y distinto de `processed`), responde HTTP 409 Conflict (`"Solo se pueden aprobar correos pendientes de revisión."`).
+  - En la aprobación manual no se exige que los dígitos de `amount_minor` aparezcan en `body` (que puede haber sido vaciado por retención o corregido por el usuario).
+  - Contabiliza los movimientos en `flowt_transactions` con `source = 'email'`, registra los enlaces idempotentes en `flowt_mail_movements`, actualiza el correo a `status = 'processed'` con `transaction_ids`, `error_reason = null` y `processed_at`, y emite aviso en tiempo real (`app: "flowt"`, `resource: "bank_emails"`, `action: "processed"`).
+- **Ejemplo de solicitud**:
+  ```json
+  {
+    "movements": [
+      {
+        "kind": "expense",
+        "concept": "Supermercado",
+        "amount_minor": 2450,
+        "currency": "EUR",
+        "occurred_at": "2026-10-15T10:12:00Z",
+        "wallet_id": null,
+        "category_id": null
+      }
+    ]
+  }
+  ```
+- **Respuesta HTTP 200 OK**: Devuelve `{ "data": { ... } }` con el detalle del correo en estado `processed` y los identificadores creados en `transaction_ids`.
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 404: Correo no encontrado o ajeno (`"Correo bancario no encontrado."`).
+  - HTTP 409: El correo no está en estado `needs_review` ni `processed` (`"Solo se pueden aprobar correos pendientes de revisión."`).
+  - HTTP 422: Datos de movimientos no válidos, cartera inexistente/inactiva/otra divisa, categoría inválida o ausencia de cartera principal activa en `EUR`.
+  - HTTP 429: Demasiadas solicitudes.
+
+#### `POST /api/v1/flowt/mail/emails/{email}/discard`
+Descarta un correo bancario para que no contabilice movimientos ni vuelva a procesarse.
+
+- **Parámetros de ruta**: `email` (UUIDv7).
+- **Cuerpo JSON**: Vacío.
+- **Comportamiento**:
+  - Si el correo ya está en `status = 'discarded'`, es idempotente y devuelve HTTP 200 OK.
+  - Se permite descartar correos en estado `needs_review`, `failed` o `pending`. Si el correo está en `processing` o `processed`, responde HTTP 409 Conflict (`"Este correo no se puede descartar en su estado actual."`).
+  - Actualiza `status = 'discarded'`, `error_reason = null`, `processing_token = null` y `processing_started_at = null`, conservando la fila del correo como recibo para que no se vuelva a importar desde Gmail.
+  - Emite aviso en tiempo real (`app: "flowt"`, `resource: "bank_emails"`, `action: "discarded"`).
+- **Respuesta HTTP 200 OK**: Devuelve `{ "data": { ... } }` con el detalle del correo en estado `discarded`.
+- **Errores**:
+  - HTTP 401: Sin sesión activa.
+  - HTTP 403: Sin acceso a la aplicación Flowt.
+  - HTTP 404: Correo no encontrado o ajeno (`"Correo bancario no encontrado."`).
+  - HTTP 409: El correo está en `processing` o `processed` (`"Este correo no se puede descartar en su estado actual."`).
+  - HTTP 429: Demasiadas solicitudes.
+
+---
+
 ## Recorrido manual de la Fase 7.1 desde la consola de pruebas
 
 Todo se hace en `http://localhost:8000/console` con una cuenta que tenga Flowt concedido. En la consola los importes se escriben en formato normal (`1.500,00`, `42,35` o `200`); ella los convierte a céntimos antes de llamar a la API.

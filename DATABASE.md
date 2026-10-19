@@ -907,6 +907,50 @@ UUIDv7 generado por `HasUuidV7`. Almacena la correspondencia entre los identific
   - Restricción de unicidad compuesta: `UNIQUE (source, source_entity, source_id, user_id)` (`migration_id_mappings_source_unique`).
   - Índice compuesto: `(user_id, target_table, target_id)`.
 
+### flowt_mail_connections
+
+UUIDv7 generado por `HasUuidV7`. Almacena la conexión OAuth de solo lectura con Gmail de cada usuario en Flowt (Fase 7.5a, ADR-0015). Como máximo una fila por usuario (`UNIQUE (user_id)`).
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea única referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `gmail_account`: cadena obligatoria (VARCHAR 255), dirección de la cuenta de Gmail conectada.
+  - `token`: texto nullable (TEXT), objeto OAuth (`access_token`, `refresh_token`, `expires_at`) cifrado en reposo mediante el cast `encrypted:array` de Eloquent y oculto en serialización. Nulo cuando la conexión está desconectada.
+  - `status`: cadena (VARCHAR 20, por defecto `'active'`), estado de la conexión (`active`, `disconnected`). Restricción CHECK.
+  - `last_history_id`: cadena nullable (VARCHAR 255), último identificador de historial de Gmail observado al conectar (preparado para notificaciones push en 7.5b).
+  - `read_from_at`: timestamp nullable con zona horaria (TIMESTAMPTZ), instante en UTC a partir del cual se leen correos de esa cuenta (fijado al conectar por primera vez o al cambiar a otra dirección de Gmail).
+  - `last_read_at`: timestamp nullable con zona horaria (TIMESTAMPTZ), instante en UTC en que se completó con éxito el último listado de mensajes en Gmail.
+  - `created_at`, `updated_at`: timestamps con zona horaria (`timestampsTz`).
+- **Restricciones CHECK**:
+  - `flowt_mail_connection_status_check`: `CHECK (status IN ('active', 'disconnected'))`.
+- **Restricciones e índices**:
+  - Clave primaria sobre `id`.
+  - Restricción de unicidad `UNIQUE (user_id)`.
+
+### flowt_mail_settings
+
+UUIDv7 generado por `HasUuidV7`. Almacena los ajustes de lectura y extracción de correos bancarios por cuenta (Fase 7.5a, ADR-0015). Como máximo una fila por usuario (`UNIQUE (user_id)`); si no existe, `MailSettings::forUser()` devuelve una instancia en memoria con los valores por defecto sin persistirla.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea única referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `gemini_api_key`: texto nullable (TEXT), clave de API de Gemini del propio usuario cifrada en reposo mediante el cast `encrypted` de Eloquent y oculta en serialización.
+  - `model`: cadena (VARCHAR 100, por defecto `'gemini-3.5-flash'`), identificador del modelo de Gemini.
+  - `senders`: array JSONB (JSONB por defecto `'[]'`), lista de direcciones de correo exactas de remitentes bancarios autorizados en minúsculas.
+  - `retention_days`: entero sin signo (INTEGER por defecto `90`), días de conservación del cuerpo (`body`) del correo antes de su vaciado por `flowt:mail:prune`. Restricción CHECK (`1..3650`).
+  - `confidence_threshold`: entero sin signo (INTEGER por defecto `90`), umbral de confianza configurado por el usuario (`0..100`; en el alta automática se aplica `max(90, confidence_threshold)`). Restricción CHECK.
+  - `enabled`: booleano (BOOLEAN por defecto `false`), indica si la sincronización automática está activa para la cuenta.
+  - `created_at`, `updated_at`: timestamps con zona horaria (`timestampsTz`).
+- **Restricciones CHECK**:
+  - `flowt_mail_settings_limits_check`: `CHECK (retention_days BETWEEN 1 AND 3650 AND confidence_threshold BETWEEN 0 AND 100)`.
+- **Restricciones e índices**:
+  - Clave primaria sobre `id`.
+  - Restricción de unicidad `UNIQUE (user_id)`.
+
+### flowt_bank_emails
+
+UUIDv7 generado por `HasUuidV7`. Registro propio de correos bancarios detectados en Gmail, su estado de procesamiento, las propuestas extraídas y los movimientos contables generados (Fase 7.5a, ADR-0015).
+
 ### automation_penalty_rules
 
 UUIDv7 generado por `HasUuidV7`. Almacena la configuración de la regla de penalización automática de cada cuenta para los déficits de entrenamiento de Zenith (Fase 9.2, ADR-0014). Dispone de como máximo una fila por usuario; si no existe, la API expone los valores por defecto (desactivada, 10,00 EUR) sin persistirla.
@@ -914,6 +958,45 @@ UUIDv7 generado por `HasUuidV7`. Almacena la configuración de la regla de penal
 - **Campos**:
   - `id`: UUIDv7, clave primaria.
   - `user_id`: UUIDv7, clave foránea referenciando a `users.id` con restricción de borrado (`restrictOnDelete`).
+  - `gmail_account`: cadena nullable (VARCHAR 255), cuenta de Gmail de la que procede el mensaje.
+  - `gmail_message_id`: cadena obligatoria (VARCHAR 100), identificador único del mensaje en Gmail.
+  - `gmail_thread_id`: cadena nullable (VARCHAR 100), identificador del hilo en Gmail.
+  - `gmail_url`: cadena obligatoria (VARCHAR 255), enlace directo al mensaje en la interfaz web de Gmail (`https://mail.google.com/mail/u/0/#all/{gmail_message_id}`).
+  - `sender`: cadena (VARCHAR 500, por defecto `''`), cabecera `From` del mensaje.
+  - `subject`: cadena (VARCHAR 1000, por defecto `''`), asunto del mensaje.
+  - `received_at`: timestamp nullable con zona horaria (TIMESTAMPTZ), fecha de recepción del correo en UTC (`internalDate` o cabecera `Date`).
+  - `body`: texto nullable (TEXT), cuerpo del mensaje en texto plano (recortado a 100.000 caracteres). Se vacía a `null` cuando vence el plazo `retention_days` sin borrar la fila.
+  - `authenticated`: booleano (BOOLEAN por defecto `false`), `true` únicamente si la primera cabecera `Authentication-Results` de Google (`mx.google.com;`) acredita `dmarc=pass` y `header.from` coincide con el dominio del remitente.
+  - `status`: cadena (VARCHAR 20, por defecto `'pending'`), estado del correo (`pending`, `processing`, `processed`, `failed`, `needs_review`, `discarded`). Restricción CHECK.
+  - `error_reason`: cadena nullable (VARCHAR 500), motivo acotado por el que el correo falló o pasó a revisión.
+  - `attempts`: entero sin signo (INTEGER por defecto `0`), número de intentos de procesamiento consumidos.
+  - `extracted_movements`: array JSONB nullable (`jsonb`), lista de movimientos propuestos por Gemini o por el analizador de respaldo.
+  - `transaction_ids`: array JSONB (JSONB por defecto `'[]'`), lista de UUID de los movimientos creados en `flowt_transactions`.
+  - `processing_token`: UUID nullable, token efímero de reclamación del trabajador actual (oculto en serialización).
+  - `processing_started_at`: timestamp nullable con zona horaria (TIMESTAMPTZ), instante en que el trabajador reclamó el correo en estado `processing`.
+  - `processed_at`: timestamp nullable con zona horaria (TIMESTAMPTZ), instante en que se contabilizaron sus movimientos.
+  - `created_at`, `updated_at`: timestamps con zona horaria (`timestampsTz`).
+- **Restricciones CHECK**:
+  - `flowt_bank_email_status_check`: `CHECK (status IN ('pending', 'processing', 'processed', 'failed', 'needs_review', 'discarded'))`.
+- **Restricciones e índices**:
+  - Clave primaria sobre `id`.
+  - Restricción de unicidad compuesta: `UNIQUE (user_id, gmail_message_id)` (impide importar dos veces el mismo mensaje de Gmail para un usuario).
+  - Índice compuesto para listado y cola de trabajo: `(user_id, status, created_at)`.
+
+### flowt_mail_movements
+
+UUIDv7 generado por `HasUuidV7`. Tabla de enlace e idempotencia entre cada posición de movimiento de un correo bancario y el movimiento contable creado en `flowt_transactions` (Fase 7.5a, ADR-0015). No tiene columnas `created_at`/`updated_at` (`$timestamps = false`) y se escribe en la misma transacción de base de datos que `PostTransaction` y el estado final del correo.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `bank_email_id`: UUIDv7, clave foránea referenciando a `flowt_bank_emails.id` con restricción de borrado (`restrictOnDelete`).
+  - `movement_index`: entero sin signo (INTEGER), índice ordinal (`0..N`) del movimiento dentro del correo.
+  - `transaction_id`: UUIDv7, clave foránea referenciando a `flowt_transactions.id` con restricción de borrado (`restrictOnDelete`).
+- **Restricciones e índices**:
+  - Clave primaria sobre `id`.
+  - Restricción de unicidad compuesta: `UNIQUE (bank_email_id, movement_index)` (impide contabilizar dos veces el mismo movimiento de un correo).
+  - Restricción de unicidad: `UNIQUE (transaction_id)`.
+
   - `enabled`: booleano (BOOLEAN, por defecto `false`), estado de activación de la regla.
   - `amount_minor`: entero (INTEGER, por defecto `1000`), importe por entrenamiento no realizado en unidades mínimas de la divisa (1–100000).
   - `currency`: código ISO 4217 de 3 caracteres en mayúsculas (VARCHAR 3, por defecto `'EUR'`).
@@ -973,8 +1056,8 @@ UUIDv7 generado por `HasUuidV7`. Registro de correspondencia e idempotencia fina
 3. **Reglas de subsanar integradas en carteras**: En lugar de la tabla independiente `flowt_wallet_support_rules` (diseño 6.5), la configuración de subsanar se modela directamente como columnas en `flowt_wallets` (`top_up_source_wallet_id`, `top_up_target_minor`). Resuelto en Fase 7.3 (ADR-0008).
 4. **Aportaciones extra por nómina**: Se añaden las columnas `extra_allocation_minor` y `extra_allocation_months` en `flowt_wallets` y la tabla relacional `flowt_wallet_extra_applications`, que no existían en el diseño preliminar de `docs/database/database.md`. Resuelto en Fase 7.3 (ADR-0008).
 5. **Compensaciones implementadas**: La tabla `flowt_transaction_compensations` (diseño 6.9) se encuentra ya implementada y operativa con soporte de agregación derivada y anulación no destructiva. Resuelto en Fase 7.3 (ADR-0008).
-6. **Campos en `flowt_transactions`**: La tabla incorpora las claves foráneas `financial_account_id` (cuentas financieras) y `original_concept` (Fase 7.2, ADR-0011), así como `subscription_id` (Fase 7.4, ADR-0009). Queda pendiente `email_import_id` (correos bancarios, 7.5). La anulación se gestiona mediante `status = 'voided'` y `voided_at` (en lugar de `voids_transaction_id`).
-7. **Tablas pendientes de entregas futuras**: Aún no existen en la base de datos `flowt_email_imports` ni `flowt_email_import_transactions`. Las tablas `flowt_subscriptions` y `flowt_user_settings` se incorporaron en la Fase 7.4 (ADR-0009), y `flowt_financial_accounts`, `migration_runs` y `migration_id_mappings` en la Fase 7.2 (ADR-0011). No se edita `docs/database/database.md`, que se mantiene como diseño objetivo.
+6. **Campos en `flowt_transactions`**: La tabla incorpora las claves foráneas `financial_account_id` (cuentas financieras) y `original_concept` (Fase 7.2, ADR-0011), así como `subscription_id` (Fase 7.4, ADR-0009). El vínculo con los correos bancarios se modela mediante la tabla relacional `flowt_mail_movements` y el campo `source = 'email'` (Fase 7.5a, ADR-0015), en lugar de una columna `email_import_id` en `flowt_transactions`. La anulación se gestiona mediante `status = 'voided'` y `voided_at` (en lugar de `voids_transaction_id`).
+7. **Tablas de correos bancarios y entregas de Flowt**: Las tablas `flowt_subscriptions` y `flowt_user_settings` se incorporaron en la Fase 7.4 (ADR-0009); `flowt_financial_accounts`, `migration_runs` y `migration_id_mappings` en la Fase 7.2 (ADR-0011); y en la Fase 7.5a (ADR-0015) los correos bancarios se implementan con `flowt_mail_connections`, `flowt_mail_settings`, `flowt_bank_emails` y `flowt_mail_movements` (en lugar de los nombres preliminares `flowt_email_imports` y `flowt_email_import_transactions` del diseño 6.10). No se edita `docs/database/database.md`, que se mantiene como diseño objetivo.
 
 ### Disparador `flowt_transaction_entries_guard`
 
@@ -991,6 +1074,6 @@ Migración `2026_10_13_110000`. Antes de insertar un asiento comprueba que su `u
 | Tablas Platform/Flowt/Zenith | Núcleo, invitaciones, auditoría y aplicaciones | Construcción incremental por fases |
 | outbox_messages (diseño 5.12) | producer, correlation_id, available_at | `outbox_messages` añade `producer`, `correlation_id` y `available_at` respecto al diseño preliminar de `docs/database/database.md` (5.12), permitiendo trazabilidad distribuida, módulo emisor explícito y reintentos de publicación con backoff. Resuelto en Fase 5 (ADR-0005) |
 | flowt_categories (diseño 6.7) | Tabla flowt_categories y category_id en flowt_transactions | Añadidas en Fase 7.1 (ADR-0007) para reflejar las categorías fijas y propias de la aplicación legacy |
-| Dependencias de Flowt (diseño 6.3, 6.5, 6.6, 6.9, 6.10, 6.11) | Correos bancarios pendientes | Deudas, reglas de subsanar, aportaciones extra y compensaciones resueltas en Fase 7.3 (ADR-0008). Suscripciones y ajustes resueltos en Fase 7.4 (ADR-0009). Cuentas bancarias e importador resueltos en Fase 7.2 (ADR-0011). Correos bancarios en Fase 7.5 |
+| Dependencias de Flowt (diseño 6.3, 6.5, 6.6, 6.9, 6.10, 6.11) | Implementadas | Deudas, reglas de subsanar, aportaciones extra y compensaciones resueltas en Fase 7.3 (ADR-0008). Suscripciones y ajustes resueltos en Fase 7.4 (ADR-0009). Cuentas bancarias e importador resueltos en Fase 7.2 (ADR-0011). Correos bancarios implementados en Fase 7.5a (ADR-0015) mediante `flowt_mail_connections`, `flowt_mail_settings`, `flowt_bank_emails` y `flowt_mail_movements` |
 
 Consultar [decisiones](docs/decisions/README.md). El aislamiento de pruebas está implementado y verificado en la base `aether_backend_testing` con guardia en `tests/bootstrap.php`; nunca ejecutar `RefreshDatabase` contra la base de desarrollo.

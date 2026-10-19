@@ -43,5 +43,6 @@ Un ADR registra contexto, alternativas, decisión y consecuencias. Usar [TEMPLAT
 - [ADR-0012: Importador repetible de Zenith desde exportación de Firebase](0012-zenith-importador-repetible.md) (aceptada, 2026-10-14).
 - [ADR-0013: Tiempo real con Laravel Reverb](0013-tiempo-real-con-reverb.md) (aceptada, 2026-10-14).
 - [ADR-0014: Multas automáticas por eventos entre Zenith y Flowt](0014-multas-automaticas-por-eventos.md) (aceptada, 2026-10-15).
+- [ADR-0015: Lectura de correos bancarios con Gmail de solo lectura, clave Gemini por usuario y revisión por umbral](0015-correos-bancarios-gmail-e-ia.md) (aceptada, 2026-10-15).
 
 Una propuesta solo pasa a aceptada con evidencia de la decisión del propietario o dentro de una elección técnica rutinaria autorizada y coherente con PROJECT. Citar fecha y motivo; actualizar la especificación afectada. No crear ADR aceptados retroactivamente inventando conversaciones.
