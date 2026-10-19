@@ -106,7 +106,8 @@ class RestGmailClient implements GmailClient
         }
         $sender = $headers['from'] ?? '';
         $authentication = $headers['authentication-results'] ?? '';
-        $domain = preg_match('/@([a-z0-9.-]+)\b/i', $sender, $matches) === 1 ? strtolower($matches[1]) : '';
+        $address = self::senderAddress($sender);
+        $domain = $address !== null ? substr($address, (int) strpos($address, '@') + 1) : '';
         $authenticated = str_starts_with(strtolower(ltrim($authentication)), 'mx.google.com;')
             && preg_match('/\bdmarc=pass\b/i', $authentication) === 1
             && $domain !== ''
@@ -171,6 +172,38 @@ class RestGmailClient implements GmailClient
         } catch (Throwable) {
             throw new RuntimeException('No se pudo actualizar la vigilancia de Gmail.');
         }
+    }
+
+    /**
+     * Extrae la dirección única del encabezado From (la del último <...> o la cadena entera si es válida).
+     * Devuelve null si el encabezado contiene más de una dirección o no se puede analizar.
+     */
+    public static function senderAddress(string $from): ?string
+    {
+        $from = trim($from);
+        if ($from === '' || preg_match('/[\r\n\p{Cc}\p{Cf}]/u', $from) === 1) {
+            return null;
+        }
+        if (str_contains($from, '<') || str_contains($from, '>')) {
+            if (preg_match('/^(.*)<([^<>]+)>$/D', $from, $match) !== 1) {
+                return null;
+            }
+            $prefix = trim($match[1]);
+            if (preg_match('/[<>@]/', $prefix) === 1
+                || preg_match('/[,;]/', (string) preg_replace('/"(?:\\\\.|[^"\\\\])*"/', '', $prefix)) === 1) {
+                return null;
+            }
+            $address = trim($match[2]);
+        } else {
+            $address = $from;
+        }
+        if (strlen($address) > 254
+            || filter_var($address, FILTER_VALIDATE_EMAIL) === false
+            || preg_match('/^[a-zA-Z0-9.!#$%&\x27*+\/=?^_`{|}~-]+@[a-zA-Z0-9.-]+$/D', $address) !== 1) {
+            return null;
+        }
+
+        return strtolower($address);
     }
 
     /** @param array<string, mixed> $payload */

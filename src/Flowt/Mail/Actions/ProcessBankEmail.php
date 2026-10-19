@@ -3,6 +3,7 @@
 namespace Flowt\Mail\Actions;
 
 use Flowt\Categories\Models\Category;
+use Flowt\Mail\Clients\RestGmailClient;
 use Flowt\Mail\Contracts\BankEmailParser;
 use Flowt\Mail\Contracts\GmailClient;
 use Flowt\Mail\Exceptions\MailReviewRequired;
@@ -83,8 +84,11 @@ class ProcessBankEmail
                 }
                 $email->refresh();
             }
-            $address = preg_match('/<([^<>]+)>/', $email->sender, $match) === 1 ? $match[1] : $email->sender;
-            if (! in_array(strtolower(trim($address)), array_map('strtolower', $settings->senders), true)) {
+            $address = RestGmailClient::senderAddress($email->sender);
+            if ($address === null) {
+                throw new MailReviewRequired('El remitente del correo es ambiguo o no es válido.');
+            }
+            if (! in_array($address, array_map('strtolower', $settings->senders), true)) {
                 throw new MailReviewRequired('El remitente no coincide con los bancos configurados.');
             }
             if ($email->body === null) {
@@ -116,9 +120,11 @@ class ProcessBankEmail
             if ($raw === [] && $parserFailed) {
                 throw new RuntimeException('No fue posible extraer el movimiento ni con IA ni con el respaldo.');
             }
-            // Guardar únicamente campos admitidos; nunca contenido arbitrario devuelto por el proveedor.
+            // Guardar únicamente campos admitidos y acotados; nunca contenido arbitrario ni texto libre sin límite.
             $raw = array_map(fn (array $movement): array => array_intersect_key($movement, array_flip(['kind', 'amount', 'currency', 'date', 'description', 'confidence', 'category_id'])), $raw);
-            BankEmail::query()->whereKey($email->id)->where('processing_token', $lease)->update(['extracted_movements' => json_encode($raw, JSON_THROW_ON_ERROR)]);
+            BankEmail::query()->whereKey($email->id)->where('processing_token', $lease)->update([
+                'extracted_movements' => json_encode($this->boundExtraction($raw), JSON_THROW_ON_ERROR),
+            ]);
             $movements = $this->validate->execute($email, $raw);
             // Una respuesta confiada no debe saltarse exclusiones expresas del producto.
             if (preg_match('/recarga|pendiente|fallid[oa]|rechazad[oa]|anulad[oa]|traspaso interno|transferencia interna/iu', $text) === 1) {
@@ -147,7 +153,7 @@ class ProcessBankEmail
                 if ($current->gmail_account !== null && strcasecmp($current->gmail_account, $active->gmail_account) !== 0) {
                     throw new MailReviewRequired('La cuenta Gmail ha cambiado durante el procesado.');
                 }
-                if (! in_array(strtolower(trim($address)), array_map('strtolower', $currentSettings->senders), true)
+                if (! in_array($address, array_map('strtolower', $currentSettings->senders), true)
                     || collect($movements)->contains(fn (array $movement): bool => $movement['confidence'] < max(90, $currentSettings->confidence_threshold))) {
                     throw new MailReviewRequired('Los ajustes han cambiado; revisa el movimiento antes de contabilizar.');
                 }
@@ -164,6 +170,25 @@ class ProcessBankEmail
             };
             $this->finish($email, $lease, 'failed', $reason.' Se reintentará hasta tres intentos.');
         }
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $raw
+     * @return list<array<string, mixed>>
+     */
+    private function boundExtraction(array $raw): array
+    {
+        return array_map(fn (array $movement): array => [
+            'kind' => is_string($movement['kind'] ?? null) ? mb_substr(trim($movement['kind']), 0, 16) : null,
+            'amount' => is_string($movement['amount'] ?? null) ? mb_substr(trim($movement['amount']), 0, 16) : null,
+            'currency' => is_string($movement['currency'] ?? null) ? mb_substr(trim($movement['currency']), 0, 3) : null,
+            'date' => is_string($movement['date'] ?? null) ? mb_substr(trim($movement['date']), 0, 10) : null,
+            'description' => is_string($movement['description'] ?? null)
+                ? mb_substr(trim((string) preg_replace('/[\p{Cc}\p{Cf}]+/u', ' ', $movement['description'])), 0, 100)
+                : null,
+            'confidence' => is_int($movement['confidence'] ?? null) ? max(0, min(100, $movement['confidence'])) : null,
+            'category_id' => is_string($movement['category_id'] ?? null) ? mb_substr(trim($movement['category_id']), 0, 36) : null,
+        ], array_slice($raw, 0, 20));
     }
 
     private function finish(BankEmail $email, ?string $lease, string $status, string $reason): void

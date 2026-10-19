@@ -246,3 +246,78 @@ it('impide que un procesador con permiso de trabajo caducado contabilice y recup
     $this->artisan('flowt:mail:sync')->assertSuccessful();
     expect(BankEmail::query()->sole()->status)->toBe('processed')->and(Transaction::query()->count())->toBe(1);
 });
+
+it('envía a revisión una extracción con movimientos duplicados y confianza alta sin contabilizar ninguno', function () {
+    $this->parser->movements = [mailExtraction(['confidence' => 99]), mailExtraction(['confidence' => 99])];
+    $this->artisan('flowt:mail:sync')->assertSuccessful();
+    $email = BankEmail::query()->sole();
+    expect($email->status)->toBe('needs_review')
+        ->and($email->error_reason)->toContain('duplicados')
+        ->and(Transaction::query()->count())->toBe(0)
+        ->and(DB::table('flowt_mail_movements')->count())->toBe(0);
+});
+
+it('envía a revisión un remitente ambiguo y acepta remitente con nombre o dirección suelta', function () {
+    MailSettings::forUser($this->owner->id)->update(['senders' => ['avisos@banco.test', 'x@evil.test']]);
+    $this->gmail->messages['mensaje-sintetico'] = new GmailMessage(
+        'mensaje-sintetico', null, '"x@evil.test <avisos@banco.test>" <x@evil.test>', 'Compra confirmada',
+        CarbonImmutable::now('UTC'), 'Compra confirmada de 12,50 EUR en Comercio de prueba.', true,
+    );
+    $this->artisan('flowt:mail:sync')->assertSuccessful();
+    $ambiguous = BankEmail::query()->where('gmail_message_id', 'mensaje-sintetico')->sole();
+    expect($ambiguous->status)->toBe('needs_review')
+        ->and($ambiguous->error_reason)->not->toBeNull()
+        ->and($this->parser->calls)->toBe(0)
+        ->and(Transaction::query()->count())->toBe(0);
+
+    $this->gmail->ids = ['con-nombre', 'direccion-suelta'];
+    $this->gmail->messages['con-nombre'] = new GmailMessage(
+        'con-nombre', null, 'Banco <avisos@banco.test>', 'Compra confirmada',
+        CarbonImmutable::now('UTC'), 'Compra confirmada de 12,50 EUR en Comercio de prueba.', true,
+    );
+    $this->gmail->messages['direccion-suelta'] = new GmailMessage(
+        'direccion-suelta', null, 'avisos@banco.test', 'Compra confirmada',
+        CarbonImmutable::now('UTC'), 'Compra confirmada de 12,50 EUR en Comercio de prueba.', true,
+    );
+    $this->artisan('flowt:mail:sync')->assertSuccessful();
+    expect(BankEmail::query()->where('gmail_message_id', 'con-nombre')->sole()->status)->toBe('processed')
+        ->and(BankEmail::query()->where('gmail_message_id', 'direccion-suelta')->sole()->status)->toBe('processed')
+        ->and(Transaction::query()->count())->toBe(2);
+});
+
+it('comprueba cantidades completas del cuerpo con espacio punto o espacio duro y rechaza subcadenas', function (string $body, string $validAmount, int $expectedMinor, ?string $rejectedAmount) {
+    $this->gmail->messages['mensaje-sintetico'] = new GmailMessage(
+        'mensaje-sintetico', null, 'avisos@banco.example.test', 'Compra', CarbonImmutable::now('UTC'), $body, true,
+    );
+    if ($rejectedAmount !== null) {
+        $this->parser->movements = [mailExtraction(['amount' => $rejectedAmount])];
+        $this->artisan('flowt:mail:sync')->assertSuccessful();
+        expect(BankEmail::query()->where('gmail_message_id', 'mensaje-sintetico')->sole()->status)->toBe('needs_review')
+            ->and(Transaction::query()->count())->toBe(0);
+    }
+
+    $this->gmail->ids = ['mensaje-valido'];
+    $this->gmail->messages['mensaje-valido'] = new GmailMessage(
+        'mensaje-valido', null, 'avisos@banco.example.test', 'Compra', CarbonImmutable::now('UTC'), $body, true,
+    );
+    $this->parser->movements = [mailExtraction(['amount' => $validAmount])];
+    $this->artisan('flowt:mail:sync')->assertSuccessful();
+    expect(BankEmail::query()->where('gmail_message_id', 'mensaje-valido')->sole()->status)->toBe('processed')
+        ->and(Transaction::query()->sole()->amount_minor)->toBe($expectedMinor);
+})->with([
+    'miles con espacio' => ['Compra de 1 234,56 EUR', '1234.56', 123456, '234.56'],
+    'miles con espacio duro' => ["Compra de 1\u{00A0}234,56 EUR", '1234.56', 123456, '234.56'],
+    'miles con punto' => ['Compra de 1.234,56 EUR', '1234.56', 123456, '234.56'],
+    'decimales simples' => ['Compra de 12,50 EUR', '12.50', 1250, '2.50'],
+]);
+
+it('acota los campos de texto de la extracción antes de guardarla aunque el movimiento se rechace', function () {
+    $longText = str_repeat('Texto libre del cuerpo ', 20).'COLA-SECRETA';
+    $this->parser->movements = [mailExtraction(['description' => $longText])];
+    $this->artisan('flowt:mail:sync')->assertSuccessful();
+    $email = BankEmail::query()->sole();
+    expect($email->status)->toBe('needs_review')
+        ->and(mb_strlen($email->extracted_movements[0]['description']))->toBe(100)
+        ->and($email->extracted_movements[0]['description'])->not->toContain('COLA-SECRETA')
+        ->and(Transaction::query()->count())->toBe(0);
+});

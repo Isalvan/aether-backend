@@ -103,3 +103,21 @@ it('no propaga cuerpos de error de proveedores en las excepciones', function () 
         expect($exception->getMessage())->not->toContain('respuesta-confidencial-sintetica', 'clave-sintetica');
     }
 });
+
+it('extrae una única dirección real del remitente y rechaza encabezados From ambiguos en DMARC', function () {
+    expect(RestGmailClient::senderAddress('"x@evil.test <avisos@banco.test>" <x@evil.test>'))->toBeNull()
+        ->and(RestGmailClient::senderAddress('Banco <avisos@banco.test>'))->toBe('avisos@banco.test')
+        ->and(RestGmailClient::senderAddress('avisos@banco.test'))->toBe('avisos@banco.test');
+
+    $connection = mailConfigure(flowtUser());
+    Http::fake(['gmail.googleapis.com/*' => Http::response([
+        'id' => 'mensaje-ambiguo', 'threadId' => 'hilo-ambiguo', 'internalDate' => '1760000000000',
+        'payload' => ['mimeType' => 'text/plain', 'headers' => [
+            ['name' => 'From', 'value' => '"x@evil.test <avisos@banco.test>" <x@evil.test>'],
+            ['name' => 'Subject', 'value' => 'Aviso'],
+            ['name' => 'Authentication-Results', 'value' => 'mx.google.com; dmarc=pass header.from=evil.test;'],
+        ], 'body' => ['data' => rtrim(strtr(base64_encode('Compra de 12,50 EUR.'), '+/', '-_'), '=')]],
+    ])]);
+    $message = app(RestGmailClient::class)->readMessage($connection, 'mensaje-ambiguo');
+    expect($message->authenticated)->toBeFalse();
+});

@@ -24,6 +24,15 @@ class PostMailMovements
      */
     public function execute(BankEmail $email, array $movements, bool $manual = false): void
     {
+        if (! $manual) {
+            $signatures = array_map(
+                fn (array $movement): string => $movement['kind'].'|'.$movement['amount_minor'].'|'.$movement['occurred_at'].'|'.mb_strtolower(trim((string) $movement['concept'])),
+                $movements,
+            );
+            if (count($signatures) !== count(array_unique($signatures))) {
+                throw new MailReviewRequired('La extracción contiene movimientos duplicados.');
+            }
+        }
         $ids = [];
         foreach ($movements as $index => $movement) {
             $receipt = MailMovement::query()->where('bank_email_id', $email->id)->where('movement_index', $index)->first();

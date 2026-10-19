@@ -16,13 +16,16 @@ class PruneBankEmailsCommand extends Command
     public function handle(NotifyChange $notify): int
     {
         $count = 0;
-        BankEmail::query()->select('user_id')->whereNotNull('body')->distinct()->orderBy('user_id')
+        BankEmail::query()->select('user_id')
+            ->where(fn ($query) => $query->whereNotNull('body')->orWhereNotNull('extracted_movements'))
+            ->distinct()->orderBy('user_id')
             ->chunkById(100, function ($accounts) use ($notify, &$count): void {
                 foreach ($accounts as $account) {
                     $days = MailSettings::forUser($account->user_id)->retention_days;
-                    $changed = BankEmail::query()->where('user_id', $account->user_id)->whereNotNull('body')
+                    $changed = BankEmail::query()->where('user_id', $account->user_id)
+                        ->where(fn ($query) => $query->whereNotNull('body')->orWhereNotNull('extracted_movements'))
                         ->whereRaw('COALESCE(received_at, created_at) < ?', [now()->utc()->subDays($days)])
-                        ->update(['body' => null]);
+                        ->update(['body' => null, 'extracted_movements' => null]);
                     $count += $changed;
                     if ($changed > 0) {
                         $notify->execute($account->user_id, 'flowt', 'bank_emails', 'pruned');

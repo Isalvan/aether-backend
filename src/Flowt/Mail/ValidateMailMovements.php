@@ -24,6 +24,7 @@ class ValidateMailMovements
         $timezone = UserPreference::forUser($email->user_id)->timezone;
         $body = $this->sanitize->execute($email->body ?? '');
         $valid = [];
+        $seen = [];
         foreach ($movements as $movement) {
             $validator = Validator::make($movement, [
                 'kind' => ['required', 'string', 'in:income,expense'],
@@ -51,9 +52,15 @@ class ValidateMailMovements
             if ($date->greaterThan(CarbonImmutable::now($timezone)->addDay())) {
                 throw new MailReviewRequired('La fecha de la operación no es válida.');
             }
+            $concept = trim($movement['description']);
+            $signature = $movement['kind'].'|'.$amount.'|'.$movement['date'].'|'.mb_strtolower($concept);
+            if (isset($seen[$signature])) {
+                throw new MailReviewRequired('La extracción contiene movimientos duplicados.');
+            }
+            $seen[$signature] = true;
             $valid[] = [
                 'kind' => $movement['kind'], 'amount_minor' => $amount, 'currency' => $movement['currency'],
-                'concept' => trim($movement['description']), 'occurred_at' => $date->utc()->toISOString(),
+                'concept' => $concept, 'occurred_at' => $date->utc()->toISOString(),
                 'confidence' => $movement['confidence'], 'category_id' => $movement['category_id'] ?? null,
             ];
         }
@@ -63,16 +70,36 @@ class ValidateMailMovements
 
     private function amountIsPresent(int $minor, string $body): bool
     {
-        // Comparar un importe completo: concatenar todos los dígitos juntaría fechas y referencias.
-        $whole = (string) intdiv($minor, 100);
-        $integer = preg_quote($whole, '/');
-        if (strlen($whole) > 3) {
-            $grouped = substr($whole, 0, -3).'[.\s]'.substr($whole, -3);
-            $integer = '(?:'.$integer.'|'.$grouped.')';
-        }
-        $fraction = sprintf('%02d', $minor % 100);
-        $decimal = $fraction === '00' ? '(?:[.,]0{1,2})?' : '[.,]'.($fraction[1] === '0' ? $fraction[0].'0?' : $fraction);
+        return in_array($minor, $this->extractAmounts($body), true);
+    }
 
-        return preg_match('/(?<![\d.,])'.$integer.$decimal.'(?!\d|[.,]\d)/u', $body) === 1;
+    /**
+     * Extrae todas las cantidades completas del cuerpo y las normaliza a unidades menores enteras.
+     *
+     * @return list<int>
+     */
+    private function extractAmounts(string $body): array
+    {
+        $pattern = '/(?<![\d.,]|\d[\x20\x{00A0}\x{202F}])(?:[1-9]\d{0,2}(?:[.\x20\x{00A0}\x{202F}]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?!\d|[.,]\d|[\x20\x{00A0}\x{202F}]\d{3}(?!\d))/u';
+        if (preg_match_all($pattern, $body, $matches) < 1) {
+            return [];
+        }
+        $amounts = [];
+        foreach ($matches[0] as $raw) {
+            if (preg_match('/^(.*)[.,](\d{1,2})$/uD', $raw, $parts) === 1) {
+                $whole = $parts[1];
+                $fraction = str_pad($parts[2], 2, '0');
+            } else {
+                $whole = $raw;
+                $fraction = '00';
+            }
+            $digits = ltrim((string) preg_replace('/\D+/u', '', $whole), '0');
+            if (strlen($digits) > 9) {
+                continue;
+            }
+            $amounts[] = ((int) ($digits === '' ? '0' : $digits)) * 100 + (int) $fraction;
+        }
+
+        return $amounts;
     }
 }

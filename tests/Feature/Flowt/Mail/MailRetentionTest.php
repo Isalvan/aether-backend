@@ -37,3 +37,22 @@ it('no vuelve a descargar cuerpos caducados durante un reintento', function () {
     expect(BankEmail::query()->sole()->body)->toBeNull()->and(BankEmail::query()->sole()->status)->toBe('needs_review')
         ->and($gmail->reads)->toBe(0)->and($parser->calls)->toBe(0);
 });
+
+it('vacía también la extracción guardada al podar y la API de detalle no devuelve texto del correo', function () {
+    $owner = flowtUser();
+    $email = mailRecord($owner, [
+        'received_at' => now()->subDays(91),
+        'body' => 'Compra de 12,50 EUR en Comercio Secreto Caducado.',
+        'extracted_movements' => [mailExtraction(['description' => 'Comercio Secreto Caducado'])],
+    ]);
+    $this->artisan('flowt:mail:prune')->assertSuccessful();
+    $fresh = $email->fresh();
+    expect($fresh->body)->toBeNull()
+        ->and($fresh->extracted_movements)->toBeNull();
+
+    mailLogin($this, $owner);
+    $response = $this->getJson('/api/v1/flowt/mail/emails/'.$email->id)->assertOk()
+        ->assertJsonPath('data.body', null)
+        ->assertJsonPath('data.extracted_movements', null);
+    expect($response->getContent())->not->toContain('Comercio Secreto Caducado');
+});
