@@ -1,4 +1,4 @@
-FROM php:8.5-fpm-alpine
+FROM php:8.5.12-fpm-alpine
 
 ARG WWWUSER=1000
 ARG WWWGROUP=1000

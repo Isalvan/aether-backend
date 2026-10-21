@@ -20,7 +20,7 @@ RUN composer install \
 # ==============================================================================
 # Etapa 2: Imagen final de ejecución para producción
 # ==============================================================================
-FROM php:8.5-fpm-alpine
+FROM php:8.5.12-fpm-alpine
 
 ARG AETHER_VERSION=dev
 ENV APP_VERSION=${AETHER_VERSION}
