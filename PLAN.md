@@ -196,6 +196,6 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 
 ## Reanudar
 
-**Siguiente: revisión por el propietario del stack de Flowt (PR #27, #29, #32 y el de la 7.2) y, en paralelo, Zenith 8.2.**
+**Siguiente: entrega 9.4 (avisos previos, recordatorios de entrenamiento e importación de `penalty_audit_logs`) y, después, los servidores MCP de Flowt y Zenith.**
 
-Las fases 0 a 6 y la entrega 7.0 están integradas en `main`. Las entregas de Flowt van en ramas apiladas, sin fusionar hasta que el propietario las revise: 7.1 (`feat/26/...`, PR #27), 7.3 (`feat/28/...`, PR #29) y 7.4 (`feat/30/...`), cada una sobre la anterior. El importador (7.2, `feat/31/...`) cierra el stack; la importación de los datos reales la decide el propietario (exportación propia, copia de seguridad y simulación previa). Queda fuera la 7.5 (correos bancarios). Zenith irá en un stack separado desde `main`.
+Las fases 0 a 8, las entregas 9.1 a 9.3 y la 7.5 (correos bancarios) están integradas en `main`; no hay PR abiertos. El backend se ejecuta de momento en el equipo del propietario: el VPS se contrata cuando todo funcione en local. Antes de usar los correos bancarios con un Gmail real faltan los pasos del propietario en Google Cloud ([docs/flowt/correos-bancarios.md](docs/flowt/correos-bancarios.md)). La importación de los datos reales desde Firebase se hace completa y al final, y después se retira el worker antiguo de multas.

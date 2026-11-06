@@ -1,12 +1,10 @@
 # Estado del proyecto
 
-Revisión: 2026-10-13. Alcance: copia local, inspección estática y resultados de verificación en Docker.
+Revisión: 2026-11-06. Alcance: estado de `main` y del repositorio en GitHub; los resultados de verificación de cada entrega son los de su fecha.
 
 ## Resumen
 
-Entrega 7.2 de Flowt (importador), que cierra el código de Flowt salvo los correos bancarios. Las fases 0 a 6 y la entrega 7.0 están integradas en `main`. Las entregas de Flowt están en ramas apiladas pendientes de revisión del propietario: 7.1 (PR #27), 7.3 (PR #29), 7.4 (PR #32) y 7.2, sobre ella (issue #31).
-
-La 7.3 incorpora la deuda entre carteras (como libro derivado de los movimientos), las acciones de subsanar y saldar, la devolución automática de deuda y las aportaciones extra en el reparto de nóminas, y las compensaciones entre ingresos y gastos. Con ello el reparto automático reproduce las reglas de la aplicación actual. La 7.4 añade las suscripciones (con su cartera automática por divisa y los próximos cobros), el enlace de un gasto con su suscripción, los ajustes de Flowt y el PIN de privacidad. No hay datos reales: la aplicación Flowt sobre Firebase sigue siendo la que usa el propietario. Zenith continúa con `.gitkeep`.
+En `main` están integradas las fases 0 a 8 (Platform, Flowt y Zenith), la 7.5 de correos bancarios (PR #54), las entregas 9.1 a 9.3 del ecosistema (cumplimiento semanal y multas) y la actualización a PHP 8.5.12 (PR #56). No hay PR abiertos. Lo que queda está en "Pendiente". No hay datos reales: las aplicaciones Flowt y ZenithFit sobre Firebase siguen siendo las que usa el propietario, y el backend se ejecuta de momento en su equipo.
 
 ## Inventario
 
@@ -41,7 +39,7 @@ La 7.3 incorpora la deuda entre carteras (como libro derivado de los movimientos
 ## Pendiente
 
 - **Integración (2026-10-15)**: los stacks de Flowt (7.1 a 7.4, 7.2, API del frontend y tiempo real), Zenith (8.1 a 8.4) y la 9.1, y las pruebas en paralelo, están fusionados en `main`. Las entregas de abajo marcadas como "pendiente de revisión" quedan integradas.
-- **Fase 6**: integrada; el despliegue público queda para cuando el propietario contrate un VPS (falta añadir `reverb` a `compose.prod.yml`).
+- **Fase 6**: integrada; el backend se ejecuta de momento en el equipo del propietario y el despliegue público queda para cuando todo funcione en local. Falta añadir `reverb` y `mail-listener` a `compose.prod.yml`.
 - **Fase 7 (Flowt)**: 7.5 correos bancarios integrada (PR #54): Gmail de solo lectura, IA con la clave de cada usuario, aviso instantáneo por Pub/Sub y sondeo de respaldo. Para usarla con un Gmail real faltan los pasos del propietario en Google Cloud (guía en [docs/flowt/correos-bancarios.md](docs/flowt/correos-bancarios.md)). La importación de los datos reales se hace completa y al final, cuando todo esté preparado.
 - **Servidores MCP de Flowt y Zenith**: necesarios; entrega propia después de la 7.5.
 - **Fase 9**: 9.1, 9.2 y 9.3 integradas en `main` (multas de Zenith en Flowt, PR #52); queda 9.4 avisos previos y recordatorios. Plan en [docs/ecosistema/plan-fase-9.md](docs/ecosistema/plan-fase-9.md).
