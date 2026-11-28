@@ -57,7 +57,7 @@ Para ello se requiere una capacidad de tiempo real basada en WebSockets que cump
 7. **Resolución de dependencias**:
    - Reverb 1.12 exige `guzzlehttp/psr7` 2.x. Como consecuencia, Guzzle (dependencia indirecta de Laravel compatible con versiones 7 y 8) desciende temporalmente de la versión 8 a la 7. Se volverá a Guzzle 8 en cuanto Reverb actualice su restricción.
 8. **Alcance de despliegue**:
-   - El contenedor `reverb` se incorpora en `docker-compose.yml` para desarrollo local. Su incorporación en `compose.prod.yml` queda pendiente para la fase de despliegue público (Fase 6).
+   - El contenedor `reverb` se incorpora en `docker-compose.yml` para desarrollo local. En producción está en `compose.prod.yml`, en la red interna; Caddy le envía `/app/*` y el navegador conecta a `wss://<dominio>/app/<clave>`.
 
 ## Consecuencias
 

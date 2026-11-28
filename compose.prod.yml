@@ -165,6 +165,57 @@ services:
       - "no-new-privileges:true"
     logging: *default-logging
 
+  # Lee Gmail por Pub/Sub pull (aviso instantáneo de correos bancarios). Sin
+  # FLOWT_GMAIL_PUBSUB_SUBSCRIPTION espera sin hacer nada y queda el sondeo del scheduler.
+  # La clave de la cuenta de servicio va en el volumen app_storage (storage/app/private/...).
+  mail-listener:
+    image: ${AETHER_IMAGE:-aether-backend}:${AETHER_VERSION:-latest}
+    restart: unless-stopped
+    command: ["php", "artisan", "flowt:mail:listen"]
+    stop_signal: SIGTERM
+    # Termina el mensaje en curso (lectura del correo e IA) antes de salir.
+    stop_grace_period: 10m
+    env_file:
+      - ${AETHER_ENV_FILE:-.env.production}
+    volumes:
+      - app_storage:/var/www/html/storage/app
+    networks:
+      - internal
+      - egress
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    security_opt:
+      - "no-new-privileges:true"
+    logging: *default-logging
+
+  # Websockets (Laravel Reverb). Caddy publica /app/* hacia aquí; la aplicación le
+  # publica los eventos por la red interna (REVERB_HOST=reverb, puerto 8080).
+  reverb:
+    image: ${AETHER_IMAGE:-aether-backend}:${AETHER_VERSION:-latest}
+    restart: unless-stopped
+    command: ["php", "artisan", "reverb:start", "--host=0.0.0.0", "--port=8080"]
+    stop_signal: SIGTERM
+    stop_grace_period: 15s
+    env_file:
+      - ${AETHER_ENV_FILE:-.env.production}
+    networks:
+      - internal
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "php -r 'exit((int) !@fsockopen(\"127.0.0.1\", 8080));'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    security_opt:
+      - "no-new-privileges:true"
+    logging: *default-logging
+
   postgres:
     image: postgres:15.10-alpine
     restart: unless-stopped
