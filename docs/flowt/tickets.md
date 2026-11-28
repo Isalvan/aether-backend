@@ -33,3 +33,8 @@ Contrato completo en Swagger (`Flowt · Tickets`).
 - **Validación**: la respuesta del modelo no es confiable. Importes a céntimos (mitad lejos de cero), total entre 0,01 € y 10 000 €, hasta 150 líneas, textos de hasta 120 caracteres, fecha futura o ilegible a null, categoría solo si es una categoría de gasto de la cuenta. Si no es un ticket, 422 con «No he podido leer el ticket. Prueba con más luz y el ticket entero.». Si Gemini falla, 503.
 - **Gasto ya registrado**: gasto propio contabilizado, misma divisa, importe igual ±1 céntimo, fecha local a tres días o menos y sin ticket. Gana el que nombra al comercio en el concepto; después, el más cercano en fecha.
 - **Límite**: 10 lecturas por minuto y cuenta.
+
+## Quién ha devuelto su parte
+
+- En el ticket guardado, cada persona lleva `paid`: el gasto está compensado por un ingreso por su importe exacto. Un ingreso salda a una sola persona; si su concepto la nombra, gana.
+- `GET /api/v1/flowt/transactions/{id}/receipt/payments` propone los ingresos (los Bizum de vuelta) del día del gasto a 30 días después, compensables con él, cuyo importe es la parte de alguien que aún no ha pagado. Confianza alta si el concepto nombra a la persona, media si su importe es único y baja si varias personas deben lo mismo. Para aceptar, se usa la compensación de siempre: `POST /transactions/{id}/compensations`.

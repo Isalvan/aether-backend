@@ -43,6 +43,7 @@ La 7.3 incorpora la deuda entre carteras (como libro derivado de los movimientos
 - **Integración (2026-10-15)**: los stacks de Flowt (7.1 a 7.4, 7.2, API del frontend y tiempo real), Zenith (8.1 a 8.4) y la 9.1, y las pruebas en paralelo, están fusionados en `main`. Las entregas de abajo marcadas como "pendiente de revisión" quedan integradas.
 - **Fase 6**: integrada; el despliegue público queda para cuando el propietario contrate un VPS (falta añadir `reverb` a `compose.prod.yml`).
 - **Fase 7 (Flowt)**: 7.5 correos bancarios integrada (PR #54): Gmail de solo lectura, IA con la clave de cada usuario, aviso instantáneo por Pub/Sub y sondeo de respaldo. Para usarla con un Gmail real faltan los pasos del propietario en Google Cloud (guía en [docs/flowt/correos-bancarios.md](docs/flowt/correos-bancarios.md)). La importación de los datos reales se hace completa y al final, cuando todo esté preparado.
+- **Tickets y reparto (2026-11-28)**: paridad con la app Flowt en `src/Flowt/Receipts` (PRs #65, #66 y la de pagos): ticket por gasto, reparto exacto, escaneo con Gemini con la clave de la cuenta, gasto ya registrado y Bizum de vuelta. Verificado por la CI; sin probar con una foto real. Guía en [docs/flowt/tickets.md](docs/flowt/tickets.md).
 - **Servidores MCP de Flowt y Zenith**: necesarios; entrega propia después de la 7.5.
 - **Fase 9**: 9.1, 9.2 y 9.3 integradas en `main` (multas de Zenith en Flowt, PR #52); queda 9.4 avisos previos y recordatorios. Plan en [docs/ecosistema/plan-fase-9.md](docs/ecosistema/plan-fase-9.md).
 

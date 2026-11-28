@@ -12,6 +12,20 @@ use OpenApi\Attributes as OA;
     new OA\Property(property: 'name', type: 'string'),
     new OA\Property(property: 'is_me', type: 'boolean'),
     new OA\Property(property: 'amount_minor', type: 'integer', format: 'int64', description: 'Parte exacta; puede ser negativa si solo le tocan descuentos'),
+    new OA\Property(property: 'paid', type: 'boolean', description: 'Solo en el ticket guardado: el gasto está compensado por un ingreso por su importe exacto'),
+])]
+#[OA\Schema(schema: 'FlowtReceiptPaymentsResponse', type: 'object', required: ['data'], properties: [
+    new OA\Property(property: 'data', type: 'array', items: new OA\Items(type: 'object', required: ['person', 'name', 'amount_minor', 'confidence', 'reason', 'transaction'], properties: [
+        new OA\Property(property: 'person', type: 'integer', description: 'Índice en people'),
+        new OA\Property(property: 'name', type: 'string'),
+        new OA\Property(property: 'amount_minor', type: 'integer'),
+        new OA\Property(property: 'confidence', type: 'string', enum: ['high', 'medium', 'low'], description: 'Alta si el concepto nombra a la persona; baja si varias deben lo mismo'),
+        new OA\Property(property: 'reason', type: 'string', example: 'Parte de Ana del ticket de Mercadona'),
+        new OA\Property(property: 'transaction', type: 'object', required: ['id', 'concept', 'amount_minor', 'occurred_at'], properties: [
+            new OA\Property(property: 'id', type: 'string', format: 'uuid'), new OA\Property(property: 'concept', type: 'string'),
+            new OA\Property(property: 'amount_minor', type: 'integer'), new OA\Property(property: 'occurred_at', type: 'string', format: 'date-time'),
+        ]),
+    ])),
 ])]
 #[OA\Schema(schema: 'FlowtReceiptLineInput', type: 'object', required: ['description', 'amount_minor'], additionalProperties: false, properties: [
     new OA\Property(property: 'description', type: 'string', minLength: 1, maxLength: 120),
