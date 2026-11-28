@@ -12,7 +12,7 @@ class MailInput
     {
         return [
             'movements' => ['required', 'array', 'list', 'min:1', 'max:20'],
-            'movements.*' => ['required', 'array:kind,concept,amount_minor,currency,occurred_at,wallet_id,category_id'],
+            'movements.*' => ['required', 'array:kind,concept,amount_minor,currency,occurred_at,wallet_id,category_id,cash_withdrawal'],
             'movements.*.kind' => ['required', 'string', 'in:income,expense'],
             'movements.*.concept' => ['required', 'string', 'max:100', 'not_regex:/[\p{Cc}\p{Cf}]/u'],
             'movements.*.amount_minor' => ['required', function (string $attribute, mixed $value, Closure $fail): void {
@@ -35,6 +35,11 @@ class MailInput
             }],
             'movements.*.wallet_id' => ['sometimes', 'nullable', 'uuid'],
             'movements.*.category_id' => ['sometimes', 'nullable', 'uuid'],
+            'movements.*.cash_withdrawal' => ['sometimes', function (string $attribute, mixed $value, Closure $fail): void {
+                if (! is_bool($value)) {
+                    $fail('Indica si es un reintegro con un booleano JSON.');
+                }
+            }],
             'user_id' => ['missing'], 'status' => ['missing'], 'transaction_ids' => ['missing'],
         ];
     }

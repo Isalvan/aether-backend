@@ -14,7 +14,7 @@ class ValidateMailMovements
 
     /**
      * @param  array<array-key, array<string, mixed>>  $movements
-     * @return list<array{kind: string, amount_minor: int, currency: string, concept: string, occurred_at: string, confidence: int, category_id: string|null}>
+     * @return list<array{kind: string, amount_minor: int, currency: string, concept: string, occurred_at: string, confidence: int, category_id: string|null, cash_withdrawal: bool}>
      */
     public function execute(BankEmail $email, array $movements): array
     {
@@ -34,6 +34,7 @@ class ValidateMailMovements
                 'date' => ['required', 'date_format:Y-m-d', 'after_or_equal:1900-01-01'],
                 'confidence' => ['required', 'integer', 'min:0', 'max:100'],
                 'category_id' => ['sometimes', 'nullable', 'uuid'],
+                'cash_withdrawal' => ['sometimes', 'boolean'],
             ]);
             // Una sugerencia de categoría inválida no invalida el movimiento.
             if (isset($movement['category_id']) && (! is_string($movement['category_id'])
@@ -42,6 +43,11 @@ class ValidateMailMovements
                 $validator->setData($movement);
             }
             if ($validator->fails() || ! is_int($movement['confidence'] ?? null)) {
+                throw new MailReviewRequired('La extracción contiene datos incompletos o inválidos.');
+            }
+            $cashWithdrawal = ($movement['cash_withdrawal'] ?? false) === true;
+            // Un reintegro sale de la cuenta: solo puede llegar como expense, y con un booleano JSON estricto.
+            if ((isset($movement['cash_withdrawal']) && ! is_bool($movement['cash_withdrawal'])) || ($cashWithdrawal && $movement['kind'] !== 'expense')) {
                 throw new MailReviewRequired('La extracción contiene datos incompletos o inválidos.');
             }
             $amount = (int) str_replace('.', '', $movement['amount']);
@@ -53,7 +59,7 @@ class ValidateMailMovements
                 throw new MailReviewRequired('La fecha de la operación no es válida.');
             }
             $concept = trim($movement['description']);
-            $signature = $movement['kind'].'|'.$amount.'|'.$movement['date'].'|'.mb_strtolower($concept);
+            $signature = ($cashWithdrawal ? 'cash' : $movement['kind']).'|'.$amount.'|'.$movement['date'].'|'.mb_strtolower($concept);
             if (isset($seen[$signature])) {
                 throw new MailReviewRequired('La extracción contiene movimientos duplicados.');
             }
@@ -61,7 +67,8 @@ class ValidateMailMovements
             $valid[] = [
                 'kind' => $movement['kind'], 'amount_minor' => $amount, 'currency' => $movement['currency'],
                 'concept' => $concept, 'occurred_at' => $date->utc()->toISOString(),
-                'confidence' => $movement['confidence'], 'category_id' => $movement['category_id'] ?? null,
+                'confidence' => $movement['confidence'], 'category_id' => $cashWithdrawal ? null : ($movement['category_id'] ?? null),
+                'cash_withdrawal' => $cashWithdrawal,
             ];
         }
 

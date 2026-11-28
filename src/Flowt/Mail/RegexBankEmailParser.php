@@ -2,6 +2,8 @@
 
 namespace Flowt\Mail;
 
+use Illuminate\Support\Str;
+
 class RegexBankEmailParser
 {
     /** @return list<array<string, mixed>> */
@@ -24,11 +26,28 @@ class RegexBankEmailParser
         }
         $description = preg_match('/(?:concepto|comercio|en)\s*[:\-]?\s*([^\r\n.;]{2,100})/iu', $text, $concept) === 1
             ? trim($concept[1]) : 'Movimiento bancario por revisar';
+        $cashWithdrawal = self::isCashWithdrawal($text);
 
         return [[
-            'kind' => preg_match('/ingreso|abono|nómina|recibid[oa]/iu', $text) === 1 ? 'income' : 'expense',
+            'kind' => ! $cashWithdrawal && preg_match('/ingreso|abono|nómina|recibid[oa]/iu', $text) === 1 ? 'income' : 'expense',
             'amount' => $value, 'currency' => 'EUR', 'date' => $date,
-            'description' => mb_substr($description, 0, 100), 'confidence' => 25, 'category_id' => null,
+            'description' => $cashWithdrawal ? 'Reintegro en cajero' : mb_substr($description, 0, 100),
+            'confidence' => 25, 'category_id' => null, 'cash_withdrawal' => $cashWithdrawal,
         ]];
+    }
+
+    /** Un reintegro en cajero pasa dinero de la cuenta a Efectivo: no es un gasto ni un ingreso. */
+    public static function isCashWithdrawal(string $text): bool
+    {
+        $normalized = mb_strtolower(Str::ascii($text));
+        if (str_contains($normalized, 'ingreso en efectivo') || str_contains($normalized, 'deposito')) {
+            return false;
+        }
+        if (str_contains($normalized, 'cajero automatico') || preg_match('/\ben (?:el )?cajero\b/', $normalized) === 1) {
+            return true;
+        }
+
+        return preg_match('/retirada|reintegro|disposicion|sacar dinero/', $normalized) === 1
+            && preg_match('/\b(?:cajero|efectivo|atm)\b/', $normalized) === 1;
     }
 }
