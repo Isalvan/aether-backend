@@ -1,0 +1,79 @@
+<?php
+
+use Automation\Penalties\Actions\ImportPenaltyHistory;
+use Automation\Penalties\Models\Penalty;
+use Carbon\CarbonImmutable;
+use Database\Factories\UserFactory;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Platform\Events\Models\OutboxMessage;
+
+require_once __DIR__.'/Fixtures.php';
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    $this->travelTo(CarbonImmutable::parse('2026-10-14T12:00:00Z'));
+    $this->user = UserFactory::new()->create();
+});
+
+/** @param list<array<string, mixed>> $days */
+function penaltyHistoryFile(array $days): string
+{
+    $file = tempnam(sys_get_temp_dir(), 'zenith-export-');
+    file_put_contents($file, json_encode(['format' => 'zenith-firestore-export', 'version' => 1, 'owner_uid' => 'uid',
+        'exported_at' => '2026-10-14T00:00:00.000Z', 'collections' => ['penalty_days' => $days]]));
+
+    return $file;
+}
+
+it('agrupa los días multados por semana y no vuelve a cobrarlos', function () {
+    automationRule($this->user);
+    $days = [
+        ['id' => '2026-10-12', 'date' => '2026-10-12', 'status' => 'MULTADO', 'amount' => 10],
+        ['id' => '2026-10-13', 'date' => '2026-10-13', 'status' => 'MULTADO', 'amount' => 12.5],
+        ['id' => '2026-10-14', 'date' => '2026-10-14', 'status' => 'PROTEGIDO', 'amount' => 10],
+        ['id' => '2026-10-05', 'date' => '2026-10-05', 'status' => 'COMPLETADO'],
+        ['id' => '2026-10-07', 'date' => '2026-10-07', 'status' => 'MULTADO', 'amount' => '10,00'],
+    ];
+    $this->artisan('automation:penalties:import-history', ['file' => penaltyHistoryFile($days), '--user' => $this->user->email])
+        ->expectsOutput('Semanas: 2. Multas importadas: 3. Ya existentes: 0. Documentos ignorados: 0.')->assertSuccessful();
+    $imported = Penalty::query()->orderBy('week_start')->orderBy('unit')->get();
+    expect($imported->pluck('status')->unique()->all())->toBe([Penalty::IMPORTED])
+        ->and($imported->map(fn (Penalty $penalty) => [$penalty->week_start->toDateString(), $penalty->unit, $penalty->amount_minor])->all())
+        ->toBe([['2026-10-05', 1, 1000], ['2026-10-12', 1, 1000], ['2026-10-12', 2, 1250]]);
+
+    // El backend declara tres unidades: solo cobra la que el worker no cobró.
+    automationShortfall($this->user, 3);
+    expect(Penalty::query()->where('status', Penalty::REQUESTED)->pluck('unit')->all())->toBe([3])
+        ->and(OutboxMessage::query()->where('event_name', 'automation.penalty.requested')->count())->toBe(1);
+
+    // Una resolución posterior nunca pide reembolsar una multa importada.
+    automationShortfall($this->user, 0, 3);
+    expect(Penalty::query()->where('status', Penalty::IMPORTED)->count())->toBe(3)
+        ->and(OutboxMessage::query()->where('event_name', 'automation.penalty.refund_requested')->count())->toBe(1);
+});
+
+it('es repetible, admite simulación e ignora documentos no válidos', function () {
+    $days = [
+        ['date' => '2026-10-12', 'status' => 'MULTADO', 'amount' => 10],
+        ['date' => '2026-02-30', 'status' => 'MULTADO', 'amount' => 10],
+        ['date' => '2026-10-13', 'status' => 'MULTADO', 'amount' => -5],
+        ['date' => '2026-10-13', 'status' => 'MULTADO', 'amount' => 2000],
+        ['date' => '2026-10-13', 'status' => 'DESCONOCIDO'],
+        'texto',
+    ];
+    $import = app(ImportPenaltyHistory::class);
+    expect($import->execute($this->user->id, $days, true))->toBe(['weeks' => 1, 'imported' => 1, 'existing' => 0, 'ignored' => 5])
+        ->and(Penalty::query()->count())->toBe(0)
+        ->and($import->execute($this->user->id, $days))->toMatchArray(['imported' => 1, 'existing' => 0])
+        ->and($import->execute($this->user->id, $days))->toMatchArray(['imported' => 0, 'existing' => 1])
+        ->and(Penalty::query()->count())->toBe(1);
+});
+
+it('rechaza ficheros sin la colección y cuentas inexistentes', function () {
+    $file = tempnam(sys_get_temp_dir(), 'zenith-export-');
+    file_put_contents($file, json_encode(['format' => 'flowt-firestore-export', 'version' => 1, 'collections' => ['penalty_days' => []]]));
+    $this->artisan('automation:penalties:import-history', ['file' => $file, '--user' => $this->user->id])->assertExitCode(2);
+    $this->artisan('automation:penalties:import-history', ['file' => penaltyHistoryFile([]), '--user' => 'nadie@example.test'])->assertFailed();
+    $this->artisan('automation:penalties:import-history', ['file' => penaltyHistoryFile([])])->assertExitCode(2);
+});

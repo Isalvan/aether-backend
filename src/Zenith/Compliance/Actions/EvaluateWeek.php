@@ -7,12 +7,14 @@ use Illuminate\Support\Facades\DB;
 use Platform\Accounts\Models\UserPreference;
 use Platform\Events\Actions\RecordOutboxMessage;
 use Platform\Identity\Models\User;
+use Platform\Notifications\Actions\SendNotification;
+use Platform\Notifications\Exceptions\NotificationRecipientNotFound;
 use Zenith\Compliance\Models\WeeklyCompliance;
 use Zenith\Streak\Actions\StreakCalculator;
 
 class EvaluateWeek
 {
-    public function __construct(private SnapshotWeeklyTarget $targets, private StreakCalculator $calculator, private RecordOutboxMessage $outbox) {}
+    public function __construct(private SnapshotWeeklyTarget $targets, private StreakCalculator $calculator, private RecordOutboxMessage $outbox, private SendNotification $notifications) {}
 
     public function execute(string $userId, string $date): WeeklyCompliance
     {
@@ -45,7 +47,16 @@ class EvaluateWeek
             $state->fill(['user_id' => $userId, 'week_start' => $start->toDateString(), 'goal' => $target->goal,
                 'protected_days' => $week['protected_days'], 'effective_target' => $week['effective_target'], 'training_days' => $week['training_days'],
                 'shortfall' => $shortfall, 'status' => $status, 'evaluated_at' => $now->utc()]);
+            // Aviso previo: queda tiempo, pero cada día disponible ya hace falta para cumplir.
+            $atRisk = $status === 'in_progress' && $remaining > 0 && $remaining === $week['effective_target'] - $week['training_days'];
+            $notify = $atRisk && $state->at_risk_notified_at === null;
+            if ($notify) {
+                $state->at_risk_notified_at = now()->utc();
+            }
             $state->save();
+            if ($notify) {
+                $this->warn($userId, $week['effective_target'] - $week['training_days'], $start->toDateString());
+            }
             if ($shortfall !== $previous) {
                 $this->outbox->execute(
                     eventName: $shortfall > $previous ? 'zenith.compliance.shortfall_declared' : 'zenith.compliance.shortfall_resolved',
@@ -61,5 +72,19 @@ class EvaluateWeek
 
             return $state;
         });
+    }
+
+    private function warn(string $userId, int $needed, string $weekStart): void
+    {
+        $days = $needed === 1 ? 'el único día que queda' : 'cada uno de los '.$needed.' días que quedan';
+        try {
+            $this->notifications->execute(
+                $userId, 'zenith.compliance.at_risk', 'Tu objetivo semanal está en el límite',
+                'Para cumplir el objetivo de esta semana tienes que entrenar '.$days.'. Si fallas uno, la semana quedará incumplida.',
+                context: ['week_start' => $weekStart, 'needed' => $needed],
+            );
+        } catch (NotificationRecipientNotFound) {
+            // Una cuenta eliminada no recibe avisos; la evaluación sigue siendo válida.
+        }
     }
 }

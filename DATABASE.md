@@ -185,7 +185,8 @@ Ajustes y perfil deportivo de entrenamiento en Zenith (Fase 8.1, ADR-0010). Una 
   - `internal_reminders_enabled`: booleano para habilitar recordatorios internos. Por defecto `false`.
   - `reminder_time`: hora (TIME) nullable para recordatorios planificados.
   - `available_days`: array de enteros cortos (SMALLINT[]) nullable en PostgreSQL con los días disponibles de la semana (0 domingo a 6 sábado). Restricción CHECK (`available_days IS NULL OR available_days <@ ARRAY[0,1,2,3,4,5,6]::smallint[]`).
-  - `reminder_days`: array de enteros cortos (SMALLINT[]) nullable en PostgreSQL con los días configurados para recordatorios (0 domingo a 6 sábado). Restricción CHECK (`reminder_days IS NULL OR reminder_days <@ ARRAY[0,1,2,3,4,5,6]::smallint[]`).
+  - `reminder_days`: array de enteros cortos (SMALLINT[]) nullable en PostgreSQL con los días configurados para recordatorios (0 domingo a 6 sábado). Restricción CHECK (`reminder_days IS NULL OR reminder_days <@ ARRAY[0,1,2,3,4,5,6]::smallint[]`). Sin días (`NULL`) el recordatorio es diario; una lista vacía no avisa nunca.
+  - `last_reminder_on`: fecha (DATE) nullable, día local del último recordatorio enviado (Fase 9.4). Uso interno: limita el recordatorio a uno por día y no se expone en la API.
   - `created_at`, `updated_at`: TIMESTAMPTZ (`timestampsTz`).
 - **Restricciones e índices**:
   - Clave primaria `user_id` con clave foránea `cascadeOnDelete` sobre `users.id`.
@@ -1021,7 +1022,7 @@ UUIDv7 generado por `HasUuidV7`. Registra el estado individual de cada unidad or
   - `currency`: código ISO 4217 de 3 caracteres en mayúsculas (VARCHAR 3).
   - `source_wallet_id`: UUIDv7 nullable, cartera de origen del traspaso.
   - `target_wallet_id`: UUIDv7 nullable, cartera de destino del traspaso.
-  - `status`: cadena (VARCHAR 20), estado del ciclo de vida de la penalización (`requested`, `posted`, `refund_requested`, `refunded`, `rejected`, `skipped`).
+  - `status`: cadena (VARCHAR 20), estado del ciclo de vida de la penalización (`requested`, `posted`, `refund_requested`, `refunded`, `rejected`, `skipped`, `imported`). `imported` (Fase 9.4) es una multa que ya cobró el worker antiguo: ocupa su unidad para no volver a cobrarla, no tiene carteras ni movimiento propio y nunca se reembolsa desde el backend.
   - `rejection_reason`: cadena nullable (VARCHAR 255), motivo en caso de rechazo emitido por Flowt.
   - `transaction_id`: UUIDv7 nullable, clave foránea o enlace al movimiento contable generado en `flowt_transactions`.
   - `requested_at`: timestamp nullable con zona horaria (TIMESTAMPTZ), instante de emisión del evento de cobro.

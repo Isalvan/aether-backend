@@ -59,6 +59,12 @@ Cada entrega con su PR, apiladas, y probable desde la consola y la API.
 - Aviso previo antes de que venza la semana y recordatorios de entrenamiento configurables por el usuario.
 - Importación del historial `penalty_audit_logs` (ampliando el importador de Flowt), para que el backend no vuelva a multar días que ya multó el worker.
 - La puesta en marcha la decide el propietario: primero usa la aplicación nueva en pruebas manteniendo el worker antiguo y, si todo va bien, lo retira. La importación de los datos reales se hace completa y al final, cuando todo esté preparado.
+- **Estado**: implementada y verificada con pruebas locales (2026-11-28). Lo que hace:
+  - La notificación al multar y al reembolsar ya venía de la 9.3 (`ApplyPenaltyResult`).
+  - **Aviso previo** (`zenith.compliance.at_risk`): `EvaluateWeek` avisa una sola vez por semana cuando aún queda tiempo pero cada día disponible hace falta para cumplir (faltan tantos entrenamientos como días quedan). Se marca en `zenith_weekly_compliance.at_risk_notified_at`. No depende de tener multas activadas.
+  - **Recordatorios** (`zenith.training_reminder`): `zenith:reminders:send`, cada cuarto de hora, usa los ajustes que ya existían (`internal_reminders_enabled`, `reminder_time`, `reminder_days`, 0 domingo). Avisa a la hora local de la cuenta, con un margen de dos horas, como mucho una vez al día y solo si ese día no hay ningún entrenamiento completado.
+  - **Historial del worker**: no está en el importador de Flowt sino en Automation, porque es quien guarda las multas. `tools/zenith-export/export.mjs` añade `penalty_days` (espejo `penalty_status/{uid}/days`: fecha, `MULTADO`/`COMPLETADO`/`PROTEGIDO` e importe) y `automation:penalties:import-history <fichero> --user=<cuenta> [--dry-run]` convierte cada día multado en una unidad `imported` de su semana. El worker multaba por día y el backend por unidad de déficit semanal: si el worker ya multó dos días de una semana y el backend declara tres unidades, solo cobra la tercera. El dinero ya llega a Flowt con la importación de movimientos; una multa importada no se reembolsa desde aquí.
+  - La lectura de `penalty_status` no se ha probado contra Firebase en este entorno: el esquema sale de las reglas y pruebas de ZenithFit.
 
 ## 4. Diferencias deliberadas con la aplicación antigua
 
