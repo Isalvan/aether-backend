@@ -6,6 +6,7 @@ use Flowt\Receipts\Actions\SaveReceipt;
 use Flowt\Receipts\Http\ReceiptInput;
 use Flowt\Receipts\Http\ReceiptResource;
 use Flowt\Receipts\Models\Receipt;
+use Flowt\Receipts\ReceiptPayments;
 use Flowt\Receipts\ReceiptRejected;
 use Flowt\Receipts\ReceiptSplit;
 use Flowt\Transactions\Models\Transaction;
@@ -58,14 +59,14 @@ class ReceiptController
             new OA\Response(response: 404, description: 'Movimiento no encontrado, ajeno o sin ticket'), new OA\Response(response: 429, description: 'Demasiadas solicitudes'),
         ]
     )]
-    public function show(Request $request, string $transaction): JsonResponse
+    public function show(Request $request, string $transaction, ReceiptPayments $payments): JsonResponse
     {
         $model = $this->transaction($request, $transaction);
         $receipt = $model === null ? null : Receipt::query()->where('user_id', $model->user_id)->where('transaction_id', $model->id)->first();
 
         return $model === null || $receipt === null
             ? response()->json(['message' => 'Ticket no encontrado.'], 404)
-            : response()->json(['data' => ReceiptResource::make($receipt, $model->amount_minor)]);
+            : response()->json(['data' => ReceiptResource::make($receipt, $model->amount_minor, $payments->paid($model, $receipt))]);
     }
 
     #[OA\Put(
@@ -84,7 +85,7 @@ class ReceiptController
             new OA\Response(response: 429, description: 'Demasiadas solicitudes'),
         ]
     )]
-    public function update(Request $request, string $transaction, SaveReceipt $save): JsonResponse
+    public function update(Request $request, string $transaction, SaveReceipt $save, ReceiptPayments $payments): JsonResponse
     {
         if ($this->transaction($request, $transaction) === null) {
             return response()->json(['message' => 'Movimiento no encontrado.'], 404);
@@ -107,7 +108,30 @@ class ReceiptController
         /** @var Transaction $model */
         $model = $receipt->transaction()->firstOrFail();
 
-        return response()->json(['data' => ReceiptResource::make($receipt, $model->amount_minor)]);
+        return response()->json(['data' => ReceiptResource::make($receipt, $model->amount_minor, $payments->paid($model, $receipt))]);
+    }
+
+    #[OA\Get(
+        path: '/api/v1/flowt/transactions/{transaction}/receipt/payments', operationId: 'flowtReceiptPayments',
+        summary: 'Proponer los ingresos que parecen la parte de cada persona del ticket',
+        description: 'Ingresos contabilizados entre el día del gasto y 30 días después, compensables con él, cuyo importe es la parte de alguien que aún no ha pagado. Para aceptar una propuesta, POST /transactions/{transaction}/compensations con ese ingreso.',
+        security: [['sessionCookie' => []]], tags: ['Flowt · Tickets'],
+        parameters: [new OA\Parameter(name: 'transaction', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
+        responses: [
+            new OA\Response(response: 200, description: 'Propuestas, de más a menos confianza', content: new OA\JsonContent(ref: '#/components/schemas/FlowtReceiptPaymentsResponse')),
+            new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin acceso a Flowt'),
+            new OA\Response(response: 404, description: 'Movimiento no encontrado, ajeno o sin ticket'), new OA\Response(response: 429, description: 'Demasiadas solicitudes'),
+        ]
+    )]
+    public function payments(Request $request, string $transaction, ReceiptPayments $payments): JsonResponse
+    {
+        $model = $this->transaction($request, $transaction);
+        $receipt = $model === null ? null : Receipt::query()->where('user_id', $model->user_id)->where('transaction_id', $model->id)->first();
+        if ($model === null || $receipt === null) {
+            return response()->json(['message' => 'Ticket no encontrado.'], 404);
+        }
+
+        return response()->json(['data' => $model->isVoided() ? [] : $payments->suggestions($model, $receipt)]);
     }
 
     #[OA\Delete(

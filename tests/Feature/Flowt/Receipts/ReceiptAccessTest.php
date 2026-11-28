@@ -11,6 +11,7 @@ $endpoints = [
     ['GET', '/api/v1/flowt/transactions/00000000-0000-7000-8000-000000000001/receipt'],
     ['PUT', '/api/v1/flowt/transactions/00000000-0000-7000-8000-000000000001/receipt'],
     ['DELETE', '/api/v1/flowt/transactions/00000000-0000-7000-8000-000000000001/receipt'],
+    ['GET', '/api/v1/flowt/transactions/00000000-0000-7000-8000-000000000001/receipt/payments'],
 ];
 
 it('exige sesión en todos los endpoints de tickets', function (string $method, string $path) {
