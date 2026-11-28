@@ -62,6 +62,10 @@ class TopUpWallet
                 'user_id' => $user->id, 'borrower_wallet_id' => $wallet->id, 'lender_wallet_id' => $lender->id,
                 'transaction_id' => $transaction->id, 'amount_minor' => $amount,
             ]);
+            // Subsanar sin deuda previa abre una deuda sin plazos: la cuota de un préstamo anterior ya no aplica.
+            if (($debt['outstanding_minor'] ?? 0) <= 0 && $wallet->debt_installment_minor !== null) {
+                $wallet->update(['debt_installment_minor' => null]);
+            }
             $this->audit->execute('flowt.wallet.topped_up', $user, $wallet);
 
             return ['wallet' => $wallet, 'transaction' => $transaction];

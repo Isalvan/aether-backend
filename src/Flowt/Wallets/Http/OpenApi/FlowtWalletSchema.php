@@ -4,7 +4,7 @@ namespace Flowt\Wallets\Http\OpenApi;
 
 use OpenApi\Attributes as OA;
 
-#[OA\Schema(schema: 'FlowtWallet', type: 'object', required: ['id', 'name', 'currency', 'wallet_type', 'allocation_type', 'fixed_allocation_minor', 'allocation_basis_points', 'goal_amount_minor', 'cap_at_goal', 'sort_order', 'is_active', 'balance_minor', 'created_at', 'updated_at', 'top_up_source_wallet_id', 'top_up_target_minor', 'extra_allocation_minor', 'extra_allocation_months', 'debt'], properties: [
+#[OA\Schema(schema: 'FlowtWallet', type: 'object', required: ['id', 'name', 'currency', 'wallet_type', 'allocation_type', 'fixed_allocation_minor', 'allocation_basis_points', 'goal_amount_minor', 'cap_at_goal', 'sort_order', 'is_active', 'balance_minor', 'created_at', 'updated_at', 'top_up_source_wallet_id', 'top_up_target_minor', 'extra_allocation_minor', 'extra_allocation_months', 'debt', 'debt_installment_minor'], properties: [
     new OA\Property(property: 'id', type: 'string', format: 'uuid'),
     new OA\Property(property: 'name', type: 'string', minLength: 1, maxLength: 100),
     new OA\Property(property: 'currency', type: 'string', enum: ['EUR', 'USD', 'GBP']),
@@ -26,6 +26,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'lender_wallet_name', type: 'string'),
         new OA\Property(property: 'outstanding_minor', type: 'integer', format: 'int64'),
     ]),
+    new OA\Property(property: 'debt_installment_minor', description: 'Cuota del préstamo: lo máximo que devuelve cada nómina. Null: cualquier ingreso automático devuelve todo lo que pueda.', type: 'integer', format: 'int64', minimum: 1, nullable: true),
     new OA\Property(property: 'created_at', type: 'string', format: 'date-time'),
     new OA\Property(property: 'updated_at', type: 'string', format: 'date-time'),
 ])]
