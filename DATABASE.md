@@ -1051,6 +1051,23 @@ UUIDv7 generado por `HasUuidV7`. Registro de correspondencia e idempotencia fina
   - Restricción de unicidad: `UNIQUE (penalty_id)` (`flowt_penalty_transactions_penalty_id_unique`), garantizando que una misma penalización no genere traspasos duplicados.
   - Índice: `user_id`.
 
+### flowt_receipts
+
+UUIDv7 generado por `HasUuidV7`. Detalle de ticket de un gasto propio y, si se repartió, la parte de cada persona (paridad con el campo `ticket` de la aplicación Flowt; guía en [docs/flowt/tickets.md](docs/flowt/tickets.md)). Es descriptivo: el importe del gasto sigue siendo el total pagado y el reparto no mueve saldos.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea a `users.id` (`restrictOnDelete`), con índice.
+  - `transaction_id`: UUIDv7, clave foránea única a `flowt_transactions.id` (`restrictOnDelete`): como máximo un ticket por movimiento.
+  - `merchant`: VARCHAR 120, comercio.
+  - `lines`: JSONB, lista de `{description, quantity, amount_minor, people}`; `people` son índices de la lista de personas (vacía = todas).
+  - `people`: JSONB nullable, lista de `{name, is_me, amount_minor}` calculada por `ReceiptSplit` sobre el importe del gasto; null si no hay reparto.
+  - `scanned_at`: timestamp con zona horaria nullable, primera vez que el ticket llegó escaneado.
+  - `created_at`, `updated_at`: `timestampsTz`.
+- **Restricciones CHECK**:
+  - `flowt_receipts_lines_check`: `lines` es un array de 1 a 150 elementos.
+  - `flowt_receipts_people_check`: `people` es null o un array de 1 a 12 elementos.
+
 ### Diferencias respecto al diseño de docs/database/database.md
 
 1. **Categorías añadidas**: Se incorpora la tabla `flowt_categories` y la columna `flowt_transactions.category_id`. El diseño preliminar de `docs/database/database.md` no contemplaba categorías en las transacciones (6.7); el inventario de la aplicación real (`docs/flowt/inventario-legacy.md`, colección `categorias`) acreditó su necesidad. Resuelto en Fase 7.1 (ADR-0007).
