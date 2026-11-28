@@ -22,6 +22,11 @@ kind: expense o income. currency: EUR. date: YYYY-MM-DD; sin fecha de operación
 description: concepto explícito breve, máximo 100 caracteres. confidence: entero de 0 a 100,
 90-100 solo con operación inequívoca, 50-89 dudosa, 0-49 inferencia débil. Si no hay movimiento devuelve [].
 category_id: UUID del catálogo o null. Es solo sugerencia; no asignes por un descriptor genérico ni inventes UUID.
+Reintegro en cajero: un "reintegro", "retirada de efectivo" o "disposición de efectivo" completado en un cajero
+(también "Ha autorizado una operación ... en CAJERO ...") es dinero que pasa a la cartera de Efectivo, no un gasto:
+devuélvelo como kind expense con cash_withdrawal true, category_id null y como description el cajero o, si no
+se indica, "Reintegro en cajero". Otras operaciones de cajero (consultas, cambios de PIN, ingresos de efectivo)
+no son movimientos. cash_withdrawal es false en cualquier otro movimiento.
 PROMPT;
         $schema = [
             'type' => 'ARRAY', 'items' => [
@@ -31,8 +36,9 @@ PROMPT;
                     'amount' => ['type' => 'STRING'], 'currency' => ['type' => 'STRING', 'enum' => ['EUR']],
                     'date' => ['type' => 'STRING'], 'description' => ['type' => 'STRING'],
                     'confidence' => ['type' => 'INTEGER'], 'category_id' => ['type' => 'STRING', 'nullable' => true],
+                    'cash_withdrawal' => ['type' => 'BOOLEAN'],
                 ],
-                'required' => ['kind', 'amount', 'currency', 'date', 'description', 'confidence'],
+                'required' => ['kind', 'amount', 'currency', 'date', 'description', 'confidence', 'cash_withdrawal'],
             ],
         ];
         $response = Http::withHeaders(['x-goog-api-key' => $apiKey])->timeout(45)
@@ -58,7 +64,7 @@ PROMPT;
         }
 
         // La validación de negocio verifica cada campo antes de contabilizar.
-        /** @var list<array{kind: string, amount: string, currency: string, date: string, description: string, confidence: int, category_id?: string|null}> $movements */
+        /** @var list<array{kind: string, amount: string, currency: string, date: string, description: string, confidence: int, category_id?: string|null, cash_withdrawal?: bool}> $movements */
         return $movements;
     }
 }

@@ -125,6 +125,7 @@ Cuando el correo sí es claro y se contabiliza automáticamente:
   1. Busca suscripciones cuyo nombre (de al menos 3 caracteres) esté contenido en el concepto del movimiento. Si coincide exactamente una, usa su `wallet_id`; si coinciden varias, no elige ninguna por nombre.
   2. Si ninguna coincidió por nombre, busca suscripciones cuyo coste para el usuario (`userAmountMinor()`) coincida exactamente con `amount_minor`. Si coincide exactamente una, usa su `wallet_id`.
   3. En cualquier otro caso, carga el gasto en la cartera `primary` activa en `EUR`.
+- **Reintegros en cajero (`cash_withdrawal: true`)**: un reintegro, retirada o disposición de efectivo completada en un cajero no es un gasto. La IA (y el respaldo por expresiones regulares) lo extrae como `expense` con `cash_withdrawal: true`, y `PostMailMovements` lo contabiliza como una transferencia (`kind = 'transfer'`, concepto `Retirada de efectivo: …`, sin categoría) desde la cartera `primary` a la cartera de efectivo (`wallet_type = 'cash'`) activa en `EUR`. Si no hay ninguna, crea una llamada «Efectivo». No cuenta como gasto ni como ingreso. Mismo comportamiento que la app Flowt desde su PR #142.
 - **Idempotencia**: cada movimiento registrado inserta su recibo en `flowt_mail_movements` (`bank_email_id`, `movement_index`, `transaction_id`) dentro de la misma transacción de base de datos que actualiza el estado del correo. Si un intento previo hubiera llegado a crear movimientos, se reutilizan sin duplicarlos.
 
 ---
@@ -136,7 +137,7 @@ Desde la vista de correos o mediante la API, el usuario puede resolver los corre
 - **Consultar el detalle (`GET /api/v1/flowt/mail/emails/{email}`)**: devuelve el correo completo incluyendo `body` (si aún no ha caducado por retención), `authenticated` y la lista `extracted_movements` propuesta por el analizador. (El listado paginado `GET /api/v1/flowt/mail/emails` omite `body`, `authenticated` y `extracted_movements` para aligerar la respuesta).
 - **Aprobar (`POST /api/v1/flowt/mail/emails/{email}/approve`)**:
   - Solo se admite si el correo está en `needs_review` (si ya está en `processed`, responde de forma idempotente con el correo ya procesado; en cualquier otro estado devuelve HTTP 409).
-  - Recibe `{ "movements": [ ... ] }` con entre 1 y 20 movimientos editados o confirmados por el usuario (`kind`, `concept`, `amount_minor`, `currency: "EUR"`, `occurred_at`, y opcionalmente `wallet_id` y `category_id`).
+  - Recibe `{ "movements": [ ... ] }` con entre 1 y 20 movimientos editados o confirmados por el usuario (`kind`, `concept`, `amount_minor`, `currency: "EUR"`, `occurred_at`, y opcionalmente `wallet_id`, `category_id` y `cash_withdrawal`). Con `cash_withdrawal: true` el movimiento debe ser `expense` y `wallet_id`, si se indica, es la cartera de origen (no de efectivo) del paso a Efectivo.
   - A diferencia del alta automática, en la aprobación manual **no se exige** que los dígitos del importe aparezcan en el cuerpo del correo (el usuario puede corregir un importe mal leído o aprobar un correo cuyo cuerpo ya haya sido vaciado por retención).
   - Contabiliza los movimientos con `source = 'email'`, registra los enlaces en `flowt_mail_movements`, guarda los UUID en `transaction_ids` y pasa el correo a `processed`.
 - **Descartar (`POST /api/v1/flowt/mail/emails/{email}/discard`)**:

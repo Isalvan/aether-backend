@@ -9,13 +9,16 @@ use Flowt\Mail\Models\BankEmail;
 use Flowt\Mail\Models\MailMovement;
 use Flowt\Subscriptions\Models\Subscription;
 use Flowt\Transactions\Actions\PostTransaction;
+use Flowt\Transactions\Models\Transaction;
+use Flowt\Wallets\Actions\CreateWallet;
 use Flowt\Wallets\Models\Wallet;
 use Platform\Accounts\Models\UserPreference;
+use Platform\Identity\Models\User;
 use Platform\Realtime\Actions\NotifyChange;
 
 class PostMailMovements
 {
-    public function __construct(private PostTransaction $post, private NotifyChange $notify) {}
+    public function __construct(private PostTransaction $post, private NotifyChange $notify, private CreateWallet $createWallet) {}
 
     /**
      * El consumidor bloquea el correo y abre la transacción que contiene libro, recibos y estado.
@@ -38,6 +41,13 @@ class PostMailMovements
             $receipt = MailMovement::query()->where('bank_email_id', $email->id)->where('movement_index', $index)->first();
             if ($receipt !== null) {
                 $ids[] = $receipt->transaction_id;
+
+                continue;
+            }
+            if (($movement['cash_withdrawal'] ?? false) === true) {
+                $transaction = $this->cashWithdrawal($email, $movement, $manual);
+                MailMovement::query()->create(['bank_email_id' => $email->id, 'movement_index' => $index, 'transaction_id' => $transaction->id]);
+                $ids[] = $transaction->id;
 
                 continue;
             }
@@ -84,6 +94,46 @@ class PostMailMovements
             'error_reason' => null, 'processing_token' => null, 'processing_started_at' => null,
         ]);
         $this->notify->execute($email->user_id, 'flowt', 'bank_emails', 'processed', [$email->id]);
+    }
+
+    /**
+     * Un reintegro en cajero no es gasto ni ingreso: pasa el importe de la cartera de la cuenta a la de Efectivo,
+     * igual que una retirada manual. Si no hay cartera de Efectivo activa en la divisa, se crea.
+     *
+     * @param  array<string, mixed>  $movement
+     */
+    private function cashWithdrawal(BankEmail $email, array $movement, bool $manual): Transaction
+    {
+        if ($movement['kind'] !== 'expense') {
+            throw new MailReviewRequired('Un reintegro en cajero solo puede ser una salida de la cuenta.');
+        }
+        $source = null;
+        if ($manual && isset($movement['wallet_id'])) {
+            $source = Wallet::query()->where('user_id', $email->user_id)->whereKey($movement['wallet_id'])
+                ->where('is_active', true)->where('currency', $movement['currency'])->where('wallet_type', '!=', 'cash')->first();
+            if ($source === null) {
+                throw new MailReviewRequired('La cartera de origen no existe, está archivada, es de efectivo o tiene otra divisa.');
+            }
+        }
+        $source ??= Wallet::query()->where('user_id', $email->user_id)->where('wallet_type', 'primary')
+            ->where('is_active', true)->where('currency', $movement['currency'])->first();
+        if ($source === null) {
+            throw new MailReviewRequired('Configura una cartera principal activa en la divisa del movimiento.');
+        }
+        $cash = Wallet::query()->where('user_id', $email->user_id)->where('wallet_type', 'cash')
+            ->where('is_active', true)->where('currency', $movement['currency'])->orderBy('sort_order')->orderBy('id')->first()
+            ?? $this->createWallet->execute(User::query()->findOrFail($email->user_id), [
+                'name' => 'Efectivo', 'wallet_type' => 'cash', 'currency' => $movement['currency'], 'allocation_type' => 'none',
+            ]);
+
+        return $this->post->execute($email->user_id, [
+            'kind' => Transaction::KIND_TRANSFER, 'concept' => 'Retirada de efectivo: '.$movement['concept'],
+            'amount_minor' => $movement['amount_minor'], 'occurred_at' => $movement['occurred_at'],
+            'entries' => [
+                ['wallet_id' => $source->id, 'amount_minor' => -$movement['amount_minor']],
+                ['wallet_id' => $cash->id, 'amount_minor' => $movement['amount_minor']],
+            ],
+        ], 'email');
     }
 
     /** @param array<string, mixed> $movement */

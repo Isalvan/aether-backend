@@ -121,7 +121,7 @@ class ProcessBankEmail
                 throw new RuntimeException('No fue posible extraer el movimiento ni con IA ni con el respaldo.');
             }
             // Guardar únicamente campos admitidos y acotados; nunca contenido arbitrario ni texto libre sin límite.
-            $raw = array_map(fn (array $movement): array => array_intersect_key($movement, array_flip(['kind', 'amount', 'currency', 'date', 'description', 'confidence', 'category_id'])), $raw);
+            $raw = array_map(fn (array $movement): array => array_intersect_key($movement, array_flip(['kind', 'amount', 'currency', 'date', 'description', 'confidence', 'category_id', 'cash_withdrawal'])), $raw);
             BankEmail::query()->whereKey($email->id)->where('processing_token', $lease)->update([
                 'extracted_movements' => json_encode($this->boundExtraction($raw), JSON_THROW_ON_ERROR),
             ]);
@@ -188,6 +188,7 @@ class ProcessBankEmail
                 : null,
             'confidence' => is_int($movement['confidence'] ?? null) ? max(0, min(100, $movement['confidence'])) : null,
             'category_id' => is_string($movement['category_id'] ?? null) ? mb_substr(trim($movement['category_id']), 0, 36) : null,
+            'cash_withdrawal' => ($movement['cash_withdrawal'] ?? false) === true,
         ], array_slice($raw, 0, 20));
     }
 
