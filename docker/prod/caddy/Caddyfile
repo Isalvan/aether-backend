@@ -35,6 +35,11 @@
 	}
 	respond @forbidden_php 404
 
+	# Websockets de Reverb (protocolo Pusher): solo la conexión del navegador.
+	# La publicación de eventos (/apps/*) va por la red interna y no se expone.
+	@reverb path /app /app/*
+	reverse_proxy @reverb reverb:8080
+
 	# Enrutar peticiones dinámicas a PHP-FPM y servir archivos estáticos
 	php_fastcgi app:9000
 	file_server
