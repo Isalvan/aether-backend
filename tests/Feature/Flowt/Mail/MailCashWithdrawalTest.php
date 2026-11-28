@@ -92,9 +92,9 @@ it('rechaza aprobar a mano un reintegro como ingreso o desde la cartera de Efect
     ]])->assertUnprocessable();
     expect(Transaction::query()->count())->toBe(0)->and($email->fresh()->status)->toBe('needs_review');
 })->with([
-    'ingreso' => [fn () => fn (Wallet $cash): array => ['kind' => 'income', 'cash_withdrawal' => true]],
-    'desde efectivo' => [fn () => fn (Wallet $cash): array => ['wallet_id' => $cash->id, 'cash_withdrawal' => true]],
-    'booleano no estricto' => [fn () => fn (Wallet $cash): array => ['cash_withdrawal' => 1]],
+    'ingreso' => [fn (Wallet $cash): array => ['kind' => 'income', 'cash_withdrawal' => true]],
+    'desde efectivo' => [fn (Wallet $cash): array => ['wallet_id' => $cash->id, 'cash_withdrawal' => true]],
+    'booleano no estricto' => [fn (Wallet $cash): array => ['cash_withdrawal' => 1]],
 ]);
 
 it('reconoce los reintegros en el respaldo por expresiones regulares', function (string $text, bool $expected) {
