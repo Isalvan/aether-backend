@@ -13,6 +13,12 @@ return [
         'pubsub_credentials' => env('FLOWT_GMAIL_PUBSUB_CREDENTIALS'),
     ],
 
+    // Escaneo de tickets con la clave de Gemini de cada cuenta (la de los correos bancarios).
+    'receipts' => [
+        'model' => env('FLOWT_RECEIPT_AI_MODEL', 'gemini-3.5-flash'),
+        'scans_per_minute' => 10,
+    ],
+
     // Divisas admitidas en carteras y movimientos (ISO 4217). La primera es la de por defecto.
     'currencies' => ['EUR', 'USD', 'GBP'],
 
