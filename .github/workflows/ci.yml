@@ -135,8 +135,31 @@ jobs:
           context: .
           file: docker/prod/app/Dockerfile
           push: false
+          load: true
+          tags: aether-backend:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Construir imagen de desarrollo (Dockerfile)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: false
+          load: true
+          tags: aether-backend-app:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Comprobar que GD lee y escribe JPEG, PNG y WebP
+        run: |
+          for image in aether-backend:ci aether-backend-app:ci; do
+            docker run --rm --entrypoint php "$image" -r '
+              foreach (["imagejpeg", "imagepng", "imagewebp", "imagecreatefromjpeg"] as $f) {
+                  if (! function_exists($f)) { fwrite(STDERR, "Falta $f\n"); exit(1); }
+              }
+              echo "GD correcto\n";'
+          done
 
       - name: Construir imagen de Caddy
         uses: docker/build-push-action@v6

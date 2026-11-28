@@ -9,6 +9,8 @@ RUN apk add --no-cache \
     git \
     curl \
     libpng-dev \
+    libjpeg-turbo-dev \
+    libwebp-dev \
     oniguruma-dev \
     libxml2-dev \
     libzip-dev \
@@ -18,8 +20,9 @@ RUN apk add --no-cache \
     linux-headers \
     $PHPIZE_DEPS
 
-# Instalar extensiones PHP
-RUN docker-php-ext-install pdo_pgsql mbstring exif pcntl bcmath gd zip sockets
+# Instalar extensiones PHP (GD con JPEG y WebP: los tickets llegan como foto)
+RUN docker-php-ext-configure gd --with-jpeg --with-webp \
+    && docker-php-ext-install pdo_pgsql mbstring exif pcntl bcmath gd zip sockets
 RUN pecl install redis && docker-php-ext-enable redis
 
 # Obtener Composer desde imagen fija de release

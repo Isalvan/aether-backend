@@ -33,6 +33,7 @@ Contrato completo en Swagger (`Flowt · Tickets`).
 - **Validación**: la respuesta del modelo no es confiable. Importes a céntimos (mitad lejos de cero), total entre 0,01 € y 10 000 €, hasta 150 líneas, textos de hasta 120 caracteres, fecha futura o ilegible a null, categoría solo si es una categoría de gasto de la cuenta. Si no es un ticket, 422 con «No he podido leer el ticket. Prueba con más luz y el ticket entero.». Si Gemini falla, 503.
 - **Gasto ya registrado**: gasto propio contabilizado, misma divisa, importe igual ±1 céntimo, fecha local a tres días o menos y sin ticket. Gana el que nombra al comercio en el concepto; después, el más cercano en fecha.
 - **Límite**: 10 lecturas por minuto y cuenta.
+- **Imagen Docker**: GD se compila con JPEG y WebP en las dos imágenes (desarrollo y producción); las pruebas del escaneo generan fotos JPEG falsas. Tras actualizar, reconstruir con `docker compose build app`.
 
 ## Quién ha devuelto su parte
 
