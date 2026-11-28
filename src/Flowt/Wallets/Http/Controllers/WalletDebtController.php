@@ -5,6 +5,7 @@ namespace Flowt\Wallets\Http\Controllers;
 use Closure;
 use Flowt\Transactions\Http\TransactionResource;
 use Flowt\Transactions\Models\Transaction;
+use Flowt\Wallets\Actions\LendBetweenWallets;
 use Flowt\Wallets\Actions\SettleWalletDebt;
 use Flowt\Wallets\Actions\TopUpWallet;
 use Flowt\Wallets\Exceptions\WalletException;
@@ -61,6 +62,43 @@ class WalletDebtController
         $user = $request->user();
 
         return $this->respond($user, fn (): array => $settle->execute($user, $wallet));
+    }
+
+    #[OA\Post(
+        path: '/api/v1/flowt/wallets/{wallet}/loan', operationId: 'flowtWalletLoan',
+        summary: 'Prestar a esta cartera desde otra y devolverlo en cuotas con la nómina',
+        description: 'Traspasa el importe desde la prestamista, abre la deuda y fija la cuota: el importe entre los meses, redondeado al alza. Cada nómina automática devuelve como mucho la cuota; otros ingresos no devuelven nada.',
+        tags: ['Flowt · Carteras'], security: [['sessionCookie' => []]],
+        parameters: [new OA\Parameter(name: 'wallet', in: 'path', required: true, description: 'Cartera que recibe el préstamo', schema: new OA\Schema(type: 'string', format: 'uuid'))],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['lender_wallet_id', 'amount_minor', 'months'], properties: [
+            new OA\Property(property: 'lender_wallet_id', type: 'string', format: 'uuid'),
+            new OA\Property(property: 'amount_minor', type: 'integer', format: 'int64', minimum: 1, maximum: 1000000000000),
+            new OA\Property(property: 'months', type: 'integer', minimum: 1, maximum: 36),
+        ])),
+        responses: [
+            new OA\Response(response: 201, description: 'Préstamo contabilizado y cuota fijada', content: new OA\JsonContent(ref: '#/components/schemas/FlowtWalletDebtResponse')),
+            new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin acceso a Flowt'),
+            new OA\Response(response: 404, description: 'Cartera no encontrada o ajena'),
+            new OA\Response(response: 422, description: 'Datos inválidos, carteras no utilizables, préstamo pendiente o saldo insuficiente', content: new OA\JsonContent(ref: '#/components/schemas/ValidationErrorResponse')),
+            new OA\Response(response: 429, description: 'Demasiadas solicitudes'),
+        ]
+    )]
+    public function loan(Request $request, string $wallet, LendBetweenWallets $lend): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $integer = function (string $attribute, mixed $value, Closure $fail): void {
+            if (! is_int($value)) {
+                $fail('El campo debe ser un número entero.');
+            }
+        };
+        $data = $request->validate([
+            'lender_wallet_id' => ['required', 'uuid'],
+            'amount_minor' => ['required', $integer, 'integer', 'min:1', 'max:'.config('flowt.max_amount_minor')],
+            'months' => ['required', $integer, 'integer', 'between:1,'.LendBetweenWallets::MAX_MONTHS],
+        ]);
+
+        return $this->respond($user, fn (): array => $lend->execute($user, $wallet, $data['lender_wallet_id'], $data['amount_minor'], $data['months']));
     }
 
     /** @param Closure(): array{wallet: Wallet, transaction: Transaction} $operation */

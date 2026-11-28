@@ -13,4 +13,5 @@ Route::patch('/wallets/{wallet}', [WalletController::class, 'update'])->whereUui
 Route::delete('/wallets/{wallet}', [WalletController::class, 'destroy'])->whereUuid('wallet');
 Route::post('/wallets/{wallet}/top-up', [WalletDebtController::class, 'topUp'])->whereUuid('wallet');
 Route::post('/wallets/{wallet}/reconcile', [WalletReconcileController::class, 'store'])->whereUuid('wallet');
+Route::post('/wallets/{wallet}/loan', [WalletDebtController::class, 'loan'])->whereUuid('wallet');
 Route::post('/wallets/{wallet}/debt/settle', [WalletDebtController::class, 'settle'])->whereUuid('wallet');
