@@ -579,7 +579,7 @@ UUIDv7 generado por `HasUuidV7`. Correspondencias estables e idempotentes entre 
 ### Tablas del framework
 
 - `sessions`: `user_id` es UUID nullable e indexado, sin clave foránea declarada. En desarrollo, `.env.example` selecciona Redis para sesiones, aunque exista la tabla SQL.
-- `personal_access_tokens`: tabla publicada por Laravel Sanctum v4 para soporte de tokens de API.
+- `personal_access_tokens`: tabla de Laravel Sanctum v4. Solo guarda tokens de los servidores MCP (nombre `mcp:<aplicación>:<nombre>`, permisos `<aplicación>:read` y `<aplicación>:write`, `expires_at` obligatorio de hasta 90 días; ADR-0016). Desde la migración `2026_11_28_120000` la relación polimórfica `tokenable_id` es UUID, como las cuentas.
 - `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`: tablas técnicas del framework con sus tipos nativos. UUIDv7 se aplica a entidades de dominio, sin alterar la estructura estándar del framework.
 
 ## Convenciones objetivo

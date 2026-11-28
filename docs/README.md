@@ -28,3 +28,4 @@ El diseño de datos conserva detalles aún no implementados. Verificar el compor
 - [Flowt: guía de correos bancarios (Gmail e IA)](flowt/correos-bancarios.md)
 - [Zenith: inventario de la aplicación actual y diferencias con el diseño](zenith/inventario-legacy.md)
 - [Zenith: guía de importación repetible](zenith/importacion.md)
+- [Servidores MCP de Flowt y Zenith](mcp.md)

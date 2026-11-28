@@ -43,6 +43,8 @@ class CompletePasswordReset
             $account->remember_token = Str::random(60);
             $account->session_version++;
             $account->save();
+            // Los tokens MCP no sobreviven a un cambio de credenciales ni a la baja de la cuenta.
+            $account->tokens()->delete();
 
             Password::broker('users')->deleteToken($account);
             $this->audit->execute('identity.user.password_reset_completed', null, $account, ipAddress: $ipAddress);

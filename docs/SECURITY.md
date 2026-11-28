@@ -344,3 +344,11 @@ El modelo de seguridad para el despliegue en servidor doméstico implementa defe
 Identificar actor, operación, recurso, dueño y datos expuestos. Probar rechazo además de éxito. Para tokens/estados probar caducidad, repetición y transición; para operaciones concurrentes probar el invariante en PostgreSQL. Consultar los riesgos pendientes de STATUS antes de declarar preparado para producción.
 
 Si aparece un secreto real, no reproducirlo en el informe: indicar ubicación y necesidad de rotación sin divulgar el valor. La retirada del historial y la rotación requieren coordinar el entorno afectado.
+
+## Servidores MCP (ADR-0016)
+
+- **Credencial**: token personal de Sanctum, uno por aplicación (`flowt` o `zenith`), con lectura o lectura y escritura y caducidad obligatoria de 1 a 90 días. Se guarda solo su hash SHA-256; el valor se muestra una vez. Máximo 10 vigentes por cuenta. Creación y revocación auditadas (`platform.mcp_token.created`, `platform.mcp_token.revoked`).
+- **Alcance**: los tokens solo se leen en rutas `mcp/*`; en el resto de la API se ignoran. El servidor MCP no acepta la cookie de sesión (evita CSRF desde el navegador).
+- **Autorización**: `EnsureMcpAccess` exige cuenta activa, token de esa aplicación y aplicación disponible y activada. Las herramientas reutilizan los controladores de la API, con el mismo filtrado por propietario; las de escritura exigen el permiso `<aplicación>:write`.
+- **Revocación**: al deshabilitar o eliminar la cuenta y al cambiar o restablecer la contraseña se borran todos sus tokens.
+- **Fuera del MCP**: PIN de Flowt, conexión de Gmail y borrados de carteras, categorías, rutinas y entrenamientos.

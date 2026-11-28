@@ -19,6 +19,7 @@ use Platform\Identity\Commands\InviteUserCommand;
 use Platform\Identity\Commands\RevokeAdminCommand;
 use Platform\Identity\Enums\UserRole;
 use Platform\Identity\Models\User;
+use Platform\Mcp\Commands\IssueMcpTokenCommand;
 use Platform\Notifications\Commands\PruneNotificationsCommand;
 use Platform\System\Http\Controllers\HealthCheckController;
 use Zenith\Compliance\Commands\EvaluateComplianceCommand;
@@ -47,6 +48,7 @@ class PlatformServiceProvider extends ServiceProvider
                 EvaluateComplianceCommand::class,
                 GrantAdminCommand::class,
                 InviteUserCommand::class,
+                IssueMcpTokenCommand::class,
                 ImportZenithCommand::class,
                 PruneEventsCommand::class,
                 PruneNotificationsCommand::class,

@@ -5,8 +5,10 @@ namespace App\Providers;
 use Flowt\Contracts\WalletDirectory;
 use Flowt\Wallets\EloquentWalletDirectory;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Sanctum\Sanctum;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -36,5 +38,16 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('session', function ($request) {
             return Limit::perMinute(120)->by($request->user()?->getAuthIdentifier() ?: $request->ip());
         });
+
+        // Servidores MCP: un asistente encadena llamadas; límite por cuenta.
+        RateLimiter::for('mcp', function ($request) {
+            return Limit::perMinute(120)->by($request->user()?->getAuthIdentifier() ?: $request->ip());
+        });
+
+        // Los tokens personales solo existen para los servidores MCP: en el resto de la API
+        // se ignoran y solo vale la sesión del frontend.
+        Sanctum::getAccessTokenFromRequestUsing(
+            fn (Request $request): ?string => $request->is('mcp/*') ? $request->bearerToken() : null,
+        );
     }
 }
