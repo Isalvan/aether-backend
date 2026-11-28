@@ -182,7 +182,7 @@ class ProcessBankEmail
             'kind' => is_string($movement['kind'] ?? null) ? mb_substr(trim($movement['kind']), 0, 16) : null,
             'amount' => is_string($movement['amount'] ?? null) ? mb_substr(trim($movement['amount']), 0, 16) : null,
             'currency' => is_string($movement['currency'] ?? null) ? mb_substr(trim($movement['currency']), 0, 3) : null,
-            'date' => is_string($movement['date'] ?? null) ? mb_substr(trim($movement['date']), 0, 10) : null,
+            'date' => is_string($movement['date'] ?? null) ? mb_substr(trim($movement['date']), 0, 32) : null,
             'description' => is_string($movement['description'] ?? null)
                 ? mb_substr(trim((string) preg_replace('/[\p{Cc}\p{Cf}]+/u', ' ', $movement['description'])), 0, 100)
                 : null,

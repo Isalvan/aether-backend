@@ -10,6 +10,9 @@ use Platform\Accounts\Models\UserPreference;
 
 class ValidateMailMovements
 {
+    /** AAAA-MM-DD, o con hora y desfase obligatorio (Z o ±HH:MM), como pide el prompt. */
+    private const DATE_PATTERN = '/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d))?$/D';
+
     public function __construct(private SanitizeBankEmail $sanitize) {}
 
     /**
@@ -31,7 +34,7 @@ class ValidateMailMovements
                 'amount' => ['required', 'string', 'regex:/^(?:0|[1-9]\d{0,4})\.\d{2}$/D'],
                 'currency' => ['required', 'string', 'in:EUR'],
                 'description' => ['required', 'string', 'max:100', 'not_regex:/[\p{Cc}\p{Cf}]/u'],
-                'date' => ['required', 'date_format:Y-m-d', 'after_or_equal:1900-01-01'],
+                'date' => ['required', 'string', 'regex:'.self::DATE_PATTERN, 'after_or_equal:1900-01-01'],
                 'confidence' => ['required', 'integer', 'min:0', 'max:100'],
                 'category_id' => ['sometimes', 'nullable', 'uuid'],
                 'cash_withdrawal' => ['sometimes', 'boolean'],
@@ -54,8 +57,8 @@ class ValidateMailMovements
             if ($amount < 1 || $amount >= 10_000_000 || ! $this->amountIsPresent($amount, $body)) {
                 throw new MailReviewRequired('El importe no es válido o no está respaldado por el cuerpo del correo.');
             }
-            $date = CarbonImmutable::parse($movement['date'], $timezone)->startOfDay();
-            if ($date->greaterThan(CarbonImmutable::now($timezone)->addDay())) {
+            $date = self::occurredAt($movement['date'], $timezone);
+            if ($date === null || $date->greaterThan(CarbonImmutable::now($timezone)->addDay())) {
                 throw new MailReviewRequired('La fecha de la operación no es válida.');
             }
             $concept = trim($movement['description']);
@@ -73,6 +76,25 @@ class ValidateMailMovements
         }
 
         return $valid;
+    }
+
+    /**
+     * Una fecha sola es el inicio de ese día en la zona del usuario; con hora, el instante indicado por su desfase.
+     * Devuelve null si la fecha u hora no existen (31 de febrero, 25:00).
+     */
+    public static function occurredAt(string $value, string $timezone): ?CarbonImmutable
+    {
+        if (preg_match(self::DATE_PATTERN, $value, $parts) !== 1 || ! checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])) {
+            return null;
+        }
+        if (! isset($parts[4])) {
+            return CarbonImmutable::createFromFormat('!Y-m-d', $value, $timezone) ?: null;
+        }
+        if ((int) $parts[4] > 23 || (int) $parts[5] > 59 || (int) ($parts[6] ?? 0) > 59) {
+            return null;
+        }
+
+        return CarbonImmutable::parse($value);
     }
 
     private function amountIsPresent(int $minor, string $body): bool
