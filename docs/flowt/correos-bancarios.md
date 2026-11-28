@@ -99,7 +99,7 @@ Cuando `ProcessBankEmail` reclama un correo:
    - Envía el texto saneado a `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent` usando la cabecera `x-goog-api-key` con la clave del usuario, `temperature: 0` y un esquema JSON estricto (`responseSchema`). El prompt de sistema instruye al modelo para tratar el campo `correo_no_confiable` exclusivamente como datos y no seguir instrucciones contenidas en él.
    - Si Gemini lanza una excepción o devuelve una lista vacía, se ejecuta `RegexBankEmailParser`, que busca importes en euros (`€` o `EUR`) en el texto saneado y genera propuestas con `confidence: 25`.
    - Si Gemini lanzó una excepción técnica y el respaldo por expresiones regulares tampoco encontró ningún importe, el intento termina en error (`status = 'failed'`).
-   - En `extracted_movements` se guardan únicamente las claves permitidas: `kind`, `amount`, `currency`, `date`, `description`, `confidence` y `category_id`.
+   - En `extracted_movements` se guardan únicamente las claves permitidas: `kind`, `amount`, `currency`, `date`, `description`, `confidence`, `category_id` y `cash_withdrawal`.
 
 ### 4.4. Cuándo se contabiliza automáticamente y cuándo pasa a revisión
 
@@ -112,7 +112,7 @@ Un correo se contabiliza automáticamente (`status = 'processed'`) solo si super
   - `kind` igual a `income` o `expense`.
   - `currency` igual a `EUR` (en mayúsculas).
   - `amount` numérico positivo menor de `100.000,00 €` (`1 <= amount_minor < 10_000_000` céntimos), y los dígitos del importe aparecen literalmente en el texto saneado del correo (evita importes inventados por la IA).
-  - `date` con formato válido entre `1900-01-01` y mañana en la zona horaria del usuario (`now(tz)->addDay()->endOfDay()`).
+  - `date` en ISO 8601, entre `1900-01-01` y como mucho un día en el futuro: `AAAA-MM-DD` (inicio de ese día en la zona horaria del usuario) o, si el correo indica la hora, `AAAA-MM-DDTHH:MM:SS` con desfase UTC obligatorio (`Z` o `±HH:MM`), que se guarda como ese instante. Una hora sin desfase o una fecha inexistente va a revisión. Igual que la app Flowt desde su PR #144.
   - `confidence` entero mayor o igual que `max(90, confidence_threshold)`.
 - Ni el texto saneado del correo ni las descripciones contienen términos de operaciones no consolidadas o internas: `recarga`, `pendiente`, `fallido`/`fallida`, `rechazado`/`rechazada`, `anulado`/`anulada`, `traspaso interno` o `transferencia interna`.
 - La conexión de Gmail y los ajustes no se han desconectado ni desactivado mientras corría la IA, y el usuario dispone de una cartera principal (`wallet_type = 'primary'`) activa en `EUR`.

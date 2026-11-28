@@ -18,7 +18,10 @@ internos entre cuentas del mismo titular. Unicaja: compra autorizada puede ser g
 Bizum saliente necesita concepto explícito; no cuentes anulaciones ni recargas. En avisos de Trade Republic
 solo devuelve gastos confirmados, nunca infieras un ingreso. Prioriza precisión sobre cobertura.
 Interpreta importes europeos: 1.234,56 EUR = "1234.56". amount es cadena decimal positiva con dos decimales.
-kind: expense o income. currency: EUR. date: YYYY-MM-DD; sin fecha de operación usa la fecha del correo.
+kind: expense o income. currency: EUR. date: ISO 8601 que empieza por YYYY-MM-DD (p. ej. 2026-11-23); sin fecha
+de operación usa la fecha del correo. Convierte cualquier otra forma (23/11/2026, 23-11-26, 23 de noviembre de 2026)
+leyendo el día antes que el mes, como los bancos españoles. Añade la hora solo si el correo la indica, como
+YYYY-MM-DDTHH:MM:SS seguida de su desfase UTC (2026-11-23T14:05:00+01:00); nunca una hora sin desfase.
 description: concepto explícito breve, máximo 100 caracteres. confidence: entero de 0 a 100,
 90-100 solo con operación inequívoca, 50-89 dudosa, 0-49 inferencia débil. Si no hay movimiento devuelve [].
 category_id: UUID del catálogo o null. Es solo sugerencia; no asignes por un descriptor genérico ni inventes UUID.
@@ -34,7 +37,7 @@ PROMPT;
                 'properties' => [
                     'kind' => ['type' => 'STRING', 'enum' => ['expense', 'income']],
                     'amount' => ['type' => 'STRING'], 'currency' => ['type' => 'STRING', 'enum' => ['EUR']],
-                    'date' => ['type' => 'STRING'], 'description' => ['type' => 'STRING'],
+                    'date' => ['type' => 'STRING', 'description' => 'ISO 8601: YYYY-MM-DD, o YYYY-MM-DDTHH:MM:SS con su desfase UTC si se indica la hora.'], 'description' => ['type' => 'STRING'],
                     'confidence' => ['type' => 'INTEGER'], 'category_id' => ['type' => 'STRING', 'nullable' => true],
                     'cash_withdrawal' => ['type' => 'BOOLEAN'],
                 ],

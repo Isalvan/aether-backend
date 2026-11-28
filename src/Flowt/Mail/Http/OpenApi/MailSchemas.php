@@ -49,7 +49,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'kind', type: 'string', enum: ['income', 'expense']),
         new OA\Property(property: 'amount', type: 'string', description: 'Decimal exacto en unidades mayores, con punto y dos decimales'),
         new OA\Property(property: 'currency', type: 'string', enum: ['EUR']),
-        new OA\Property(property: 'date', type: 'string', format: 'date'),
+        new OA\Property(property: 'date', type: 'string', description: 'ISO 8601: AAAA-MM-DD o, si el correo indica la hora, AAAA-MM-DDTHH:MM:SS con desfase UTC'),
         new OA\Property(property: 'description', type: 'string', maxLength: 100),
         new OA\Property(property: 'confidence', type: 'integer', minimum: 0, maximum: 100),
         new OA\Property(property: 'category_id', type: 'string', format: 'uuid', nullable: true),
