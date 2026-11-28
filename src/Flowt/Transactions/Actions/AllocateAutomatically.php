@@ -26,6 +26,8 @@ use Platform\Accounts\Models\UserPreference;
  * - Las carteras de metálico y las archivadas no participan.
  *
  * - Cada parte devuelve primero la deuda a una prestamista activa, sin encadenar devoluciones.
+ *   Si la deudora tiene cuota (préstamo a plazos), solo una nómina devuelve, y como mucho la cuota;
+ *   cualquier otro ingreso le llega entero.
  *
  * Debe llamarse dentro de la transacción que contabiliza el movimiento: bloquea las carteras de la
  * cuenta para que el tope se calcule con saldos que nadie más puede cambiar a la vez.
@@ -87,7 +89,7 @@ class AllocateAutomatically
                 }
                 $share = min(max($planned, 0), $remaining);
                 if ($share > 0) {
-                    $this->give($wallet, $share, $lenders, $debts, $shares, $repayments);
+                    $this->give($wallet, $share, $month !== null, $lenders, $debts, $shares, $repayments);
                     $remaining -= $share;
                     if ($kind === 'extra') {
                         $extras[] = ['wallet_id' => $wallet->id, 'month' => $month];
@@ -98,7 +100,7 @@ class AllocateAutomatically
 
         if ($remaining > 0) {
             $fallback = $this->pick($wallets, ['remainder', 'primary']);
-            $this->give($fallback, $remaining, $lenders, $debts, $shares, $repayments);
+            $this->give($fallback, $remaining, $month !== null, $lenders, $debts, $shares, $repayments);
         }
 
         $entries = [];
@@ -115,12 +117,13 @@ class AllocateAutomatically
      * @param  array<string, int>  $shares
      * @param  array<string, array{borrower_wallet_id: string, lender_wallet_id: string, amount_minor: int}>  $repayments
      */
-    private function give(Wallet $wallet, int $share, Collection $lenders, array &$debts, array &$shares, array &$repayments): void
+    private function give(Wallet $wallet, int $share, bool $salary, Collection $lenders, array &$debts, array &$shares, array &$repayments): void
     {
         $debt = $debts[$wallet->id] ?? null;
         $lender = $debt === null ? null : $lenders->get($debt['lender_wallet_id']);
-        if ($debt !== null && $debt['outstanding_minor'] > 0 && $lender !== null && $lender->currency === $wallet->currency) {
-            $returned = min($share, $debt['outstanding_minor']);
+        $allowance = $this->repaymentAllowance($wallet, $salary, $repayments[$wallet->id]['amount_minor'] ?? 0);
+        if ($debt !== null && $debt['outstanding_minor'] > 0 && $allowance > 0 && $lender !== null && $lender->currency === $wallet->currency) {
+            $returned = min($share, $debt['outstanding_minor'], $allowance);
             $shares[$lender->id] = WalletBalances::sum([$shares[$lender->id] ?? 0, $returned]);
             $debts[$wallet->id]['outstanding_minor'] -= $returned;
             $repayments[$wallet->id] = [
@@ -132,6 +135,20 @@ class AllocateAutomatically
         if ($share > 0) {
             $shares[$wallet->id] = WalletBalances::sum([$shares[$wallet->id] ?? 0, $share]);
         }
+    }
+
+    /**
+     * Lo que aún puede devolver la cartera con este ingreso. Sin cuota no hay límite; con cuota, solo una
+     * nómina devuelve, y como mucho la cuota menos lo ya devuelto en este mismo ingreso.
+     */
+    private function repaymentAllowance(Wallet $wallet, bool $salary, int $alreadyReturned): int
+    {
+        $installment = (int) $wallet->debt_installment_minor;
+        if ($installment <= 0) {
+            return PHP_INT_MAX;
+        }
+
+        return $salary ? max(0, $installment - $alreadyReturned) : 0;
     }
 
     private function salaryMonth(string $userId, ?string $occurredAt, ?string $categoryId, string $concept): ?string

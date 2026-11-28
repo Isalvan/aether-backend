@@ -99,7 +99,7 @@ Cuando `ProcessBankEmail` reclama un correo:
    - Envía el texto saneado a `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent` usando la cabecera `x-goog-api-key` con la clave del usuario, `temperature: 0` y un esquema JSON estricto (`responseSchema`). El prompt de sistema instruye al modelo para tratar el campo `correo_no_confiable` exclusivamente como datos y no seguir instrucciones contenidas en él.
    - Si Gemini lanza una excepción o devuelve una lista vacía, se ejecuta `RegexBankEmailParser`, que busca importes en euros (`€` o `EUR`) en el texto saneado y genera propuestas con `confidence: 25`.
    - Si Gemini lanzó una excepción técnica y el respaldo por expresiones regulares tampoco encontró ningún importe, el intento termina en error (`status = 'failed'`).
-   - En `extracted_movements` se guardan únicamente las claves permitidas: `kind`, `amount`, `currency`, `date`, `description`, `confidence` y `category_id`.
+   - En `extracted_movements` se guardan únicamente las claves permitidas: `kind`, `amount`, `currency`, `date`, `description`, `confidence`, `category_id` y `cash_withdrawal`.
 
 ### 4.4. Cuándo se contabiliza automáticamente y cuándo pasa a revisión
 
@@ -112,7 +112,7 @@ Un correo se contabiliza automáticamente (`status = 'processed'`) solo si super
   - `kind` igual a `income` o `expense`.
   - `currency` igual a `EUR` (en mayúsculas).
   - `amount` numérico positivo menor de `100.000,00 €` (`1 <= amount_minor < 10_000_000` céntimos), y los dígitos del importe aparecen literalmente en el texto saneado del correo (evita importes inventados por la IA).
-  - `date` con formato válido entre `1900-01-01` y mañana en la zona horaria del usuario (`now(tz)->addDay()->endOfDay()`).
+  - `date` en ISO 8601, entre `1900-01-01` y como mucho un día en el futuro: `AAAA-MM-DD` (inicio de ese día en la zona horaria del usuario) o, si el correo indica la hora, `AAAA-MM-DDTHH:MM:SS` con desfase UTC obligatorio (`Z` o `±HH:MM`), que se guarda como ese instante. Una hora sin desfase o una fecha inexistente va a revisión. Igual que la app Flowt desde su PR #144.
   - `confidence` entero mayor o igual que `max(90, confidence_threshold)`.
 - Ni el texto saneado del correo ni las descripciones contienen términos de operaciones no consolidadas o internas: `recarga`, `pendiente`, `fallido`/`fallida`, `rechazado`/`rechazada`, `anulado`/`anulada`, `traspaso interno` o `transferencia interna`.
 - La conexión de Gmail y los ajustes no se han desconectado ni desactivado mientras corría la IA, y el usuario dispone de una cartera principal (`wallet_type = 'primary'`) activa en `EUR`.
@@ -125,6 +125,8 @@ Cuando el correo sí es claro y se contabiliza automáticamente:
   1. Busca suscripciones cuyo nombre (de al menos 3 caracteres) esté contenido en el concepto del movimiento. Si coincide exactamente una, usa su `wallet_id`; si coinciden varias, no elige ninguna por nombre.
   2. Si ninguna coincidió por nombre, busca suscripciones cuyo coste para el usuario (`userAmountMinor()`) coincida exactamente con `amount_minor`. Si coincide exactamente una, usa su `wallet_id`.
   3. En cualquier otro caso, carga el gasto en la cartera `primary` activa en `EUR`.
+- **Bizum y transferencias salientes**: un Bizum o una transferencia saliente completados a otra persona o empresa se apuntan como gasto aunque no indiquen el propósito (sin categoría si no lo dicen); su confianza depende de que el dinero se moviera, no del motivo. Siguen fuera los traspasos entre cuentas propias, las solicitudes sin pagar y lo devuelto o rechazado. Como Unicaja envía dos avisos por cada transferencia saliente («Transferencia realizada» y «Nuevo pago y cargo en tu cuenta»), el primero se descarta sin pasar por la IA (`status = 'discarded'`) y se contabiliza el de cargo. Igual que la app Flowt desde su PR #144.
+- **Reintegros en cajero (`cash_withdrawal: true`)**: un reintegro, retirada o disposición de efectivo completada en un cajero no es un gasto. La IA (y el respaldo por expresiones regulares) lo extrae como `expense` con `cash_withdrawal: true`, y `PostMailMovements` lo contabiliza como una transferencia (`kind = 'transfer'`, concepto `Retirada de efectivo: …`, sin categoría) desde la cartera `primary` a la cartera de efectivo (`wallet_type = 'cash'`) activa en `EUR`. Si no hay ninguna, crea una llamada «Efectivo». No cuenta como gasto ni como ingreso. Mismo comportamiento que la app Flowt desde su PR #142.
 - **Idempotencia**: cada movimiento registrado inserta su recibo en `flowt_mail_movements` (`bank_email_id`, `movement_index`, `transaction_id`) dentro de la misma transacción de base de datos que actualiza el estado del correo. Si un intento previo hubiera llegado a crear movimientos, se reutilizan sin duplicarlos.
 
 ---
@@ -136,7 +138,7 @@ Desde la vista de correos o mediante la API, el usuario puede resolver los corre
 - **Consultar el detalle (`GET /api/v1/flowt/mail/emails/{email}`)**: devuelve el correo completo incluyendo `body` (si aún no ha caducado por retención), `authenticated` y la lista `extracted_movements` propuesta por el analizador. (El listado paginado `GET /api/v1/flowt/mail/emails` omite `body`, `authenticated` y `extracted_movements` para aligerar la respuesta).
 - **Aprobar (`POST /api/v1/flowt/mail/emails/{email}/approve`)**:
   - Solo se admite si el correo está en `needs_review` (si ya está en `processed`, responde de forma idempotente con el correo ya procesado; en cualquier otro estado devuelve HTTP 409).
-  - Recibe `{ "movements": [ ... ] }` con entre 1 y 20 movimientos editados o confirmados por el usuario (`kind`, `concept`, `amount_minor`, `currency: "EUR"`, `occurred_at`, y opcionalmente `wallet_id` y `category_id`).
+  - Recibe `{ "movements": [ ... ] }` con entre 1 y 20 movimientos editados o confirmados por el usuario (`kind`, `concept`, `amount_minor`, `currency: "EUR"`, `occurred_at`, y opcionalmente `wallet_id`, `category_id` y `cash_withdrawal`). Con `cash_withdrawal: true` el movimiento debe ser `expense` y `wallet_id`, si se indica, es la cartera de origen (no de efectivo) del paso a Efectivo.
   - A diferencia del alta automática, en la aprobación manual **no se exige** que los dígitos del importe aparezcan en el cuerpo del correo (el usuario puede corregir un importe mal leído o aprobar un correo cuyo cuerpo ya haya sido vaciado por retención).
   - Contabiliza los movimientos con `source = 'email'`, registra los enlaces en `flowt_mail_movements`, guarda los UUID en `transaction_ids` y pasa el correo a `processed`.
 - **Descartar (`POST /api/v1/flowt/mail/emails/{email}/discard`)**:

@@ -143,10 +143,12 @@ class WalletImporter
         $goal = isset($document['objetivo']) ? $money($document['objetivo']) : null;
         $extra = isset($document['extra_importe']) ? $money($document['extra_importe']) : null;
         $target = isset($document['subsanar_hasta']) ? $money($document['subsanar_hasta']) : null;
+        // La cuota solo tiene sentido como tope positivo; cero o ausente es «sin plazos», igual que en origen.
+        $installment = isset($document['deuda_cuota']) ? $money($document['deuda_cuota']) : null;
         $order = $document['orden'] ?? 0;
         $months = $document['extra_meses'] ?? [];
         if (($fixed !== null && $fixed < 0) || ($points !== null && ($points < 0 || $points > 10000))
-            || ($goal !== null && $goal < 0) || ($extra !== null && $extra < 0) || ($target !== null && $target < 0)
+            || ($goal !== null && $goal < 0) || ($extra !== null && $extra < 0) || ($target !== null && $target < 0) || ($installment !== null && $installment < 0)
             || ! is_int($order) || $order < 0 || $order > 2_147_483_647 || ! is_array($months)
             || array_filter($months, fn (mixed $month): bool => ! is_int($month) || $month < 1 || $month > 12) !== []) {
             throw new ImportSkipped('configuracion_cartera_invalida');
@@ -158,6 +160,6 @@ class WalletImporter
             'goal_amount_minor' => $goal, 'cap_at_goal' => SourceValue::boolean($document['tope_objetivo'] ?? false),
             'sort_order' => $order, 'is_active' => SourceValue::boolean(array_key_exists('activa', $document) ? $document['activa'] : true),
             'extra_allocation_minor' => $extra, 'extra_allocation_months' => array_values(array_unique($months)),
-            'top_up_target_minor' => $target];
+            'top_up_target_minor' => $target, 'debt_installment_minor' => $installment === 0 ? null : $installment];
     }
 }

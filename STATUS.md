@@ -41,8 +41,9 @@ En `main` están integradas las fases 0 a 8 (Platform, Flowt y Zenith), la 7.5 d
 - **Integración (2026-10-15)**: los stacks de Flowt (7.1 a 7.4, 7.2, API del frontend y tiempo real), Zenith (8.1 a 8.4) y la 9.1, y las pruebas en paralelo, están fusionados en `main`. Las entregas de abajo marcadas como "pendiente de revisión" quedan integradas.
 - **Fase 6**: integrada; el backend se ejecuta de momento en el equipo del propietario y el despliegue público queda para cuando todo funcione en local. Falta añadir `reverb` y `mail-listener` a `compose.prod.yml`.
 - **Fase 7 (Flowt)**: 7.5 correos bancarios integrada (PR #54): Gmail de solo lectura, IA con la clave de cada usuario, aviso instantáneo por Pub/Sub y sondeo de respaldo. Para usarla con un Gmail real faltan los pasos del propietario en Google Cloud (guía en [docs/flowt/correos-bancarios.md](docs/flowt/correos-bancarios.md)). La importación de los datos reales se hace completa y al final, cuando todo esté preparado.
-- **Servidores MCP de Flowt y Zenith**: implementados y pendientes de integrar (`/mcp/flowt` y `/mcp/zenith`, tokens personales por aplicación; [docs/mcp.md](docs/mcp.md), ADR-0016). OAuth para conectores remotos queda para cuando haya VPS.
-- **Fase 9**: 9.1, 9.2 y 9.3 integradas en `main` (multas de Zenith en Flowt, PR #52); queda 9.4 avisos previos y recordatorios. Plan en [docs/ecosistema/plan-fase-9.md](docs/ecosistema/plan-fase-9.md).
+- **Tickets y reparto (2026-11-28)**: paridad con la app Flowt en `src/Flowt/Receipts` (PRs #65, #66 y la de pagos): ticket por gasto, reparto exacto, escaneo con Gemini con la clave de la cuenta, gasto ya registrado y Bizum de vuelta. Verificado por la CI; sin probar con una foto real. Guía en [docs/flowt/tickets.md](docs/flowt/tickets.md).
+- **Servidores MCP de Flowt y Zenith**: integrados (PR #59): `/mcp/flowt` y `/mcp/zenith` con tokens personales por aplicación; [docs/mcp.md](docs/mcp.md), ADR-0016. OAuth para conectores remotos queda para cuando haya VPS.
+- **Fase 9**: 9.1 a 9.4 integradas en `main` (PR #52 y #58): multas de Zenith en Flowt, aviso previo semanal, recordatorios de entrenamiento e importación del historial de multas del worker. Queda la puesta en marcha: importar el historial y retirar el worker antiguo cuando el propietario lo decida. Plan en [docs/ecosistema/plan-fase-9.md](docs/ecosistema/plan-fase-9.md).
 
 ## Diferencias y riesgos vigentes
 
@@ -53,6 +54,13 @@ En `main` están integradas las fases 0 a 8 (Platform, Flowt y Zenith), la 7.5 d
 4. **Trampa de `REDIS_HOST` en entorno local**: Si `.env` define `REDIS_HOST` dos veces (por ejemplo, manteniendo el bloque por defecto de Laravel con `127.0.0.1` al final), el health devuelve 503 y las sesiones fallan en el contenedor. Debe mantenerse un único `REDIS_HOST=redis`.
 
 ## Verificaciones
+
+### Entrega 9.4: avisos, recordatorios e historial de multas (verificación local 2026-11-28)
+
+- Entorno: PHP 8.5.13 en el equipo de trabajo con PostgreSQL 15.10, Redis 7.4 y RabbitMQ 3.13 en Docker (la imagen `app` no se pudo construir sin acceso a los paquetes de Alpine).
+- Pruebas nuevas: `tests/Feature/Zenith/RemindersTest.php` (aviso previo y recordatorios) y `tests/Feature/Automation/PenaltyHistoryImportTest.php` (importación del historial y que no se vuelva a cobrar ni reembolsar).
+- Suite completa en paralelo, Pint y Larastan: ver el PR de la entrega.
+- Sin verificar: la lectura real de `penalty_status` desde Firebase.
 
 ### Entrega 7.5: correos bancarios (verificación local 2026-10-19)
 

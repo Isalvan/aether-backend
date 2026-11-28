@@ -185,7 +185,8 @@ Ajustes y perfil deportivo de entrenamiento en Zenith (Fase 8.1, ADR-0010). Una 
   - `internal_reminders_enabled`: booleano para habilitar recordatorios internos. Por defecto `false`.
   - `reminder_time`: hora (TIME) nullable para recordatorios planificados.
   - `available_days`: array de enteros cortos (SMALLINT[]) nullable en PostgreSQL con los días disponibles de la semana (0 domingo a 6 sábado). Restricción CHECK (`available_days IS NULL OR available_days <@ ARRAY[0,1,2,3,4,5,6]::smallint[]`).
-  - `reminder_days`: array de enteros cortos (SMALLINT[]) nullable en PostgreSQL con los días configurados para recordatorios (0 domingo a 6 sábado). Restricción CHECK (`reminder_days IS NULL OR reminder_days <@ ARRAY[0,1,2,3,4,5,6]::smallint[]`).
+  - `reminder_days`: array de enteros cortos (SMALLINT[]) nullable en PostgreSQL con los días configurados para recordatorios (0 domingo a 6 sábado). Restricción CHECK (`reminder_days IS NULL OR reminder_days <@ ARRAY[0,1,2,3,4,5,6]::smallint[]`). Sin días (`NULL`) el recordatorio es diario; una lista vacía no avisa nunca.
+  - `last_reminder_on`: fecha (DATE) nullable, día local del último recordatorio enviado (Fase 9.4). Uso interno: limita el recordatorio a uno por día y no se expone en la API.
   - `created_at`, `updated_at`: TIMESTAMPTZ (`timestampsTz`).
 - **Restricciones e índices**:
   - Clave primaria `user_id` con clave foránea `cascadeOnDelete` sobre `users.id`.
@@ -625,6 +626,7 @@ UUIDv7 generado por `HasUuidV7`. Almacena las carteras ("huchas") de cada usuari
   - `top_up_target_minor`: entero grande nullable (BIGINT), saldo objetivo a alcanzar mediante préstamo.
   - `extra_allocation_minor`: entero grande nullable (BIGINT), importe adicional a aportar en los meses de nómina configurados.
   - `extra_allocation_months`: array JSONB nullable (`jsonb`), lista de meses del año (1 a 12) en los que aplica la aportación extra.
+  - `debt_installment_minor`: entero grande nullable (BIGINT), cuota de un préstamo entre carteras: lo máximo que devuelve cada nómina automática; con cuota, un ingreso que no es nómina no devuelve deuda. Null: cualquier ingreso automático devuelve todo lo posible. Saldar la deuda o subsanar sin deuda previa la borra.
   - `sort_order`: entero (INTEGER por defecto 0), orden de presentación. Restricción CHECK (`sort_order >= 0`).
   - `is_active`: booleano (BOOLEAN por defecto `true`), estado activo o archivado.
   - `created_at`, `updated_at`: timestamps con zona horaria (`timestampsTz`).
@@ -636,6 +638,7 @@ UUIDv7 generado por `HasUuidV7`. Almacena las carteras ("huchas") de cada usuari
   - `flowt_wallets_sort_order_check`: `CHECK (sort_order >= 0)`.
   - `flowt_wallets_goal_check`: `CHECK (goal_amount_minor IS NULL OR goal_amount_minor >= 0)`.
   - `flowt_wallets_top_up_check`: `CHECK ((top_up_target_minor IS NULL OR top_up_target_minor >= 0) AND (top_up_source_wallet_id IS NULL OR top_up_source_wallet_id <> id))`.
+  - `flowt_wallets_debt_installment_check`: `CHECK (debt_installment_minor IS NULL OR debt_installment_minor > 0)`.
   - `flowt_wallets_extra_check`: `CHECK ((extra_allocation_minor IS NULL OR extra_allocation_minor >= 0) AND (extra_allocation_months IS NULL OR jsonb_typeof(extra_allocation_months) = 'array'))`.
   - `flowt_wallets_allocation_check`:
     `CHECK ((allocation_type = 'fixed' AND fixed_allocation_minor IS NOT NULL AND fixed_allocation_minor >= 0 AND allocation_basis_points IS NULL) OR (allocation_type = 'percentage' AND allocation_basis_points IS NOT NULL AND allocation_basis_points BETWEEN 0 AND 10000 AND fixed_allocation_minor IS NULL) OR (allocation_type IN ('remainder', 'none') AND fixed_allocation_minor IS NULL AND allocation_basis_points IS NULL))`.
@@ -1021,7 +1024,7 @@ UUIDv7 generado por `HasUuidV7`. Registra el estado individual de cada unidad or
   - `currency`: código ISO 4217 de 3 caracteres en mayúsculas (VARCHAR 3).
   - `source_wallet_id`: UUIDv7 nullable, cartera de origen del traspaso.
   - `target_wallet_id`: UUIDv7 nullable, cartera de destino del traspaso.
-  - `status`: cadena (VARCHAR 20), estado del ciclo de vida de la penalización (`requested`, `posted`, `refund_requested`, `refunded`, `rejected`, `skipped`).
+  - `status`: cadena (VARCHAR 20), estado del ciclo de vida de la penalización (`requested`, `posted`, `refund_requested`, `refunded`, `rejected`, `skipped`, `imported`). `imported` (Fase 9.4) es una multa que ya cobró el worker antiguo: ocupa su unidad para no volver a cobrarla, no tiene carteras ni movimiento propio y nunca se reembolsa desde el backend.
   - `rejection_reason`: cadena nullable (VARCHAR 255), motivo en caso de rechazo emitido por Flowt.
   - `transaction_id`: UUIDv7 nullable, clave foránea o enlace al movimiento contable generado en `flowt_transactions`.
   - `requested_at`: timestamp nullable con zona horaria (TIMESTAMPTZ), instante de emisión del evento de cobro.
@@ -1048,6 +1051,23 @@ UUIDv7 generado por `HasUuidV7`. Registro de correspondencia e idempotencia fina
 - **Restricciones e índices**:
   - Restricción de unicidad: `UNIQUE (penalty_id)` (`flowt_penalty_transactions_penalty_id_unique`), garantizando que una misma penalización no genere traspasos duplicados.
   - Índice: `user_id`.
+
+### flowt_receipts
+
+UUIDv7 generado por `HasUuidV7`. Detalle de ticket de un gasto propio y, si se repartió, la parte de cada persona (paridad con el campo `ticket` de la aplicación Flowt; guía en [docs/flowt/tickets.md](docs/flowt/tickets.md)). Es descriptivo: el importe del gasto sigue siendo el total pagado y el reparto no mueve saldos.
+
+- **Campos**:
+  - `id`: UUIDv7, clave primaria.
+  - `user_id`: UUIDv7, clave foránea a `users.id` (`restrictOnDelete`), con índice.
+  - `transaction_id`: UUIDv7, clave foránea única a `flowt_transactions.id` (`restrictOnDelete`): como máximo un ticket por movimiento.
+  - `merchant`: VARCHAR 120, comercio.
+  - `lines`: JSONB, lista de `{description, quantity, amount_minor, people}`; `people` son índices de la lista de personas (vacía = todas).
+  - `people`: JSONB nullable, lista de `{name, is_me, amount_minor}` calculada por `ReceiptSplit` sobre el importe del gasto; null si no hay reparto.
+  - `scanned_at`: timestamp con zona horaria nullable, primera vez que el ticket llegó escaneado.
+  - `created_at`, `updated_at`: `timestampsTz`.
+- **Restricciones CHECK**:
+  - `flowt_receipts_lines_check`: `lines` es un array de 1 a 150 elementos.
+  - `flowt_receipts_people_check`: `people` es null o un array de 1 a 12 elementos.
 
 ### Diferencias respecto al diseño de docs/database/database.md
 

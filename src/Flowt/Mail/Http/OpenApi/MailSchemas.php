@@ -49,10 +49,11 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'kind', type: 'string', enum: ['income', 'expense']),
         new OA\Property(property: 'amount', type: 'string', description: 'Decimal exacto en unidades mayores, con punto y dos decimales'),
         new OA\Property(property: 'currency', type: 'string', enum: ['EUR']),
-        new OA\Property(property: 'date', type: 'string', format: 'date'),
+        new OA\Property(property: 'date', type: 'string', description: 'ISO 8601: AAAA-MM-DD o, si el correo indica la hora, AAAA-MM-DDTHH:MM:SS con desfase UTC'),
         new OA\Property(property: 'description', type: 'string', maxLength: 100),
         new OA\Property(property: 'confidence', type: 'integer', minimum: 0, maximum: 100),
         new OA\Property(property: 'category_id', type: 'string', format: 'uuid', nullable: true),
+        new OA\Property(property: 'cash_withdrawal', type: 'boolean', description: 'Reintegro en cajero: se contabiliza como transferencia de la cartera de la cuenta a la de Efectivo'),
     ],
 )]
 #[OA\Schema(
@@ -97,6 +98,7 @@ use OpenApi\Attributes as OA;
             new OA\Property(property: 'occurred_at', type: 'string', format: 'date-time', description: 'ISO 8601 con zona; desde 1900 y como máximo un día futuro'),
             new OA\Property(property: 'wallet_id', type: 'string', format: 'uuid', nullable: true),
             new OA\Property(property: 'category_id', type: 'string', format: 'uuid', nullable: true),
+            new OA\Property(property: 'cash_withdrawal', type: 'boolean', default: false, description: 'Reintegro en cajero: exige kind expense; pasa el importe de la cartera indicada (o la principal) a la de Efectivo, que se crea si no existe'),
         ],
     ))],
 )]

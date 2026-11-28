@@ -43,7 +43,7 @@ function importFixture(): array
                 $wallet('percentage', ['tipo_aportacion' => 'porcentaje', 'valor_aportacion' => 12.345, 'orden' => 4]),
                 $wallet('remainder', ['tipo_aportacion' => 'resto', 'orden' => 5, 'saldo_acumulado' => 65,
                     'deuda_pendiente' => 5, 'deuda_con' => 'primary', 'extra_importe' => 2, 'extra_meses' => [10],
-                    'subsanar_con' => 'primary', 'subsanar_hasta' => 10, 'objetivo' => 100, 'tope_objetivo' => true]),
+                    'subsanar_con' => 'primary', 'subsanar_hasta' => 10, 'objetivo' => 100, 'tope_objetivo' => true, 'deuda_cuota' => 2.5]),
             ],
             'categorias' => [['id' => 'custom_'.str_repeat('a', 64), 'label' => 'Prueba propia', 'tipo' => 'gasto']],
             'bancos' => [['id' => 'bank', 'nombre' => 'Banco sintético']],
@@ -129,7 +129,9 @@ it('importa el conjunto completo con saldos, deuda, extras y compensaciones exac
     }
     $debts = app(WalletDebts::class)->forUser($user->id);
     expect($debts[importedId($user->id, 'huchas', 'remainder')]['outstanding_minor'])->toBe(500)
-        ->and($debts[importedId($user->id, 'huchas', 'remainder')]['lender_wallet_id'])->toBe(importedId($user->id, 'huchas', 'primary'));
+        ->and($debts[importedId($user->id, 'huchas', 'remainder')]['lender_wallet_id'])->toBe(importedId($user->id, 'huchas', 'primary'))
+        ->and(Wallet::query()->findOrFail(importedId($user->id, 'huchas', 'remainder'))->debt_installment_minor)->toBe(250)
+        ->and(Wallet::query()->findOrFail(importedId($user->id, 'huchas', 'primary'))->debt_installment_minor)->toBeNull();
     expect(WalletExtraApplication::query()->count())->toBe(1)
         ->and(importedId($user->id, 'movimientos', 'transfer-in'))->toBe(importedId($user->id, 'movimientos', 'transfer-out'));
     $expense = Transaction::query()->findOrFail(importedId($user->id, 'movimientos', 'expense'));

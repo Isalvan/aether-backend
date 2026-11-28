@@ -68,6 +68,7 @@ Route::prefix('v1/flowt')
         require __DIR__.'/flowt/settings.php';
         require __DIR__.'/flowt/banks.php';
         require __DIR__.'/flowt/mail.php';
+        require __DIR__.'/flowt/receipts.php';
     });
 
 // Zenith: exige además tener la aplicación disponible y activada. Ser administrador no da acceso.

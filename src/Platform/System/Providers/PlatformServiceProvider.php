@@ -2,6 +2,7 @@
 
 namespace Platform\System\Providers;
 
+use Automation\Penalties\Commands\ImportPenaltyHistoryCommand;
 use Flowt\Imports\Commands\ImportFlowtCommand;
 use Flowt\Subscriptions\Commands\SyncSubscriptionWalletsCommand;
 use Illuminate\Support\Facades\Gate;
@@ -24,6 +25,7 @@ use Platform\Notifications\Commands\PruneNotificationsCommand;
 use Platform\System\Http\Controllers\HealthCheckController;
 use Zenith\Compliance\Commands\EvaluateComplianceCommand;
 use Zenith\Imports\Commands\ImportZenithCommand;
+use Zenith\Reminders\Commands\SendTrainingRemindersCommand;
 
 class PlatformServiceProvider extends ServiceProvider
 {
@@ -54,7 +56,9 @@ class PlatformServiceProvider extends ServiceProvider
                 PruneNotificationsCommand::class,
                 PublishOutboxCommand::class,
                 SetupEventsCommand::class,
+                SendTrainingRemindersCommand::class,
                 ImportFlowtCommand::class,
+                ImportPenaltyHistoryCommand::class,
                 SyncSubscriptionWalletsCommand::class,
                 RevokeAdminCommand::class,
             ]);

@@ -45,13 +45,15 @@ async function main() {
     const result = await db.collection(path).get();
     return result.docs.map(document => ({ ...serialize(document.data()), id: document.id }));
   };
-  const [settings, exercises, routines, plan, templates, workouts, weights, protections] = await Promise.all([
+  const [settings, exercises, routines, plan, templates, workouts, weights, protections, penalties] = await Promise.all([
     single(`user_settings/${uid}`), owned('custom_exercises'), owned('routines'), single(`weekly_plans/${uid}`),
     owned('weekly_templates'), owned('workouts'), entries(`weight_logs/${uid}/entries`), entries(`streak_protections/${uid}/entries`),
+    // Espejo de las multas del worker antiguo; lo importa automation:penalties:import-history.
+    entries(`penalty_status/${uid}/days`),
   ]);
   const data = { format: 'zenith-firestore-export', version: 1, exported_at: new Date().toISOString(), owner_uid: uid,
     collections: { user_settings: settings, custom_exercises: exercises, routines, weekly_plan: plan,
-      weekly_templates: templates, workouts, weight_entries: weights, streak_protections: protections } };
+      weekly_templates: templates, workouts, weight_entries: weights, streak_protections: protections, penalty_days: penalties } };
   // Exclusive creation prevents accidentally replacing an earlier export; restrictive permissions on POSIX.
   await writeFile(values.out, `${JSON.stringify(data, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
   console.log('Exportación completada. El fichero contiene datos personales.');
