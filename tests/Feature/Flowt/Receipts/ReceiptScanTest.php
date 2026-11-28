@@ -4,6 +4,7 @@ use Flowt\Categories\Models\Category;
 use Flowt\Mail\Models\MailSettings;
 use Flowt\Receipts\Models\Receipt;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
@@ -24,6 +25,8 @@ beforeEach(function () {
 
 function geminiReturns(mixed $ticket, string $finish = 'STOP'): void
 {
+    // Cada llamada sustituye la respuesta anterior: Http::fake acumula y gana el primer patrón.
+    Http::swap(new HttpFactory);
     Http::fake(['generativelanguage.googleapis.com/*' => Http::response(['candidates' => [[
         'finishReason' => $finish, 'content' => ['parts' => [['text' => is_string($ticket) ? $ticket : json_encode($ticket)]]],
     ]]])]);
@@ -91,14 +94,14 @@ it('responde 422 cuando el modelo no devuelve un ticket válido', function (mixe
     scanTicket($this)->assertUnprocessable()->assertJsonValidationErrors('image')
         ->assertJsonPath('message', 'No he podido leer el ticket. Prueba con más luz y el ticket entero.');
 })->with([
-    'no es ticket' => [fn () => ticketFromModel(['es_ticket' => false])],
+    'no es ticket' => [ticketFromModel(['es_ticket' => false])],
     'basura' => ['esto no es json'],
-    'sin líneas' => [fn () => ticketFromModel(['lineas' => []])],
-    'total cero' => [fn () => ticketFromModel(['total' => 0])],
-    'total enorme' => [fn () => ticketFromModel(['total' => 10000.01])],
-    'moneda inválida' => [fn () => ticketFromModel(['moneda' => 'euros'])],
-    'cortado' => [fn () => ticketFromModel(), 'MAX_TOKENS'],
-    'total ilegible' => [fn () => ticketFromModel(['total' => 'veinte'])],
+    'sin líneas' => [ticketFromModel(['lineas' => []])],
+    'total cero' => [ticketFromModel(['total' => 0])],
+    'total enorme' => [ticketFromModel(['total' => 10000.01])],
+    'moneda inválida' => [ticketFromModel(['moneda' => 'euros'])],
+    'cortado' => [ticketFromModel(), 'MAX_TOKENS'],
+    'total ilegible' => [ticketFromModel(['total' => 'veinte'])],
 ]);
 
 it('valida la imagen y exige clave de Gemini', function () {
