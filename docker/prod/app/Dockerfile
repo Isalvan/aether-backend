@@ -28,6 +28,8 @@ ENV APP_VERSION=${AETHER_VERSION}
 # Instalar bibliotecas de sistema en tiempo de ejecución y herramientas de salud
 RUN apk add --no-cache \
     libpng \
+    libjpeg-turbo \
+    libwebp \
     oniguruma \
     libxml2 \
     libzip \
@@ -40,10 +42,13 @@ RUN apk add --no-cache --virtual .build-deps \
     $PHPIZE_DEPS \
     linux-headers \
     libpng-dev \
+    libjpeg-turbo-dev \
+    libwebp-dev \
     oniguruma-dev \
     libxml2-dev \
     libzip-dev \
     postgresql-dev \
+    && docker-php-ext-configure gd --with-jpeg --with-webp \
     && docker-php-ext-install -j$(nproc) \
         pdo_pgsql \
         mbstring \
