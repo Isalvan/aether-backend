@@ -24,6 +24,9 @@ use Throwable;
 
 class ProcessBankEmail
 {
+    /** Fragmento del remitente => asuntos (en minúsculas) de avisos que duplican el aviso de cargo. */
+    private const DUPLICATE_NOTICE_SUBJECTS = ['unicaja' => ['transferencia realizada']];
+
     public function __construct(
         private GmailClient $gmail,
         private BankEmailParser $parser,
@@ -90,6 +93,12 @@ class ProcessBankEmail
             }
             if (! in_array($address, array_map('strtolower', $settings->senders), true)) {
                 throw new MailReviewRequired('El remitente no coincide con los bancos configurados.');
+            }
+            if (self::isDuplicateNotice($address, $email->subject)) {
+                // Sin IA ni revisión: el aviso de cargo del mismo pago es el que se contabiliza.
+                $this->finish($email, $lease, 'discarded', 'Aviso duplicado: el banco envía también el aviso de cargo de esta transferencia, que es el que se contabiliza.');
+
+                return;
             }
             if ($email->body === null) {
                 throw new MailReviewRequired('El cuerpo ha caducado según la retención de la cuenta.');
@@ -190,6 +199,27 @@ class ProcessBankEmail
             'category_id' => is_string($movement['category_id'] ?? null) ? mb_substr(trim($movement['category_id']), 0, 36) : null,
             'cash_withdrawal' => ($movement['cash_withdrawal'] ?? false) === true,
         ], array_slice($raw, 0, 20));
+    }
+
+    /**
+     * Unicaja manda dos avisos por cada transferencia saliente, con segundos de diferencia: «Transferencia realizada»
+     * y «Nuevo pago y cargo en tu cuenta» por el mismo importe. El de cargo llega para todo pago desde la cuenta
+     * (Bizum, transferencias), así que se descarta el de transferencia para apuntar el dinero una sola vez.
+     */
+    public static function isDuplicateNotice(string $senderAddress, ?string $subject): bool
+    {
+        $normalized = mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', $subject ?? '')));
+        foreach (self::DUPLICATE_NOTICE_SUBJECTS as $bank => $prefixes) {
+            if (str_contains($senderAddress, $bank)) {
+                foreach ($prefixes as $prefix) {
+                    if (str_starts_with($normalized, $prefix)) {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 
     private function finish(BankEmail $email, ?string $lease, string $status, string $reason): void
