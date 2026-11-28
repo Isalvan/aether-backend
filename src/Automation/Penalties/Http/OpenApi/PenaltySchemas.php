@@ -31,7 +31,7 @@ use OpenApi\Attributes as OA;
     new OA\Property(property: 'currency', type: 'string'),
     new OA\Property(property: 'source_wallet_id', type: 'string', format: 'uuid', nullable: true),
     new OA\Property(property: 'target_wallet_id', type: 'string', format: 'uuid', nullable: true),
-    new OA\Property(property: 'status', type: 'string', enum: ['requested', 'posted', 'refund_requested', 'refunded', 'rejected', 'skipped']),
+    new OA\Property(property: 'status', type: 'string', enum: ['requested', 'posted', 'refund_requested', 'refunded', 'rejected', 'skipped', 'imported']),
     new OA\Property(property: 'rejection_reason', type: 'string', nullable: true),
     new OA\Property(property: 'transaction_id', type: 'string', format: 'uuid', nullable: true),
     new OA\Property(property: 'requested_at', type: 'string', format: 'date-time', nullable: true),

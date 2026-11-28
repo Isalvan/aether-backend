@@ -17,6 +17,7 @@ use Platform\System\Traits\HasUuidV7;
  * @property int $shortfall
  * @property string $status
  * @property Carbon $evaluated_at
+ * @property Carbon|null $at_risk_notified_at
  */
 class WeeklyCompliance extends Model
 {
@@ -29,7 +30,7 @@ class WeeklyCompliance extends Model
     protected function casts(): array
     {
         return ['week_start' => 'date', 'goal' => 'integer', 'protected_days' => 'integer', 'effective_target' => 'integer',
-            'training_days' => 'integer', 'shortfall' => 'integer', 'evaluated_at' => 'datetime'];
+            'training_days' => 'integer', 'shortfall' => 'integer', 'evaluated_at' => 'datetime', 'at_risk_notified_at' => 'datetime'];
     }
 
     /** @return array<string, mixed> */

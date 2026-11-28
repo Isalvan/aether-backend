@@ -39,6 +39,9 @@ class Penalty extends Model
 
     public const SKIPPED = 'skipped';
 
+    /** Ya cobrada por el worker antiguo: ocupa la unidad, sin movimiento propio. */
+    public const IMPORTED = 'imported';
+
     protected $table = 'automation_penalties';
 
     protected $fillable = ['user_id', 'week_start', 'unit', 'amount_minor', 'currency', 'source_wallet_id', 'target_wallet_id', 'status', 'rejection_reason', 'transaction_id', 'requested_at', 'posted_at', 'refund_requested_at', 'refunded_at'];
