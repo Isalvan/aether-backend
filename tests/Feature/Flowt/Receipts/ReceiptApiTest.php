@@ -5,6 +5,7 @@ use Flowt\Transactions\Models\TransactionEntry;
 use Flowt\Wallets\WalletBalances;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
@@ -70,7 +71,8 @@ it('borra el ticket de forma idempotente', function () {
 it('solo admite gastos contabilizados', function () {
     $income = flowtPosted($this->owner, 'income', 2345, [$this->wallet->id => 2345]);
     $this->putJson(receiptUrl($income->id), $this->body)->assertUnprocessable()->assertJsonValidationErrors('transaction');
-    $voided = flowtPosted($this->owner, 'expense', 100, [$this->wallet->id => -100], ['status' => 'voided', 'voided_at' => now()]);
+    $voided = flowtPosted($this->owner, 'expense', 100, [$this->wallet->id => -100]);
+    DB::table('flowt_transactions')->where('id', $voided->id)->update(['status' => 'voided', 'voided_at' => now()]);
     $this->putJson(receiptUrl($voided->id), $this->body)->assertConflict();
     expect(Receipt::query()->count())->toBe(0);
 });
