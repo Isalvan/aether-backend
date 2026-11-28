@@ -26,5 +26,6 @@ El diseño de datos conserva detalles aún no implementados. Verificar el compor
 - [Flowt: inventario de la aplicación actual y diferencias con el diseño](flowt/inventario-legacy.md)
 - [Flowt: guía de importación repetible desde Firebase](flowt/importacion.md)
 - [Flowt: guía de correos bancarios (Gmail e IA)](flowt/correos-bancarios.md)
+- [Flowt: tickets y reparto entre personas](flowt/tickets.md)
 - [Zenith: inventario de la aplicación actual y diferencias con el diseño](zenith/inventario-legacy.md)
 - [Zenith: guía de importación repetible](zenith/importacion.md)
