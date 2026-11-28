@@ -625,6 +625,7 @@ UUIDv7 generado por `HasUuidV7`. Almacena las carteras ("huchas") de cada usuari
   - `top_up_target_minor`: entero grande nullable (BIGINT), saldo objetivo a alcanzar mediante préstamo.
   - `extra_allocation_minor`: entero grande nullable (BIGINT), importe adicional a aportar en los meses de nómina configurados.
   - `extra_allocation_months`: array JSONB nullable (`jsonb`), lista de meses del año (1 a 12) en los que aplica la aportación extra.
+  - `debt_installment_minor`: entero grande nullable (BIGINT), cuota de un préstamo entre carteras: lo máximo que devuelve cada nómina automática; con cuota, un ingreso que no es nómina no devuelve deuda. Null: cualquier ingreso automático devuelve todo lo posible. Saldar la deuda o subsanar sin deuda previa la borra.
   - `sort_order`: entero (INTEGER por defecto 0), orden de presentación. Restricción CHECK (`sort_order >= 0`).
   - `is_active`: booleano (BOOLEAN por defecto `true`), estado activo o archivado.
   - `created_at`, `updated_at`: timestamps con zona horaria (`timestampsTz`).
@@ -636,6 +637,7 @@ UUIDv7 generado por `HasUuidV7`. Almacena las carteras ("huchas") de cada usuari
   - `flowt_wallets_sort_order_check`: `CHECK (sort_order >= 0)`.
   - `flowt_wallets_goal_check`: `CHECK (goal_amount_minor IS NULL OR goal_amount_minor >= 0)`.
   - `flowt_wallets_top_up_check`: `CHECK ((top_up_target_minor IS NULL OR top_up_target_minor >= 0) AND (top_up_source_wallet_id IS NULL OR top_up_source_wallet_id <> id))`.
+  - `flowt_wallets_debt_installment_check`: `CHECK (debt_installment_minor IS NULL OR debt_installment_minor > 0)`.
   - `flowt_wallets_extra_check`: `CHECK ((extra_allocation_minor IS NULL OR extra_allocation_minor >= 0) AND (extra_allocation_months IS NULL OR jsonb_typeof(extra_allocation_months) = 'array'))`.
   - `flowt_wallets_allocation_check`:
     `CHECK ((allocation_type = 'fixed' AND fixed_allocation_minor IS NOT NULL AND fixed_allocation_minor >= 0 AND allocation_basis_points IS NULL) OR (allocation_type = 'percentage' AND allocation_basis_points IS NOT NULL AND allocation_basis_points BETWEEN 0 AND 10000 AND fixed_allocation_minor IS NULL) OR (allocation_type IN ('remainder', 'none') AND fixed_allocation_minor IS NULL AND allocation_basis_points IS NULL))`.
