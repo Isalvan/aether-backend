@@ -23,3 +23,13 @@ Contrato completo en Swagger (`Flowt · Tickets`).
 - Solo gastos contabilizados; un movimiento anulado devuelve 409. El ticket no cambia importes ni saldos.
 - Hasta 150 líneas (cada una entre −10 000 € y 10 000 €), descripciones y comercio de hasta 120 caracteres, hasta 12 personas con nombres distintos y como máximo una marcada como «yo».
 - Al anular o corregir un gasto, su ticket se queda en el movimiento anulado.
+
+## Escanear un ticket
+
+`POST /api/v1/flowt/receipts/scan` (multipart, campo `image`: JPEG, PNG o WebP de hasta 2 MB) lee la foto con Gemini y devuelve comercio, fecha, total, líneas, categoría sugerida y, si existe, el gasto ya registrado al que corresponde (`match`). No guarda nada: el cliente guarda con `PUT /transactions/{id}/receipt`, sobre `match.id` o sobre el gasto que cree.
+
+- **Clave**: la de Gemini de la propia cuenta, la misma de los correos bancarios (`PATCH /api/v1/flowt/mail/settings`). Sin clave responde 409. Modelo: `FLOWT_RECEIPT_AI_MODEL` (por defecto `gemini-3.5-flash`).
+- **Privacidad**: la foto solo viaja a Gemini en la petición; no se guarda ni se registra.
+- **Validación**: la respuesta del modelo no es confiable. Importes a céntimos (mitad lejos de cero), total entre 0,01 € y 10 000 €, hasta 150 líneas, textos de hasta 120 caracteres, fecha futura o ilegible a null, categoría solo si es una categoría de gasto de la cuenta. Si no es un ticket, 422 con «No he podido leer el ticket. Prueba con más luz y el ticket entero.». Si Gemini falla, 503.
+- **Gasto ya registrado**: gasto propio contabilizado, misma divisa, importe igual ±1 céntimo, fecha local a tres días o menos y sin ticket. Gana el que nombra al comercio en el concepto; después, el más cercano en fecha.
+- **Límite**: 10 lecturas por minuto y cuenta.
