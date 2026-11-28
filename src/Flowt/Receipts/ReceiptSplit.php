@@ -41,7 +41,7 @@ final class ReceiptSplit
         foreach ($lines as $line) {
             $selected = array_values(array_unique(array_filter(
                 $line['people'] ?? [],
-                fn (mixed $index): bool => is_int($index) && $index >= 0 && $index < $peopleCount,
+                fn (int $index): bool => $index >= 0 && $index < $peopleCount,
             )));
             $indices = $selected === [] ? $everyone : $selected;
             // UNIT es divisible entre cualquier número de personas de 1 a 12: la división es exacta.
