@@ -29,6 +29,9 @@ use Platform\System\Traits\HasUuidV7;
  * @property string|null $original_concept
  * @property string $source
  * @property string|null $notes
+ * @property string|null $tax_kind
+ * @property string|null $suggested_tax_kind
+ * @property Carbon|null $tax_reviewed_at
  * @property Carbon $created_at
  * @property Carbon $updated_at
  * @property Carbon|null $posted_at
@@ -57,6 +60,7 @@ class Transaction extends Model
     protected $fillable = [
         'user_id', 'kind', 'status', 'concept', 'amount_minor', 'currency', 'occurred_at',
         'category_id', 'subscription_id', 'financial_account_id', 'original_concept', 'source', 'notes', 'posted_at',
+        'tax_kind', 'suggested_tax_kind', 'tax_reviewed_at',
     ];
 
     protected static function booted(): void
@@ -84,6 +88,7 @@ class Transaction extends Model
             'occurred_at' => 'datetime',
             'posted_at' => 'datetime',
             'voided_at' => 'datetime',
+            'tax_reviewed_at' => 'datetime',
         ];
     }
 

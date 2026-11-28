@@ -49,6 +49,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'occurred_at', type: 'string', format: 'date-time', description: 'ISO 8601 con zona; máximo un día futuro; se guarda en UTC'),
         new OA\Property(property: 'subscription_id', type: 'string', format: 'uuid', nullable: true, description: 'Solo gastos: suscripción propia y no eliminada; null retira el enlace. Los enlaces históricos se conservan al borrar la suscripción.'),
         new OA\Property(property: 'financial_account_id', type: 'string', format: 'uuid', nullable: true, description: 'Banco propio y activo; null retira el enlace descriptivo sin cambiar los asientos'),
+        new OA\Property(property: 'tax_kind', type: 'string', nullable: true, enum: ['interest', 'dividends', 'investment_sale', 'investment_purchase', 'pension', 'donation', 'union_fee', 'professional_fee', 'rent', 'other', 'none'], description: 'Marca «Renta» del usuario; manda sobre la propuesta de la IA. none la descarta y null devuelve la decisión a la propuesta. Solo ingresos y gastos.'),
     ]
 )]
 class TransactionRequestSchema {}

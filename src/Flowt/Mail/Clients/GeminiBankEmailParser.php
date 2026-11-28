@@ -3,6 +3,7 @@
 namespace Flowt\Mail\Clients;
 
 use Flowt\Mail\Contracts\BankEmailParser;
+use Flowt\Transactions\TaxKind;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -37,6 +38,7 @@ devuélvelo como kind expense con cash_withdrawal true, category_id null y como 
 se indica, "Reintegro en cajero". Otras operaciones de cajero (consultas, cambios de PIN, ingresos de efectivo)
 no son movimientos. cash_withdrawal es false en cualquier otro movimiento.
 PROMPT;
+        $prompt .= "\n".TaxKind::prompt();
         $schema = [
             'type' => 'ARRAY', 'items' => [
                 'type' => 'OBJECT',
@@ -46,6 +48,7 @@ PROMPT;
                     'date' => ['type' => 'STRING', 'description' => 'ISO 8601: YYYY-MM-DD, o YYYY-MM-DDTHH:MM:SS con su desfase UTC si se indica la hora.'], 'description' => ['type' => 'STRING'],
                     'confidence' => ['type' => 'INTEGER'], 'category_id' => ['type' => 'STRING', 'nullable' => true],
                     'cash_withdrawal' => ['type' => 'BOOLEAN'],
+                    'tax_kind' => ['type' => 'STRING', 'enum' => [...TaxKind::values(), TaxKind::NONE]],
                 ],
                 'required' => ['kind', 'amount', 'currency', 'date', 'description', 'confidence', 'cash_withdrawal'],
             ],
@@ -73,7 +76,7 @@ PROMPT;
         }
 
         // La validación de negocio verifica cada campo antes de contabilizar.
-        /** @var list<array{kind: string, amount: string, currency: string, date: string, description: string, confidence: int, category_id?: string|null, cash_withdrawal?: bool}> $movements */
+        /** @var list<array{kind: string, amount: string, currency: string, date: string, description: string, confidence: int, category_id?: string|null, cash_withdrawal?: bool, tax_kind?: string}> $movements */
         return $movements;
     }
 }

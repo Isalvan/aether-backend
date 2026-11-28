@@ -20,3 +20,5 @@ Schedule::command('zenith:reminders:send')->everyFifteenMinutes()->withoutOverla
 Schedule::command('flowt:mail:sync')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('flowt:mail:prune')->dailyAt('03:20')->withoutOverlapping();
 Schedule::command('flowt:mail:watch-renew')->dailyAt('03:30')->withoutOverlapping();
+// Marca «Renta» del histórico: cada pasada revisa como mucho 300 movimientos por cuenta; sin pendientes no llama a la IA.
+Schedule::command('flowt:tax:review')->hourly()->withoutOverlapping();

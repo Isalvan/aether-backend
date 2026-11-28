@@ -6,6 +6,7 @@ use Flowt\Subscriptions\Models\Subscription;
 use Flowt\Transactions\Models\FinancialAccount;
 use Flowt\Transactions\Models\Transaction;
 use Flowt\Transactions\Models\TransactionEntry;
+use Flowt\Transactions\TaxKind;
 use Flowt\Transactions\TransactionCompensations;
 
 /**
@@ -40,12 +41,29 @@ class TransactionResource
             'financial_account' => $financialAccount === null ? null : ['id' => $financialAccount->id, 'name' => $financialAccount->name],
             'original_concept' => $transaction->original_concept,
             'notes' => $transaction->notes, 'source' => $transaction->source,
+            'tax' => self::tax($transaction),
             'entries' => $transaction->entries->map(fn (TransactionEntry $entry): array => [
                 'wallet_id' => $entry->wallet_id, 'wallet_name' => $entry->wallet?->name, 'amount_minor' => $entry->amount_minor,
             ])->all(),
             'created_at' => $transaction->created_at->copy()->utc()->toISOString(),
             'updated_at' => $transaction->updated_at->copy()->utc()->toISOString(),
             'voided_at' => $transaction->voided_at?->copy()->utc()->toISOString(),
+        ];
+    }
+
+    /**
+     * Marca «Renta»: kind es lo que cuenta (la marca del usuario o, sin ella, la propuesta de la IA).
+     *
+     * @return array{kind: string|null, label: string|null, source: string|null, user_mark: string|null, suggested: string|null}
+     */
+    private static function tax(Transaction $transaction): array
+    {
+        $effective = TaxKind::effective($transaction);
+
+        return [
+            'kind' => $effective?->value, 'label' => $effective?->label(),
+            'source' => $effective === null ? null : ($transaction->tax_kind !== null ? 'user' : 'ai'),
+            'user_mark' => $transaction->tax_kind, 'suggested' => $transaction->suggested_tax_kind,
         ];
     }
 }

@@ -689,8 +689,12 @@ UUIDv7 generado por `HasUuidV7`. Operaciones financieras reales. No contiene bor
   - `notes`: texto nullable (TEXT), notas adicionales (hasta 2000 caracteres).
   - `posted_at`: timestamp nullable con zona horaria (TIMESTAMPTZ), instante de contabilización.
   - `voided_at`: timestamp nullable con zona horaria (TIMESTAMPTZ), instante de anulación.
+  - `tax_kind`: cadena nullable (VARCHAR 32), marca «Renta» del usuario: un tipo de `Flowt\Transactions\TaxKind` o `none` para descartar la propuesta. Siempre manda sobre `suggested_tax_kind`.
+  - `suggested_tax_kind`: cadena nullable (VARCHAR 32), tipo de Renta que propone la IA.
+  - `tax_reviewed_at`: timestamp nullable con zona horaria (TIMESTAMPTZ), cuándo revisó la IA el movimiento para la Renta (al leer el correo o con `flowt:tax:review`).
   - `created_at`, `updated_at`: timestamps con zona horaria (`timestampsTz`).
 - **Restricciones CHECK**:
+  - `flowt_transactions_tax_kind_check` y `flowt_transactions_suggested_tax_kind_check`: solo los tipos del catálogo (y `none` en la marca del usuario).
   - `flowt_transactions_kind_check`: `CHECK (kind IN ('income', 'expense', 'transfer', 'adjustment'))`.
   - `flowt_transactions_status_check`: `CHECK (status IN ('posted', 'voided'))`.
   - `flowt_transactions_amount_check`: `CHECK (amount_minor > 0)`.
