@@ -23,6 +23,8 @@ El propietario confirmó el orden de desarrollo reflejado en [PLAN.md](../../PLA
 | D-11 | ¿Modelo de suscripciones recurrentes, preferencias financieras y PIN de privacidad para Flowt? | Resuelta en ADR-0009: cálculo en doceavos enteros con redondeo final único, cartera de suscripciones por divisa sin alterar saldo, totales sin mezclar divisas, `next_charge_date` nunca anterior al inicio y nulo tras baja, sincronización desatendida cada 15 min (`flowt:subscriptions:sync`), PIN numérico de 4-8 dígitos con hash Bcrypt y bloqueo tras 5 intentos (HTTP 423). | Fase 7.4 (resuelta, 2026-10-13) |
 | D-12 | ¿Modelo de importación repetible desde Firebase para Flowt? | Resuelta en ADR-0011: extracción desacoplada mediante export.mjs en local sin acceso a red del backend, correspondencia e idempotencia mediante migration_id_mappings con hash SHA-256 normalizado, reconstrucción contable de saldos y conciliación con informe y opción --adjust, aperturas de deuda sin saldo, depuración controlada con --prune y exclusión del PIN. | Fase 7.2 (resuelta, 2026-10-13) |
 
+| D-13 | ¿Cómo se exponen Flowt y Zenith a asistentes por MCP? | Resuelta en ADR-0016: `laravel/mcp` con herramientas que reutilizan los controladores de la API y tokens personales por aplicación (lectura o escritura, hasta 90 días) válidos solo en `/mcp/*`; OAuth cuando haya VPS. | Resuelta (2026-11-28) |
+
 No anticipar decisiones de fases lejanas como requisito bloqueante para las tareas inmediatas.
 
 ## Registro ADR

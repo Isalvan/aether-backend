@@ -24,6 +24,8 @@ class DeleteUser
             $from = $account->status->value;
             // El hook deleting invalida las sesiones y establece deleted.
             $account->delete();
+            // Los tokens MCP no sobreviven a un cambio de credenciales ni a la baja de la cuenta.
+            $account->tokens()->delete();
 
             $this->audit->execute('identity.user.deleted', $actor, $account, ['from' => $from, 'to' => 'deleted'], ipAddress: $ipAddress);
 

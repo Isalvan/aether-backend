@@ -35,6 +35,8 @@ class DisableUser
             $account->status = UserStatus::DISABLED;
             $account->session_version++;
             $account->save();
+            // Los tokens MCP no sobreviven a un cambio de credenciales ni a la baja de la cuenta.
+            $account->tokens()->delete();
 
             $this->audit->execute('identity.user.disabled', $actor, $account, ['from' => 'active', 'to' => 'disabled'], ipAddress: $ipAddress);
 

@@ -40,6 +40,7 @@ Route::prefix('v1/account')
         require __DIR__.'/account/password.php';
         require __DIR__.'/account/identities.php';
         require __DIR__.'/account/profile.php';
+        require __DIR__.'/account/mcp-tokens.php';
     });
 
 // Bandeja de notificaciones internas del usuario autenticado.

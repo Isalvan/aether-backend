@@ -29,3 +29,4 @@ El diseño de datos conserva detalles aún no implementados. Verificar el compor
 - [Flowt: tickets y reparto entre personas](flowt/tickets.md)
 - [Zenith: inventario de la aplicación actual y diferencias con el diseño](zenith/inventario-legacy.md)
 - [Zenith: guía de importación repetible](zenith/importacion.md)
+- [Servidores MCP de Flowt y Zenith](mcp.md)

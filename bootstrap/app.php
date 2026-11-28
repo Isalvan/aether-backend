@@ -7,6 +7,7 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Platform\Applications\Http\Middleware\EnsureApplicationAccess;
 use Platform\Identity\Http\Middleware\EnsureAccountSessionIsValid;
+use Platform\Mcp\Http\Middleware\EnsureMcpAccess;
 use Platform\System\Http\Middleware\AssignCorrelationId;
 use Sentry\Laravel\Integration;
 
@@ -25,6 +26,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'account.session' => EnsureAccountSessionIsValid::class,
             'app.access' => EnsureApplicationAccess::class,
+            'mcp.access' => EnsureMcpAccess::class,
         ]);
         // Laravel adelanta la autenticación por prioridad; la sesión de cuenta debe evaluarse antes
         // para invalidar también las sesiones de cuentas eliminadas.
@@ -35,6 +37,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->appendToPriorityList(
             after: AuthenticatesRequests::class,
             append: EnsureApplicationAccess::class,
+        );
+        $middleware->appendToPriorityList(
+            after: AuthenticatesRequests::class,
+            append: EnsureMcpAccess::class,
         );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
