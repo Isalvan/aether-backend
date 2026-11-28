@@ -1495,6 +1495,19 @@ Genera automáticamente una transferencia entre carteras (`source: 'automation'`
   - HTTP 422: Cartera inactiva, sin mínimo configurado, saldo ya suficiente, sin prestamista utilizable, deuda viva con otra prestamista, o importe que supera el máximo permitido por movimiento (`config('flowt.max_amount_minor')`).
   - HTTP 429: Demasiadas solicitudes.
 
+#### `POST /api/v1/flowt/wallets/{wallet}/loan`
+
+Préstamo a plazos desde otra cartera (el interruptor «Es un préstamo» del traspaso de Flowt). La cartera de la ruta recibe el dinero.
+
+- **Cuerpo JSON**: `lender_wallet_id` (UUID), `amount_minor` (entero ≥ 1), `months` (entero de 1 a 36).
+- **Comportamiento**:
+  - Las dos carteras deben ser propias, distintas, activas, no de metálico y de la misma divisa.
+  - La deudora no puede tener otra deuda pendiente; la prestamista necesita saldo suficiente. Si no, HTTP 422.
+  - Contabiliza una transferencia `"Préstamo a {nombre}"` (`source: 'automation'`), registra la deuda y fija `debt_installment_minor = ceil(amount_minor / months)`.
+  - Desde entonces, cada nómina repartida automáticamente devuelve como mucho la cuota; cualquier otro ingreso llega entero a la cartera. Saldar la deuda borra la cuota.
+  - Audita `flowt.wallet.loan_received` con target = cartera, sin importes ni nombres.
+- **Respuesta HTTP 201**: misma forma que `top-up` (`data.wallet` con `debt` y `debt_installment_minor`, y `data.transaction`).
+
 #### `POST /api/v1/flowt/wallets/{wallet}/debt/settle`
 Salda íntegramente toda la deuda pendiente de una cartera mediante una transferencia a su cartera prestamista.
 
