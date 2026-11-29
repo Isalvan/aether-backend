@@ -2,8 +2,11 @@
 
 namespace Flowt\Transactions\Actions;
 
+use Flowt\Reviews\Models\CategoryWallet;
+use Flowt\Reviews\WalletReassignment;
 use Flowt\Transactions\Models\Transaction;
 use Flowt\Transactions\TransactionChanges;
+use Flowt\Wallets\Models\Wallet;
 use Flowt\Wallets\Models\WalletDebtEntry;
 use Flowt\Wallets\Models\WalletExtraApplication;
 use Illuminate\Support\Facades\DB;
@@ -30,7 +33,7 @@ class RecordTransaction
                 $allocation = $this->allocate->income($userId, $data['amount_minor'], $data['occurred_at'], $data['category_id'] ?? null, $data['concept']);
                 $entries = $allocation->entries;
             }
-            $data['entries'] = $entries ?? $this->allocate->expense($userId, $data['amount_minor']);
+            $data['entries'] = $entries ?? $this->categoryWallet($userId, $data) ?? $this->allocate->expense($userId, $data['amount_minor']);
 
             $transaction = $this->post->execute($userId, $data);
             foreach ($allocation->repayments ?? [] as $repayment) {
@@ -48,5 +51,31 @@ class RecordTransaction
 
             return $transaction;
         });
+    }
+
+    /**
+     * Gasto sin cartera con una categoría asignada a una cartera en Ajustes (regla categoría → cartera de Flowt):
+     * sale de esa cartera si sigue activa, admite gastos y es de la divisa del movimiento.
+     *
+     * @param  array<string, mixed>  $data
+     * @return list<array{wallet_id: string, amount_minor: int, wallet_field: string}>|null
+     */
+    private function categoryWallet(string $userId, array $data): ?array
+    {
+        if ($data['kind'] !== Transaction::KIND_EXPENSE || ($data['category_id'] ?? null) === null) {
+            return null;
+        }
+        $walletId = CategoryWallet::mapFor($userId)[strtolower((string) $data['category_id'])] ?? null;
+        if ($walletId === null) {
+            return null;
+        }
+        // Mismo orden de bloqueo que el reparto automático.
+        Wallet::query()->where('user_id', $userId)->orderBy('id')->lockForUpdate()->get();
+        $wallet = Wallet::query()->where('user_id', $userId)->whereKey($walletId)->first();
+        if ($wallet === null || ! WalletReassignment::takesExpenses($wallet) || $wallet->currency !== ($data['currency'] ?? config('flowt.currencies')[0])) {
+            return null;
+        }
+
+        return [['wallet_id' => $wallet->id, 'amount_minor' => -$data['amount_minor'], 'wallet_field' => 'wallet_id']];
     }
 }

@@ -39,7 +39,7 @@ class ReviewHistory extends Model
     protected $table = 'flowt_review_history';
 
     protected $fillable = [
-        'user_id', 'transaction_id', 'operation_id', 'request_digest', 'effects', 'wallet_move', 'financial_guard',
+        'id', 'user_id', 'transaction_id', 'operation_id', 'request_digest', 'effects', 'wallet_move', 'financial_guard',
         'created_subscription_id', 'subscription_evidence', 'reason', 'evidence', 'evidence_versions', 'prompt_version',
         'result', 'reverted', 'reverted_at',
     ];

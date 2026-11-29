@@ -394,7 +394,12 @@ class ReviewService
     public function answer(string $userId, string $questionId, string $answer): array
     {
         return DB::transaction(function () use ($userId, $questionId, $answer): array {
-            $question = ReviewQuestion::query()->where('user_id', $userId)->whereKey($questionId)->lockForUpdate()->first()
+            // Vale el id de la pregunta o el que dio quien la hizo (record_question de Flowt usa el suyo).
+            $question = ReviewQuestion::query()->where('user_id', $userId)
+                ->where(fn ($query) => Str::isUuid($questionId)
+                    ? $query->whereKey(strtolower($questionId))->orWhere('client_id', $questionId)
+                    : $query->where('client_id', $questionId))
+                ->lockForUpdate()->first()
                 ?? throw new ReviewRejected('not_found', 'Pregunta no encontrada.', 'question_id');
             if ($question->state === 'resolved') {
                 if ($question->answer !== $answer) {

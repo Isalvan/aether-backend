@@ -73,6 +73,9 @@ class Transaction extends Model
         'is_internal', 'suggested_category_id', 'suggested_category_confidence',
     ];
 
+    /** Valores por defecto de la base, para que un movimiento recién creado los tenga sin recargarlo. */
+    protected $attributes = ['is_internal' => false, 'review_version' => 0, 'review_protected_fields' => '[]', 'field_provenance' => '{}'];
+
     protected static function booted(): void
     {
         static::deleting(fn () => throw new LogicException('Un movimiento no se elimina: se anula.'));

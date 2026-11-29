@@ -41,11 +41,15 @@ final class ReviewFields
         $transaction->review_version = $transaction->review_version + 1;
     }
 
-    /** Cartera de la que sale un gasto: la única con efecto neto negativo; null si no hay exactamente una. */
+    /**
+     * Cartera de la que sale un gasto: la única con efecto neto igual a todo el importe. Tras un cambio de cartera con
+     * excedente, la antigua puede quedar con parte negativa y la de resto con la misma parte positiva; la que paga sigue
+     * siendo la que lleva el importe entero. Null si no hay exactamente una.
+     */
     public static function expenseWallet(Transaction $transaction): ?string
     {
-        $negative = array_values(array_filter($transaction->netEntries(), fn ($entry): bool => $entry->amount_minor < 0));
+        $full = array_values(array_filter($transaction->netEntries(), fn ($entry): bool => $entry->amount_minor === -$transaction->amount_minor));
 
-        return count($negative) === 1 && count($transaction->netEntries()) === 1 ? $negative[0]->wallet_id : null;
+        return count($full) === 1 ? $full[0]->wallet_id : null;
     }
 }
