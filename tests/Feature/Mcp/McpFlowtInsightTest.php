@@ -26,6 +26,9 @@ it('resume ingresos y gastos netos de compensaciones y sin transferencias', func
     mcpJson(mcpTool($write, 'transfer_between_wallets', ['from_wallet_id' => $main->id, 'to_wallet_id' => $savings->id, 'amount_minor' => 50000, 'concept' => 'Ahorro', 'occurred_at' => $at]));
     // Fuera del periodo: no cuenta.
     mcpJson(mcpTool($write, 'create_transaction', ['kind' => 'expense', 'concept' => 'Octubre', 'amount_minor' => 999, 'wallet_id' => $main->id, 'occurred_at' => '2026-10-15T12:00:00Z']));
+    // Interno: no cuenta nunca.
+    $internal = mcpJson(mcpTool($write, 'create_transaction', ['kind' => 'income', 'concept' => 'De mi otra cuenta', 'amount_minor' => 70000, 'wallet_id' => $main->id, 'occurred_at' => $at, 'is_internal' => true]))['data'];
+    expect($internal['is_internal'])->toBeTrue();
 
     $read = mcpToken($user);
     $summary = mcpJson(mcpTool($read, 'summarize_transactions', ['from' => '2026-11-01', 'to' => '2026-11-30', 'group_by' => 'category']))['data'];
@@ -34,7 +37,13 @@ it('resume ingresos y gastos netos de compensaciones y sin transferencias', func
 
     $byMonth = mcpJson(mcpTool($read, 'summarize_transactions', ['from' => '2026-10-01', 'to' => '2026-11-30', 'group_by' => 'month']))['data'];
     expect(collect($byMonth['groups'])->pluck('key')->all())->toBe(['2026-10', '2026-11']);
-    expect(mcpTool($read, 'summarize_transactions', ['from' => '2026-11-30', 'to' => '2026-11-01'])->json('result.isError'))->toBeTrue();
+    expect(mcpTool($read, 'summarize_transactions', ['from' => '2026-11-30', 'to' => '2026-11-01'])->json('result.isError'))->toBeTrue()
+        ->and(mcpTool($read, 'summarize_transactions', ['from' => '2026-11-01'])->json('result.isError'))->toBeTrue();
+
+    // Histórico bruto, como stats/{uid} de Flowt: sin descontar compensaciones ni contar transferencias o internos.
+    $historical = mcpJson(mcpTool($read, 'summarize_transactions'))['data'];
+    expect($historical['from'])->toBeNull()->and($historical['to'])->toBeNull()
+        ->and($historical['totals'])->toBe([['currency' => 'EUR', 'income_minor' => 203000, 'expense_minor' => 6999, 'balance_minor' => 196001, 'income_count' => 2, 'expense_count' => 2]]);
 
     $overview = mcpJson(mcpTool($read, 'get_overview'))['data'];
     expect($overview['current_month']['totals'][0]['expense_minor'])->toBe(3000)

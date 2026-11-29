@@ -83,6 +83,37 @@ class WalletMutation
         }
     }
 
+    /**
+     * Como Flowt al guardar una cartera: si pasa a ser la principal, la principal activa anterior de la divisa
+     * vuelve a ser normal; si pasa a llevarse el resto, las demás carteras con resto pasan a aportación fija de 0.
+     * Debe llamarse antes de guardar la cartera, en la misma transacción.
+     *
+     * @param  Collection<int, Wallet>  $wallets
+     */
+    public function takeOverUniqueRoles(Wallet $wallet, Collection $wallets): void
+    {
+        $changed = [];
+        if ($wallet->is_active && $wallet->wallet_type === 'primary' && $wallet->isDirty(['wallet_type', 'is_active'])) {
+            foreach ($wallets as $other) {
+                if ($other->id !== $wallet->id && $other->is_active && $other->wallet_type === 'primary' && $other->currency === $wallet->currency) {
+                    $other->update(['wallet_type' => 'standard']);
+                    $changed[] = $other->id;
+                }
+            }
+        }
+        if ($wallet->allocation_type === 'remainder' && $wallet->isDirty('allocation_type')) {
+            foreach ($wallets as $other) {
+                if ($other->id !== $wallet->id && $other->allocation_type === 'remainder') {
+                    $other->update(['allocation_type' => 'fixed', 'fixed_allocation_minor' => 0, 'allocation_basis_points' => null]);
+                    $changed[] = $other->id;
+                }
+            }
+        }
+        if ($changed !== []) {
+            app(NotifyChange::class)->execute($wallet->user_id, 'flowt', 'wallets', 'updated', array_values(array_unique($changed)));
+        }
+    }
+
     /** @param Collection<int, Wallet> $wallets */
     public function normalizeOrder(Collection $wallets): void
     {

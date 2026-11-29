@@ -71,9 +71,9 @@ class FlowtServer extends Server
 
         return [
             $tool('get_overview', 'Foto general para empezar: carteras activas con saldo y deuda, ingresos y gastos del mes en curso y del anterior, categorías con más gasto del mes, suscripciones con su coste mensual y próximos cobros, y correos del banco por revisar.', [OverviewController::class, 'show']),
-            $tool('summarize_transactions', 'Ingresos y gastos entre dos fechas, con totales por divisa y agrupados por categoría, mes o cartera. Sin transferencias internas ni ajustes, y neto de compensaciones (un gasto que te devuelven no cuenta). Como mucho 1100 días.', [TransactionInsightController::class, 'summary'], properties: [
-                'from' => Arg::date('Desde, incluida', true),
-                'to' => Arg::date('Hasta, incluida', true),
+            $tool('summarize_transactions', 'Ingresos y gastos entre dos fechas, con totales por divisa y agrupados por categoría, mes o cartera. Sin transferencias, ajustes ni movimientos internos, y neto de compensaciones (un gasto que te devuelven no cuenta). Como mucho 1100 días. Sin fechas, los totales brutos de todo el histórico.', [TransactionInsightController::class, 'summary'], properties: [
+                'from' => Arg::date('Desde, incluida. Junto con to; sin las dos, todo el histórico.'),
+                'to' => Arg::date('Hasta, incluida.'),
                 'group_by' => Arg::string('Agrupación.', enum: ['category', 'month', 'wallet']),
             ]),
             $tool('get_transaction_context', 'Contexto para revisar un movimiento: el movimiento, el correo del banco del que salió, si tiene ticket y los movimientos anteriores con el mismo concepto con la categoría que se les dio.', [TransactionInsightController::class, 'context'], properties: $transaction, route: ['transaction' => 'uuid']),
@@ -162,12 +162,13 @@ class FlowtServer extends Server
                 'category_id' => Arg::uuid('Categoría (no en transferencias)'),
                 'subscription_id' => Arg::uuid('Suscripción a la que corresponde el gasto'),
                 'notes' => Arg::string('Notas.'),
+                'is_internal' => Arg::boolean('Ingreso o gasto interno (entre cuentas propias): no cuenta en estadísticas. No en transferencias.'),
                 'wallet_id' => Arg::uuid('Cartera; sin ella se aplica el reparto automático'),
                 'entries' => Arg::list('Reparto explícito: lista de {wallet_id, amount_minor} que suma el importe. Incompatible con wallet_id.'),
                 'from_wallet_id' => Arg::uuid('Origen de una transferencia'),
                 'to_wallet_id' => Arg::uuid('Destino de una transferencia'),
             ]),
-            $tool('update_transaction', 'Edita concepto, categoría, suscripción, banco, notas o fecha. El importe y las carteras no se editan: usa correct_transaction.', [TransactionController::class, 'update'], 'PATCH', [
+            $tool('update_transaction', 'Edita concepto, categoría, suscripción, banco, notas, fecha o la marca de interno. El importe y las carteras no se editan: usa correct_transaction.', [TransactionController::class, 'update'], 'PATCH', [
                 ...$transaction,
                 'concept' => Arg::string('Concepto.'),
                 'category_id' => Arg::uuid('Categoría; null la quita'),
@@ -175,6 +176,7 @@ class FlowtServer extends Server
                 'financial_account_id' => Arg::uuid('Banco; null lo quita'),
                 'notes' => Arg::string('Notas.'),
                 'occurred_at' => Arg::string('Instante ISO 8601.'),
+                'is_internal' => Arg::boolean('Interno: no cuenta en estadísticas.'),
             ], ['transaction' => 'uuid']),
             $tool('set_tax_kind', 'Marca «Renta» del usuario en un ingreso o gasto: un tipo, none si no cuenta (descarta la propuesta de la IA) o null para que vuelva a decidir la IA. La marca del usuario siempre manda.', [TransactionController::class, 'update'], 'PATCH', [
                 ...$transaction,

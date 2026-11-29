@@ -96,7 +96,9 @@ it('enforces active special types by currency including restoration', function (
     $user = flowtUser();
     $first = flowtWallet($user, ['wallet_type' => $type]);
     $this->actingAs($user, 'web')->withSession(['session_version' => $user->session_version]);
-    $this->postJson('/api/v1/flowt/wallets', ['name' => 'Segunda', 'wallet_type' => $type])->assertUnprocessable()->assertJsonValidationErrors('wallet_type');
+    if ($type === 'subscriptions') {
+        $this->postJson('/api/v1/flowt/wallets', ['name' => 'Segunda', 'wallet_type' => $type])->assertUnprocessable()->assertJsonValidationErrors('wallet_type');
+    }
     $this->postJson('/api/v1/flowt/wallets', ['name' => 'USD', 'wallet_type' => $type, 'currency' => 'USD'])->assertCreated();
     $this->patchJson('/api/v1/flowt/wallets/'.$first->id, ['is_active' => false])->assertOk();
     $this->postJson('/api/v1/flowt/wallets', ['name' => 'Segunda', 'wallet_type' => $type])->assertCreated();

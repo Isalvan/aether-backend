@@ -16,12 +16,12 @@ class TransactionInsightController
     public const MAX_SUMMARY_DAYS = 1100;
 
     #[OA\Get(
-        path: '/api/v1/flowt/transactions/summary', operationId: 'flowtTransactionSummary', summary: 'Resumir ingresos y gastos entre dos fechas',
-        description: 'Movimientos contabilizados de ingreso y gasto entre dos fechas locales incluidas (zona horaria de la cuenta). Las transferencias y los ajustes no cuentan, y cada movimiento cuenta por su importe neto de compensaciones. Totales por divisa y, opcionalmente, grupos por categoría, mes o cartera (por cartera, el neto se reparte en proporción a los apuntes). Como mucho 1100 días.',
+        path: '/api/v1/flowt/transactions/summary', operationId: 'flowtTransactionSummary', summary: 'Resumir ingresos y gastos entre dos fechas o de todo el histórico',
+        description: 'Movimientos contabilizados de ingreso y gasto entre dos fechas locales incluidas (zona horaria de la cuenta). Las transferencias, los ajustes y los movimientos internos no cuentan, y cada movimiento cuenta por su importe neto de compensaciones. Sin from ni to devuelve el histórico bruto (from y to null): todo lo contabilizado por su importe, sin descontar compensaciones. Totales por divisa y, opcionalmente, grupos por categoría, mes o cartera (por cartera, el neto se reparte en proporción a los apuntes). Como mucho 1100 días.',
         tags: ['Flowt · Movimientos'],
         parameters: [
-            new OA\Parameter(name: 'from', in: 'query', required: true, schema: new OA\Schema(type: 'string', format: 'date')),
-            new OA\Parameter(name: 'to', in: 'query', required: true, schema: new OA\Schema(type: 'string', format: 'date')),
+            new OA\Parameter(name: 'from', in: 'query', required: false, schema: new OA\Schema(type: 'string', format: 'date')),
+            new OA\Parameter(name: 'to', in: 'query', required: false, schema: new OA\Schema(type: 'string', format: 'date')),
             new OA\Parameter(name: 'group_by', in: 'query', schema: new OA\Schema(type: 'string', enum: TransactionSummary::GROUPS)),
         ],
         responses: [
@@ -34,15 +34,15 @@ class TransactionInsightController
     public function summary(Request $request, TransactionSummary $summary): JsonResponse
     {
         $data = $request->validate([
-            'from' => ['required', 'date_format:Y-m-d', 'after_or_equal:2000-01-01'],
-            'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from', 'before_or_equal:2100-12-31'],
+            'from' => ['required_with:to', 'date_format:Y-m-d', 'after_or_equal:2000-01-01'],
+            'to' => ['required_with:from', 'date_format:Y-m-d', 'after_or_equal:from', 'before_or_equal:2100-12-31'],
             'group_by' => ['sometimes', 'nullable', Rule::in(TransactionSummary::GROUPS)],
         ]);
-        if (CarbonImmutable::parse($data['from'])->diffInDays(CarbonImmutable::parse($data['to'])) >= self::MAX_SUMMARY_DAYS) {
+        if (isset($data['from'], $data['to']) && CarbonImmutable::parse($data['from'])->diffInDays(CarbonImmutable::parse($data['to'])) >= self::MAX_SUMMARY_DAYS) {
             throw ValidationException::withMessages(['to' => ['El periodo no puede superar '.self::MAX_SUMMARY_DAYS.' días.']]);
         }
 
-        return response()->json(['data' => $summary->between((string) $request->user()->getAuthIdentifier(), $data['from'], $data['to'], $data['group_by'] ?? null)]);
+        return response()->json(['data' => $summary->between((string) $request->user()->getAuthIdentifier(), $data['from'] ?? null, $data['to'] ?? null, $data['group_by'] ?? null)]);
     }
 
     #[OA\Get(
