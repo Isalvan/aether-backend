@@ -13,6 +13,8 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'started_at', type: 'string', format: 'date-time'),
         new OA\Property(property: 'exercises', type: 'array', items: new OA\Items(ref: '#/components/schemas/ZenithWorkoutExerciseInput'), description: 'Documento completo; ausentes se borran; orden determina posición y límite max_exercises_per_workout.'),
         new OA\Property(property: 'version', type: 'integer', minimum: 1),
+        new OA\Property(property: 'completed_at', type: 'string', format: 'date-time', description: 'Solo en sesiones terminadas: nuevo fin (pasado, posterior al inicio y dentro de max_workout_hours).'),
+        new OA\Property(property: 'routine_name', type: 'string', nullable: true, maxLength: 200),
     ],
 )]
 class WorkoutReplaceSchema {}

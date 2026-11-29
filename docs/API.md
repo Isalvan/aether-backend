@@ -3796,6 +3796,8 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
     - `to`: opcional, fecha final `"YYYY-MM-DD"` (posterior o igual a `from`).
     - `routine_id`: opcional, UUID de rutina base.
     - `exercise_id`: opcional, UUID de ejercicio contenido en la sesión.
+    - `include`: opcional, `"exercises"` devuelve documentos completos (los mismos campos que `GET /workouts/{workout}`) en vez de resúmenes. Así la aplicación carga todo el historial a 100 sesiones por petición.
+    - `updated_since`: opcional, fecha-hora ISO 8601; solo sesiones cambiadas desde ese instante. No informa de borrados: para detectarlos hay que comparar con el listado completo.
   - Respuesta HTTP 200 OK:
     ```json
     {
@@ -3809,6 +3811,11 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
           "completed_at": "2026-10-14T11:05:00.000000Z",
           "duration_seconds": 3900,
           "cardio": null,
+          "routine_id": null,
+          "routine_name": "Torso",
+          "client_id": "q1w2e3r4t5y6u7i8o9p0",
+          "version": 2,
+          "updated_at": "2026-10-14T11:06:00.000000Z",
           "total_volume_kg": 2450.0,
           "completed_sets_count": 3,
           "exercises_count": 1
@@ -3872,6 +3879,8 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
     - Asigna `completed_at` en series con `reps > 0` (el timestamp enviado o el actual en UTC).
     - Series de calentamiento (`W`) no admiten descensos; series normales no pueden tener descensos.
   - Si la sesión ya estaba completada (`status = 'completed'`), recalcula las marcas de los ejercicios afectados.
+  - Fin de una sesión terminada: `completed_at` opcional cambia la hora de fin (pasada, posterior al inicio y dentro de 12 horas de duración); se puede mover junto con `started_at`. En una sesión en curso responde HTTP 422 (se termina con `/complete`).
+  - `routine_name` opcional cambia el nombre de rutina guardado en la sesión.
   - Incrementa `version` en 1. No genera auditoría.
   - Ejemplo de petición:
     ```json
@@ -3982,6 +3991,8 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
     - `started_at`: timestamp ISO 8601 obligatorio.
     - `completed_at`: timestamp ISO 8601 obligatorio (posterior a `started_at` y duración máxima de 12 horas).
     - `routine_id`: UUID opcional nullable.
+    - `routine_name`: texto opcional (hasta 200); por defecto, el nombre de la rutina de `routine_id`. Se conserva aunque la rutina cambie de nombre o se borre.
+    - `client_id`: opcional, de 1 a 128 caracteres `[A-Za-z0-9_-]`. Si la cuenta ya tiene una sesión con ese valor, responde HTTP 200 con ella sin crear otra (reintentos de la cola sin conexión). La importación de Firestore lo rellena con el id del documento original.
     - No se envía `version` (se inicializa en versión 1).
   - Aplica `CleanCompletedWorkout`, exige al menos una serie principal completada (HTTP 422), recalcula marcas personales y audita `zenith.workout.logged`.
   - Ejemplo de petición:
@@ -4013,8 +4024,9 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
 - `POST /api/v1/zenith/workouts/cardio`: registra una sesión de ejercicio cardiovascular.
   - Cuerpo JSON:
     - `activity_type`: obligatorio, código de actividad (`treadmill`, `running`, `cycling`, `stationary_bike`, `rowing`, `elliptical`, `walking`, `other`).
-    - `started_at`: timestamp ISO 8601 obligatorio (pasado, hasta 12 horas de antigüedad).
+    - `started_at`: timestamp ISO 8601 obligatorio (pasado; sin límite de antigüedad, también al corregir).
     - `duration_seconds`: entero obligatorio (entre 1 y 43200 segundos [12 horas]).
+    - `client_id`: opcional, igual que en `POST /workouts/log` (HTTP 200 con la sesión existente si se repite).
     - `distance_meters`: entero opcional nullable (metros recorridos, >= 0).
     - `calories`: entero opcional nullable (kcal, >= 0).
     - `average_heart_rate`: entero corto opcional nullable (ppm, entre 20 y 260).

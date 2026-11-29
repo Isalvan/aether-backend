@@ -13,14 +13,25 @@ class ValidateWorkoutDocument
         return [$required ? 'required' : 'sometimes', 'date', 'regex:/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/'];
     }
 
+    /** Identificador del cliente para que reintentar un registro no duplique la sesión.
+     * @return list<string>
+     */
+    public static function clientId(): array
+    {
+        return ['sometimes', 'nullable', 'string', 'regex:/^[A-Za-z0-9_-]{1,128}$/'];
+    }
+
     /** @return array<string, mixed> */
     public function execute(Request $request, bool $replacing): array
     {
-        if (is_string($request->input('name'))) {
-            $request->merge(['name' => trim($request->input('name'))]);
+        foreach (['name', 'routine_name'] as $field) {
+            if (is_string($request->input($field))) {
+                $request->merge([$field => trim($request->input($field))]);
+            }
         }
         $rules = [
             'name' => ['required', 'string', 'min:1', 'max:200'],
+            'routine_name' => ['sometimes', 'nullable', 'string', 'max:200'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:5000'],
             'started_at' => self::timestamp(! $replacing),
             'exercises' => ['present', 'array', 'list', 'max:'.min(32767, (int) config('zenith.max_exercises_per_workout'))],
@@ -47,9 +58,12 @@ class ValidateWorkoutDocument
         }
         if ($replacing) {
             $rules['version'] = ['required', Validation::integer(), 'integer', 'min:1'];
+            // Solo cambia el fin de una sesión ya terminada; una en curso se termina con /complete.
+            $rules['completed_at'] = self::timestamp();
         } else {
             $rules['completed_at'] = self::timestamp(true);
             $rules['routine_id'] = ['sometimes', 'nullable', 'uuid'];
+            $rules['client_id'] = self::clientId();
         }
         $data = $request->validate($rules, [...Validation::messages(), 'date' => 'El campo :attribute debe ser una fecha-hora ISO 8601 válida.']);
         $data['exercises'] ??= [];

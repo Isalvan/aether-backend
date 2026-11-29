@@ -13,6 +13,8 @@ use Platform\System\Traits\HasUuidV7;
  * @property string $id
  * @property string $user_id
  * @property string|null $routine_id
+ * @property string|null $routine_name
+ * @property string|null $client_id
  * @property string $session_type
  * @property string $status
  * @property string $name
@@ -74,6 +76,8 @@ class Workout extends Model
             'local_date' => $this->local_date->toDateString(), 'started_at' => $this->started_at->toISOString(),
             'completed_at' => $this->completed_at?->toISOString(), 'duration_seconds' => $this->duration(),
             'cardio' => $this->cardio?->payload(),
+            'routine_id' => $this->routine_id, 'routine_name' => $this->routine_name, 'client_id' => $this->client_id,
+            'version' => $this->version, 'updated_at' => $this->updated_at->toISOString(),
         ];
         if ($aggregates !== null) {
             return $result + $aggregates;
@@ -81,11 +85,11 @@ class Workout extends Model
 
         return $result + [
             'status' => $this->status, 'notes' => $this->notes, 'effort_scale' => $this->effort_scale,
-            'routine_id' => $this->routine_id, 'cancelled_at' => $this->cancelled_at?->toISOString(), 'version' => $this->version,
+            'cancelled_at' => $this->cancelled_at?->toISOString(),
             'total_volume_kg' => round($this->exercises->sum(fn (WorkoutExercise $exercise) => $exercise->volume()), 2),
             'completed_sets_count' => $this->exercises->sum(fn (WorkoutExercise $exercise) => $exercise->completedCount()),
             'exercises' => $this->exercises->map(fn (WorkoutExercise $exercise) => $exercise->payload())->all(),
-            'created_at' => $this->created_at->toISOString(), 'updated_at' => $this->updated_at->toISOString(),
+            'created_at' => $this->created_at->toISOString(),
         ];
     }
 }

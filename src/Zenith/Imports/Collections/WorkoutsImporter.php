@@ -7,6 +7,7 @@ use Zenith\Compliance\Actions\EvaluateAffectedWeeks;
 use Zenith\Imports\ExportReader;
 use Zenith\Imports\ImportContext;
 use Zenith\Imports\Models\ImportMapping;
+use Zenith\Routines\Models\Routine;
 use Zenith\Workouts\Actions\SaveWorkoutDocument;
 use Zenith\Workouts\Actions\WorkoutDates;
 use Zenith\Workouts\Models\CardioDetail;
@@ -87,15 +88,22 @@ class WorkoutsImporter
                 return;
             }
         }
+        // Rutina de origen (si se importó) y nombre que tenía al entrenar.
+        $routineMapping = is_string($document['routineId'] ?? null) ? $context->mapping('routines', $document['routineId']) : null;
+        $data['routine_id'] = $routineMapping === null ? null : Routine::withTrashed()->where('user_id', $context->user->id)->whereKey($routineMapping->target_id)->value('id');
+        $data['routine_name'] = $context->text($document['routineName'] ?? null, 200, $id, 'workout.routineName');
         $mapping = $context->mapping('workouts', $id);
         $target = $mapping === null ? null : Workout::query()->where('user_id', $context->user->id)->find($mapping->target_id);
-        $context->sync('workouts', $id, ['source' => $document, 'resolved' => $data], function (?ImportMapping $mapping) use ($context, $target, $data): Workout {
+        $context->sync('workouts', $id, ['source' => $document, 'resolved' => $data], function (?ImportMapping $mapping) use ($context, $target, $data, $id): Workout {
             $workout = $target ?? new Workout;
             $previousDate = $workout->exists ? $workout->local_date->toDateString() : null;
             $workout->user_id = $context->user->id;
             $workout->name = $data['name'];
             $workout->notes = $data['notes'];
-            $workout->routine_id = null;
+            $workout->routine_id = $data['routine_id'];
+            $workout->routine_name = $data['routine_name'] === null || trim($data['routine_name']) === '' ? null : trim($data['routine_name']);
+            // El id de Firestore sirve de client_id: la aplicación lo reconoce y un reintento suyo no duplica la sesión.
+            $workout->client_id = strlen($id) <= 128 && preg_match('/^[A-Za-z0-9_-]+$/', $id) === 1 ? $id : null;
             $workout->effort_scale = $data['effort_scale'];
             $workout->session_type = $data['session_type'];
             $workout->completed_at = null;

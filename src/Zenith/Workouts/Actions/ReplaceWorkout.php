@@ -13,7 +13,7 @@ use Zenith\Workouts\Models\WorkoutExercise;
 
 class ReplaceWorkout
 {
-    public function __construct(private GetWorkout $get, private SaveWorkoutDocument $save, private RebuildPersonalBests $rebuild, private EvaluateAffectedWeeks $compliance) {}
+    public function __construct(private GetWorkout $get, private WorkoutDates $dates, private SaveWorkoutDocument $save, private RebuildPersonalBests $rebuild, private EvaluateAffectedWeeks $compliance) {}
 
     /** @param array<string, mixed> $data */
     public function execute(User $user, string $id, array $data): Workout
@@ -29,6 +29,19 @@ class ReplaceWorkout
             }
             $affected = $workout->exercises()->whereNotNull('exercise_id')->pluck('exercise_id')->all();
             $previousDate = $workout->local_date->toDateString();
+            if (isset($data['completed_at'])) {
+                if ($workout->status !== 'completed') {
+                    throw ZenithException::invalid('completed_at', 'Solo se puede cambiar el fin de una sesión terminada.');
+                }
+                // Validate the new pair, without comparing the new start to the old finish.
+                $workout->completed_at = null;
+                $this->dates->start($workout, $data['started_at'] ?? $workout->started_at->toISOString());
+                $this->dates->end($workout, $data['completed_at']);
+                unset($data['started_at']);
+            }
+            if (array_key_exists('routine_name', $data)) {
+                $workout->routine_name = $data['routine_name'] === null || $data['routine_name'] === '' ? null : $data['routine_name'];
+            }
             $workout->version++;
             $workout = $this->save->execute($workout, $data);
             if ($workout->status === 'completed') {
