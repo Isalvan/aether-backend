@@ -17,6 +17,7 @@ use Platform\System\Traits\HasUuidV7;
  * @property string $muscle_code
  * @property string $equipment_code
  * @property bool $is_active
+ * @property array<string, int>|null $rest
  * @property Carbon $created_at
  * @property Carbon $updated_at
  */
@@ -36,7 +37,7 @@ class Exercise extends Model
 
     protected function casts(): array
     {
-        return ['is_active' => 'boolean'];
+        return ['is_active' => 'boolean', 'rest' => 'array'];
     }
 
     public static function normalize(string $name): string
@@ -61,7 +62,7 @@ class Exercise extends Model
             'is_system' => $this->owner_user_id === null, 'is_active' => $this->is_active,
         ];
         if (! $compact) {
-            $result += ['system_key' => $this->system_key, 'created_at' => $this->created_at->toISOString(), 'updated_at' => $this->updated_at->toISOString()];
+            $result += ['system_key' => $this->system_key, 'rest' => $this->rest, 'created_at' => $this->created_at->toISOString(), 'updated_at' => $this->updated_at->toISOString()];
         }
 
         return $result;

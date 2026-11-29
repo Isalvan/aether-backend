@@ -24,6 +24,9 @@ class UpdateExercise
             }
             $wasActive = $exercise->is_active;
             $exercise->fill(Arr::only($changes, ['name', 'muscle_code', 'equipment_code', 'is_active']));
+            if (array_key_exists('rest', $changes)) {
+                $exercise->rest = $changes['rest'];
+            }
             $exercise->normalized_name = Exercise::normalize($exercise->name);
             $this->unique->execute($exercise);
             $exercise->save();

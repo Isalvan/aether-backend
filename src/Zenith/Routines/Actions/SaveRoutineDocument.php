@@ -33,6 +33,19 @@ class SaveRoutineDocument
         return $this->write($routine, $data, $replacing, true);
     }
 
+    /** @param array<string, mixed> $entry
+     * @return array<string, string|null>
+     */
+    private static function entry(array $entry): array
+    {
+        $result = [];
+        foreach (['weight', 'reps', 'rpe', 'target_rpe'] as $field) {
+            $result[$field] = isset($entry[$field]) && $entry[$field] !== '' ? $entry[$field] : null;
+        }
+
+        return $result;
+    }
+
     /** @param array<string, mixed> $data */
     private function write(Routine $routine, array $data, bool $replacing, bool $importing): Routine
     {
@@ -73,6 +86,14 @@ class SaveRoutineDocument
                 $kind = $setData['set_kind'] ?? 'normal';
                 if ($kind === 'normal' && ($setData['planned_drops'] ?? 0) !== 0) {
                     throw ZenithException::invalid("slots.{$slotIndex}.sets.{$setIndex}.planned_drops", 'Solo una serie dropset puede tener descensos.');
+                }
+                if (isset($setData['drops'])) {
+                    if ($kind !== 'dropset' && $setData['drops'] !== []) {
+                        throw ZenithException::invalid("slots.{$slotIndex}.sets.{$setIndex}.drops", 'Solo una serie dropset puede tener descensos.');
+                    }
+                    if (isset($setData['planned_drops']) && $setData['planned_drops'] !== count($setData['drops'])) {
+                        throw ZenithException::invalid("slots.{$slotIndex}.sets.{$setIndex}.planned_drops", 'planned_drops debe coincidir con el número de descensos.');
+                    }
                 }
                 if ($kind === 'dropset' && ($setData['set_type'] ?? 'R') === 'W') {
                     throw ZenithException::invalid("slots.{$slotIndex}.sets.{$setIndex}.set_type", 'Una dropset no puede ser de calentamiento.');
@@ -117,9 +138,14 @@ class SaveRoutineDocument
                 $set = $setId === null ? new RoutineSet : $oldSets->get($setId);
                 $set->fill([
                     'set_type' => 'R', 'set_kind' => 'normal', 'planned_drops' => 0,
-                    'target_weight_kg' => null, 'target_reps' => null, 'target_rpe' => null, 'rest_seconds' => null,
+                    'target_weight_kg' => null, 'target_reps' => null, 'target_rpe' => null, 'rest_seconds' => null, 'entry' => null, 'drops' => null,
                     ...Arr::only($setData, RoutineSet::FIELDS),
                 ]);
+                if (isset($setData['drops'])) {
+                    $set->planned_drops = count($setData['drops']);
+                    $set->drops = $setData['drops'] === [] ? null : array_map(self::entry(...), $setData['drops']);
+                }
+                $set->entry = isset($setData['entry']) ? self::entry($setData['entry']) : null;
                 $set->routine_slot_id = $slot->id;
                 $set->position = $setIndex;
                 $set->save();
@@ -132,6 +158,7 @@ class SaveRoutineDocument
         RoutineSlot::query()->where('routine_id', $routine->id)->whereNotIn('id', $retainedSlots)->delete();
         $routine->name = $data['name'];
         $routine->notes = $data['notes'] ?? null;
+        $routine->rest = $data['rest'] ?? null;
         if ($replacing) {
             $routine->version++;
         }

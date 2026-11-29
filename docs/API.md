@@ -3245,6 +3245,7 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
     - `name`: cadena obligatoria entre 1 y 100 caracteres.
     - `muscle_code`: código obligatorio (`chest`, `back`, `legs`, `shoulders`, `arms`, `core`, `other`).
     - `equipment_code`: código obligatorio (`barbell`, `dumbbell`, `cable`, `machine`, `bodyweight`, `other`).
+    - `rest`: objeto opcional nullable con el descanso por tipo de serie (`W`, `R`, `F`, enteros de 15 a 600 segundos). Lo usa el temporizador de la aplicación si la rutina no define el suyo. El recurso completo lo devuelve en `rest`.
   - Ejemplo de petición:
     ```json
     {
@@ -3263,7 +3264,7 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
 
 - `PATCH /api/v1/zenith/exercises/{exercise}`: actualiza un ejercicio propio.
   - Parámetros de ruta: `exercise` (UUIDv7).
-  - Cuerpo JSON: cualquier subconjunto no vacío de `name` (1..100), `muscle_code`, `equipment_code`, `is_active` (booleano).
+  - Cuerpo JSON: cualquier subconjunto no vacío de `name` (1..100), `muscle_code`, `equipment_code`, `is_active` (booleano), `rest` (como al crear; `null` lo borra).
   - Ejemplo de petición:
     ```json
     {
@@ -3310,8 +3311,9 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
   - Errores: HTTP 401, HTTP 403, HTTP 422.
 
 - `POST /api/v1/zenith/routines`: crea una nueva rutina de entrenamiento. Límite de 200 rutinas por cuenta (`max_routines`). Audita `zenith.routine.created`.
-  - Límites de validación: hasta 50 huecos (`max_slots_per_routine`), entre 1 y 5 opciones de ejercicios por hueco (`max_options_per_slot`), hasta 30 series por hueco (`max_sets_per_slot`), hasta 14 descensos en series descendentes (`max_drops_per_set`).
+  - Límites de validación: hasta 50 huecos (`max_slots_per_routine`), entre 1 y 11 opciones de ejercicios por hueco (principal y hasta 10 alternativas, `max_options_per_slot`), hasta 30 series por hueco (`max_sets_per_slot`), hasta 14 descensos en series descendentes (`max_drops_per_set`).
   - Restricciones: las opciones de ejercicio deben pertenecer a ejercicios visibles para el usuario (sistema o propios no eliminados; IDs ajenos devuelven 422). Series normales no pueden tener descensos (`planned_drops = 0`); series descendentes no pueden ser de calentamiento (`set_type <> 'W'`).
+  - Campos de la aplicación: `rest` en la rutina (descanso por tipo de serie `W`/`R`/`F`, de 15 a 600 segundos). En cada serie, `entry` guarda los valores tal como se escribieron (`weight`, `reps`, `rpe`, `target_rpe`: texto de hasta 20 caracteres, por ejemplo `"8-10"`), y los campos numéricos son su interpretación. `drops` es la lista de objetivos de cada descenso (misma forma que `entry`): si se envía, fija `planned_drops` (que debe coincidir si también se envía) y solo se admite en dropset. Al reemplazar la rutina, lo que no se envía se borra, como el resto del documento.
   - Cuerpo JSON:
     ```json
     {
