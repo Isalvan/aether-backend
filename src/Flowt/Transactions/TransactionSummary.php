@@ -91,9 +91,11 @@ class TransactionSummary
             return [[$month, $month, $net]];
         }
         if ($groupBy === 'category') {
-            $category = $transaction->category;
+            if ($transaction->category_id === null) {
+                return [[null, 'Sin categoría', $net]];
+            }
 
-            return [[$category?->id, $category?->label ?? 'Sin categoría', $net]];
+            return [[$transaction->category->id, $transaction->category->label, $net]];
         }
 
         $entries = $transaction->entries->filter(fn (TransactionEntry $entry): bool => $entry->amount_minor !== 0)->values();

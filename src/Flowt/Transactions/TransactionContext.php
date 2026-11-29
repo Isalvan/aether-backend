@@ -45,7 +45,7 @@ class TransactionContext
         $categories = [];
         foreach ($similar as $other) {
             $key = $other->category_id ?? '';
-            $categories[$key] ??= ['category_id' => $other->category_id, 'label' => $other->category?->label ?? 'Sin categoría', 'count' => 0];
+            $categories[$key] ??= ['category_id' => $other->category_id, 'label' => $other->category_id === null ? 'Sin categoría' : $other->category->label, 'count' => 0];
             $categories[$key]['count']++;
         }
         usort($categories, fn (array $a, array $b): int => [$b['count'], $a['label']] <=> [$a['count'], $b['label']]);
@@ -62,7 +62,7 @@ class TransactionContext
                 'occurred_at' => $other->occurred_at->copy()->utc()->toISOString(),
                 'category' => $other->category === null ? null : ['id' => $other->category->id, 'label' => $other->category->label],
             ])->all(),
-            'similar_categories' => array_values($categories),
+            'similar_categories' => $categories,
         ];
     }
 }
