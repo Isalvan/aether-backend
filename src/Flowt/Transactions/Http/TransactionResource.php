@@ -64,9 +64,14 @@ class TransactionResource
                 : ReceiptResource::make($receipt, $transaction->amount_minor, ReceiptPayments::paidFromLinks($receipt, $compensation['compensations'])),
             'dismissed_duplicate_ids' => $dismissed(TransactionDismissal::KIND_DUPLICATE),
             'dismissed_compensation_ids' => $dismissed(TransactionDismissal::KIND_COMPENSATION),
-            'entries' => $transaction->entries->map(fn (TransactionEntry $entry): array => [
+            'entries' => array_map(fn (TransactionEntry $entry): array => [
                 'wallet_id' => $entry->wallet_id, 'wallet_name' => $entry->wallet?->name, 'amount_minor' => $entry->amount_minor,
-            ])->all(),
+            ], $transaction->netEntries()),
+            'review' => [
+                'version' => (string) $transaction->review_version,
+                'protected_fields' => $transaction->review_protected_fields ?? [],
+                'provenance' => (object) ($transaction->field_provenance ?? []),
+            ],
             'created_at' => $transaction->created_at->copy()->utc()->toISOString(),
             'updated_at' => $transaction->updated_at->copy()->utc()->toISOString(),
             'voided_at' => $transaction->voided_at?->copy()->utc()->toISOString(),

@@ -3,6 +3,7 @@
 namespace Flowt\Transactions\Actions;
 
 use Flowt\Penalties\Models\PenaltyTransaction;
+use Flowt\Reviews\ReviewFields;
 use Flowt\Subscriptions\TransactionSubscription;
 use Flowt\Transactions\Exceptions\InternalNotApplicable;
 use Flowt\Transactions\Exceptions\TaxKindNotApplicable;
@@ -83,6 +84,9 @@ class UpdateTransaction
             if (isset($data['occurred_at'])) {
                 $transaction->occurred_at = Carbon::parse($data['occurred_at'])->utc();
             }
+            // Lo que edita el usuario queda protegido frente a la revisión asistida, y la versión sube para que una
+            // propuesta preparada antes no pise el cambio.
+            ReviewFields::markManual($transaction, array_values(array_filter(['concept', 'category_id', 'subscription_id'], fn (string $field): bool => $transaction->isDirty($field))));
             $transaction->save();
 
             app(TransactionChanges::class)->execute($transaction, 'updated', $previousBankId);

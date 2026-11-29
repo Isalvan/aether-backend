@@ -7,6 +7,7 @@ use Flowt\Categories\Models\Category;
 use Flowt\Mail\Exceptions\MailReviewRequired;
 use Flowt\Mail\Models\BankEmail;
 use Flowt\Mail\Models\MailMovement;
+use Flowt\Reviews\ReviewService;
 use Flowt\Subscriptions\Models\Subscription;
 use Flowt\Transactions\Actions\PostTransaction;
 use Flowt\Transactions\Models\Transaction;
@@ -101,6 +102,10 @@ class PostMailMovements
             'error_reason' => null, 'processing_token' => null, 'processing_started_at' => null,
         ]);
         $this->notify->execute($email->user_id, 'flowt', 'bank_emails', 'processed', [$email->id]);
+        // Lo que procesa el lector pasa a la revisión asistida; lo que aprueba el usuario a mano ya está revisado.
+        if (! $manual) {
+            app(ReviewService::class)->open($email, $ids);
+        }
     }
 
     /**

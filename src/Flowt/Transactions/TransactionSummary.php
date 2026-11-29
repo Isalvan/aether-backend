@@ -102,7 +102,7 @@ class TransactionSummary
             return [[$transaction->category->id, $transaction->category->label, $net]];
         }
 
-        $entries = $transaction->entries->filter(fn (TransactionEntry $entry): bool => $entry->amount_minor !== 0)->values();
+        $entries = collect($transaction->netEntries());
         if ($entries->isEmpty()) {
             return [[null, 'Sin cartera', $net]];
         }

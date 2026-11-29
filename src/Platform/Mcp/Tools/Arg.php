@@ -55,6 +55,12 @@ final class Arg
         return fn (JsonSchema $schema): Type => $schema->array()->description($description)->required($required);
     }
 
+    /** Objeto con forma descrita en el texto; lo valida el endpoint. @return Closure(JsonSchema): Type */
+    public static function object(string $description, bool $required = false): Closure
+    {
+        return fn (JsonSchema $schema): Type => $schema->object()->description($description)->required($required);
+    }
+
     /** @return array<string, Closure(JsonSchema): Type> */
     public static function page(): array
     {
