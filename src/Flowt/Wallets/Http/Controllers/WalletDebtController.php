@@ -8,6 +8,7 @@ use Flowt\Transactions\Models\Transaction;
 use Flowt\Wallets\Actions\LendBetweenWallets;
 use Flowt\Wallets\Actions\SettleWalletDebt;
 use Flowt\Wallets\Actions\TopUpWallet;
+use Flowt\Wallets\Actions\WithdrawCash;
 use Flowt\Wallets\Exceptions\WalletException;
 use Flowt\Wallets\Http\WalletResource;
 use Flowt\Wallets\Models\Wallet;
@@ -99,6 +100,37 @@ class WalletDebtController
         ]);
 
         return $this->respond($user, fn (): array => $lend->execute($user, $wallet, $data['lender_wallet_id'], $data['amount_minor'], $data['months']));
+    }
+
+    #[OA\Post(
+        path: '/api/v1/flowt/wallets/{wallet}/cash-withdrawal', operationId: 'flowtWalletCashWithdrawal',
+        summary: 'Retirada de efectivo en cajero desde esta cartera',
+        description: 'Traspasa el importe a la cartera de Efectivo de la misma divisa (se crea si no existe). No cuenta como gasto ni como ingreso. Responde con la cartera de Efectivo y el traspaso.',
+        tags: ['Flowt · Carteras'], security: [['sessionCookie' => []]],
+        parameters: [new OA\Parameter(name: 'wallet', in: 'path', required: true, description: 'Cartera de origen', schema: new OA\Schema(type: 'string', format: 'uuid'))],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['amount_minor', 'concept'], properties: [
+            new OA\Property(property: 'amount_minor', type: 'integer', format: 'int64', minimum: 1, maximum: 1000000000000),
+            new OA\Property(property: 'concept', type: 'string', maxLength: 150),
+            new OA\Property(property: 'occurred_at', type: 'string', format: 'date-time'),
+        ])),
+        responses: [
+            new OA\Response(response: 201, description: 'Retirada contabilizada', content: new OA\JsonContent(ref: '#/components/schemas/FlowtWalletDebtResponse')),
+            new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin acceso a Flowt'),
+            new OA\Response(response: 404, description: 'Cartera no encontrada o ajena'),
+            new OA\Response(response: 422, description: 'Cartera no utilizable, importe inválido o saldo insuficiente', content: new OA\JsonContent(ref: '#/components/schemas/ValidationErrorResponse')),
+        ]
+    )]
+    public function cashWithdrawal(Request $request, string $wallet, WithdrawCash $withdraw): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $data = $request->validate([
+            'amount_minor' => ['required', 'integer', 'min:1', 'max:'.config('flowt.max_amount_minor')],
+            'concept' => ['required', 'string', 'min:1', 'max:150'],
+            'occurred_at' => ['sometimes', 'date'],
+        ]);
+
+        return $this->respond($user, fn (): array => $withdraw->execute($user, $wallet, (int) $data['amount_minor'], $data['concept'], $data['occurred_at'] ?? null));
     }
 
     /** @param Closure(): array{wallet: Wallet, transaction: Transaction} $operation */
