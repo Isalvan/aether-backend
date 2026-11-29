@@ -118,7 +118,7 @@ it('ignora categorías ajenas o incompatibles sin perder el movimiento claro', f
     $category = Category::query()->create(['user_id' => flowtUser()->id, 'label' => 'Categoría ajena', 'kind' => 'expense']);
     $this->parser->movements = [mailExtraction(['category_id' => $category->id])];
     $this->artisan('flowt:mail:sync')->assertSuccessful();
-    expect(Transaction::query()->sole()->category_id)->toBeNull();
+    expect(Transaction::query()->sole()->category_id)->toBeNull()->and(Transaction::query()->sole()->suggested_category_id)->toBeNull();
 });
 
 it('usa la cartera de una suscripción inequívoca existente', function () {
@@ -166,11 +166,13 @@ it('comprueba el remitente exacto sin confiar solo en el filtro de Gmail', funct
     expect(BankEmail::query()->sole()->status)->toBe('needs_review')->and($this->parser->calls)->toBe(0);
 });
 
-it('aplica una categoría propia válida y revisa si falta la cartera principal', function () {
+it('propone una categoría propia válida sin asignarla y revisa si falta la cartera principal', function () {
     $category = Category::query()->create(['user_id' => $this->owner->id, 'label' => 'Propia', 'kind' => 'expense']);
-    $this->parser->movements = [mailExtraction(['category_id' => $category->id])];
+    $this->parser->movements = [mailExtraction(['category_id' => $category->id, 'category_confidence' => 'media'])];
     $this->artisan('flowt:mail:sync')->assertSuccessful();
-    expect(Transaction::query()->sole()->category_id)->toBe($category->id);
+    $transaction = Transaction::query()->sole();
+    expect($transaction->category_id)->toBeNull()->and($transaction->suggested_category_id)->toBe($category->id)
+        ->and($transaction->suggested_category_confidence)->toBe('media');
     $this->wallet->update(['is_active' => false]);
     $this->gmail->ids = ['otro-mensaje'];
     $message = $this->gmail->messages['mensaje-sintetico'];

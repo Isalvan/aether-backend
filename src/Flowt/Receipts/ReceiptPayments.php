@@ -22,11 +22,25 @@ class ReceiptPayments
     /** @return list<int> Índices de las personas que ya han pagado. */
     public function paid(Transaction $expense, Receipt $receipt): array
     {
+        if (($receipt->people ?? []) === []) {
+            return [];
+        }
+
+        return self::paidFromLinks($receipt, $this->compensations->forTransactions($expense->user_id, [$expense])[$expense->id]['compensations'] ?? []);
+    }
+
+    /**
+     * Igual que paid() con las compensaciones del gasto ya cargadas (listados).
+     *
+     * @param  list<array{transaction_id: string, concept: string, kind: string, amount_minor: int}>  $links
+     * @return list<int>
+     */
+    public static function paidFromLinks(Receipt $receipt, array $links): array
+    {
         $people = $receipt->people ?? [];
         if ($people === []) {
             return [];
         }
-        $links = $this->compensations->forTransactions($expense->user_id, [$expense])[$expense->id]['compensations'] ?? [];
         $payments = [];
         foreach ($links as $link) {
             $indices = array_keys(array_filter($people, fn (array $person): bool => ! $person['is_me'] && $person['amount_minor'] === $link['amount_minor']));
