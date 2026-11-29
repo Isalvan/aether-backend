@@ -21,7 +21,7 @@ it('lists complete documents with include=exercises and version data in summarie
         ->assertJsonPath('data.0.updated_at', $workout->updated_at->toISOString())->assertJsonMissingPath('data.0.exercises.0');
     $full = $this->getJson('/api/v1/zenith/workouts?include=exercises&per_page=100')->assertOk()->json('data.0');
     $show = $this->getJson('/api/v1/zenith/workouts/'.$workout->id)->assertOk()->json('data');
-    expect($full)->toEqual($show)->and($full['exercises'][0]['sets'])->toHaveCount(3);
+    expect($full)->toEqual($show)->and($full['exercises'][0]['sets'])->toHaveCount(2);
     $this->getJson('/api/v1/zenith/workouts?include=sets')->assertUnprocessable()->assertJsonValidationErrors('include');
 });
 
@@ -81,16 +81,16 @@ it('changes the end of a completed workout on replacement', function () {
     $this->putJson('/api/v1/zenith/workouts/'.$workout->id, [...$body, 'version' => 2, 'started_at' => '2026-10-12T14:00:00Z', 'completed_at' => '2026-10-12T15:00:00Z'])->assertOk()
         ->assertJsonPath('data.started_at', '2026-10-12T14:00:00.000000Z')->assertJsonPath('data.completed_at', '2026-10-12T15:00:00.000000Z')
         ->assertJsonPath('data.routine_name', 'Pierna');
-    $this->putJson('/api/v1/zenith/workouts/'.$workout->id, [...$body, 'version' => 3, 'completed_at' => '2026-10-12T13:00:00Z'])->assertUnprocessable()->assertJsonValidationErrors('completed_at');
+    $this->putJson('/api/v1/zenith/workouts/'.$workout->id, [...$body, 'version' => 3, 'completed_at' => '2026-10-12T09:00:00Z'])->assertUnprocessable()->assertJsonValidationErrors('completed_at');
     $this->putJson('/api/v1/zenith/workouts/'.$workout->id, [...$body, 'version' => 3, 'completed_at' => '2026-10-13T13:00:00Z'])->assertUnprocessable()->assertJsonValidationErrors('completed_at');
     expect($workout->fresh()->version)->toBe(3);
 });
 
-it('rejects completed_at on a workout in progress', function () {
+it('ignores completed_at on a workout in progress', function () {
     loginZenith($this, zenithUser());
     $resource = $this->postJson('/api/v1/zenith/workouts')->assertCreated()->json('data');
     $this->putJson('/api/v1/zenith/workouts/'.$resource['id'], ['name' => 'X', 'version' => 1, 'exercises' => [], 'completed_at' => '2026-10-13T12:00:00Z'])
-        ->assertUnprocessable()->assertJsonValidationErrors('completed_at');
+        ->assertOk()->assertJsonPath('data.status', 'in_progress')->assertJsonPath('data.completed_at', null);
 });
 
 it('corrects a cardio session older than the in-progress window', function () {

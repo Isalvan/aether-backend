@@ -29,10 +29,11 @@ class ReplaceWorkout
             }
             $affected = $workout->exercises()->whereNotNull('exercise_id')->pluck('exercise_id')->all();
             $previousDate = $workout->local_date->toDateString();
+            if ($workout->status !== 'completed') {
+                // En una sesión en curso el fin lo pone POST /complete; aquí se ignora, como antes.
+                unset($data['completed_at']);
+            }
             if (isset($data['completed_at'])) {
-                if ($workout->status !== 'completed') {
-                    throw ZenithException::invalid('completed_at', 'Solo se puede cambiar el fin de una sesión terminada.');
-                }
                 // Validate the new pair, without comparing the new start to the old finish.
                 $workout->completed_at = null;
                 $this->dates->start($workout, $data['started_at'] ?? $workout->started_at->toISOString());

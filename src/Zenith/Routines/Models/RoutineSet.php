@@ -37,7 +37,19 @@ class RoutineSet extends Model
         foreach (self::FIELDS as $field) {
             $result[$field] = $this->getAttribute($field);
         }
+        // jsonb reordena las claves; se devuelven siempre en el mismo orden.
+        $result['entry'] = $this->entry === null ? null : self::ordered($this->entry);
+        $result['drops'] = $this->drops === null ? null : array_map(self::ordered(...), $this->drops);
 
         return $result;
+    }
+
+    /**
+     * @param  array<string, string|null>  $entry
+     * @return array<string, string|null>
+     */
+    private static function ordered(array $entry): array
+    {
+        return ['weight' => $entry['weight'] ?? null, 'reps' => $entry['reps'] ?? null, 'rpe' => $entry['rpe'] ?? null, 'target_rpe' => $entry['target_rpe'] ?? null];
     }
 }

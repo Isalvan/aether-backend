@@ -93,7 +93,9 @@ class TrainingSchedule extends Model
             return $summary ? $result : $result + ['weeks' => array_map(static fn (array $week) => (object) $week, $weeks)];
         }
 
-        return ['weeks_count' => $this->weeks_count, 'start_date' => $this->start_date?->toDateString(),
+        $pending = $this->kind === 'pending' ? ['effective_from' => $this->effective_from?->toDateString()] : [];
+
+        return $pending + ['weeks_count' => $this->weeks_count, 'start_date' => $this->start_date?->toDateString(),
             'manual_active_week' => $this->manual_active_week, 'weeks' => array_map(static fn (array $week) => (object) $week, $weeks),
             'deload_weeks' => $this->deloadWeeks(),
             'active_week_index' => ActiveScheduleWeek::calculate($this->start_date?->toDateString() ?? $date, $date, $this->weeks_count, $this->manual_active_week),

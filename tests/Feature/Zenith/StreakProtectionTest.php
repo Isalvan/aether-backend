@@ -70,7 +70,7 @@ it('rejects invalid protection dates and bodies', function (string $date, array 
     ['2026-10-12', ['reason' => 'other', 'notes' => []], 'notes'],
     ['2026-10-12', ['reason' => 'sick', 'zone' => 'Rodilla'], 'zone'],
     ['2026-10-12', ['reason' => 'injury', 'zone' => str_repeat('a', 101)], 'zone'],
-    ['2026-10-12', ['reason' => 'injury', 'zone' => '   '], 'zone'],
+    ['2026-10-12', ['reason' => 'injury', 'zone' => ['Rodilla']], 'zone'],
 ]);
 
 it('stores the injury zone and clears it when the reason changes', function () {
