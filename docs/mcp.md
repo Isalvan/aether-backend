@@ -4,10 +4,31 @@ Flowt y Zenith tienen cada uno un servidor MCP para que un asistente (Claude Cod
 
 | Aplicación | URL | Herramientas |
 | --- | --- | --- |
-| Flowt | `http://localhost:8000/mcp/flowt` | Carteras (traspasos, préstamos, subsanar y saldar deuda), categorías, movimientos, compensaciones, bancos y saldo estimado, tickets y reparto, suscripciones, Renta, ajustes y correos del banco |
+| Flowt | `http://localhost:8000/mcp/flowt` | Carteras (traspasos, préstamos, subsanar y saldar deuda, cerrar y recuperar, retirada de efectivo), categorías, movimientos y resumen histórico, compensaciones y avisos descartados, bancos y saldo estimado, tickets y reparto, suscripciones (con baja programada), Renta, ajustes, correos del banco y revisión asistida |
 | Zenith | `http://localhost:8000/mcp/zenith` | Ajustes, plan semanal y plantillas, entrenamientos (empezar, editar, terminar, cancelar), cardio, rutinas, ejercicios propios, marcas, racha, cumplimiento semanal y peso |
 
 Las herramientas reutilizan los controladores de la API. Una herramienta puede fijar argumentos (por ejemplo `transfer_between_wallets` envía siempre `kind = transfer`), marcarse como de lectura aunque el endpoint sea `POST` (`split_receipt` solo calcula) o adaptar los argumentos antes de llamar a la API (el plan semanal se envía como listas de 7 días y se convierte en el objeto con claves 0 a 6 que espera el endpoint).
+
+## Revisión asistida de Flowt
+
+Las mismas herramientas que la revisión programada del Worker de Flowt, con nombres del backend:
+
+| Worker | Backend |
+| --- | --- |
+| list_pending_reviews | list_pending_reviews |
+| get_movement_context | get_review_context |
+| get_finance_configuration | get_review_configuration |
+| search_related_movements | search_related_transactions |
+| preview_review / apply_review | preview_review / apply_review (`proposal` con `category_id`, `new_subscription.amount_minor` y `evidence_transaction_ids`) |
+| get_review_history / revert_review | get_review_history / revert_review |
+| record_question / resolve_question / list_review_questions | record_review_question / resolve_review_question / list_review_questions |
+| defer_review | defer_review |
+| update_movement | edit_transaction |
+| set_category_hucha | set_category_wallet |
+
+Otras equivalencias: delete_movement es void_transaction (los movimientos se anulan), convert_movement es correct_transaction, archive_hucha es close_wallet, cover_hucha_shortfall es top_up_wallet, revert_hucha_debt es settle_wallet_debt y create_cash_withdrawal es withdraw_cash.
+
+Los rechazos de la revisión llevan `reason`: `version_conflict`, `configuration_conflict`, `operation_conflict`, `manual_field`, `review_closed` y `revert_conflict` responden 409; una propuesta inválida, 422.
 
 ## Crear un token
 
