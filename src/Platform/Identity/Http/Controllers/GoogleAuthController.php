@@ -12,6 +12,7 @@ use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\GoogleProvider;
 use Laravel\Socialite\Two\User as GoogleUser;
 use OpenApi\Attributes as OA;
+use Platform\Identity\Actions\ConfirmGoogleReauthentication;
 use Platform\Identity\Actions\ResolveGoogleCallback;
 use Platform\Identity\Exceptions\GoogleAuthException;
 use Platform\Identity\Models\User;
@@ -19,6 +20,12 @@ use Throwable;
 
 class GoogleAuthController
 {
+    /** Destino de vuelta de este flujo: la URL configurada o una de las permitidas pedida con `return`. */
+    private ?string $returnUrl = null;
+
+    /** Segundos durante los que una reautenticación con Google permite una operación sensible. */
+    public const REAUTH_TTL_SECONDS = 300;
+
     #[OA\Post(
         path: '/api/v1/auth/google/invitation',
         operationId: 'authGoogleInvitation',
@@ -57,9 +64,10 @@ class GoogleAuthController
         operationId: 'authGoogleRedirect',
         tags: ['Auth'],
         summary: 'Iniciar acceso o vinculación con Google',
-        description: 'Guarda la intención en sesión y redirige a Google con state y los scopes openid, email y profile. register exige un token guardado previamente mediante POST /api/v1/auth/google/invitation; sin él retorna google=error&code=not_allowed. invitation_token en la consulta se rechaza con 422. login y link descartan cualquier invitación guardada; link exige sesión válida. Sin configuración retorna google=error&code=not_configured; sin sesión para link, code=unauthenticated.',
+        description: 'Guarda la intención en sesión y redirige a Google con state y los scopes openid, email y profile. register exige un token guardado previamente mediante POST /api/v1/auth/google/invitation; sin él retorna google=error&code=not_allowed. invitation_token en la consulta se rechaza con 422. login, link y reauth descartan cualquier invitación guardada; link y reauth exigen sesión válida. reauth confirma que quien usa la sesión es el titular de su Google vinculado y habilita durante cinco minutos operaciones sensibles (quitar el PIN de Flowt sin conocerlo). return elige el destino de vuelta entre los permitidos en AETHER_GOOGLE_RETURN_URLS; uno no permitido se ignora. Sin configuración retorna google=error&code=not_configured; sin sesión para link o reauth, code=unauthenticated.',
         parameters: [
-            new OA\Parameter(name: 'intent', in: 'query', description: 'Intención del flujo', schema: new OA\Schema(type: 'string', enum: ['login', 'register', 'link'], default: 'login')),
+            new OA\Parameter(name: 'intent', in: 'query', description: 'Intención del flujo', schema: new OA\Schema(type: 'string', enum: ['login', 'register', 'link', 'reauth'], default: 'login')),
+            new OA\Parameter(name: 'return', in: 'query', description: 'URL de vuelta, exactamente una de las permitidas', schema: new OA\Schema(type: 'string')),
         ],
         responses: [
             new OA\Response(response: 302, description: 'Redirección a Google o a la URL de retorno configurada', headers: [new OA\Header(header: 'Location', description: 'Destino de la redirección', schema: new OA\Schema(type: 'string'))]),
@@ -71,6 +79,11 @@ class GoogleAuthController
     {
         $invitationToken = $request->session()->get('google.invitation_token');
         $request->session()->forget(['google', 'state']);
+        $requested = $request->query('return');
+        if (is_string($requested) && in_array($requested, self::allowedReturnUrls(), true)) {
+            $this->returnUrl = $requested;
+            $request->session()->put('google.return_url', $requested);
+        }
 
         if (blank(config('services.google.client_id'))) {
             return $this->returnToFrontend('error', code: 'not_configured');
@@ -83,7 +96,7 @@ class GoogleAuthController
         }
 
         $data = $request->validate([
-            'intent' => ['sometimes', 'required', 'string', 'in:login,register,link'],
+            'intent' => ['sometimes', 'required', 'string', 'in:login,register,link,reauth'],
         ]);
         $intent = $data['intent'] ?? 'login';
 
@@ -91,9 +104,10 @@ class GoogleAuthController
             return $this->returnToFrontend('error', code: 'not_allowed');
         }
 
-        $user = $intent === 'link' ? $this->currentUser($request) : null;
+        $needsSession = in_array($intent, ['link', 'reauth'], true);
+        $user = $needsSession ? $this->currentUser($request) : null;
 
-        if ($intent === 'link' && $user === null) {
+        if ($needsSession && $user === null) {
             return $this->returnToFrontend('error', code: 'unauthenticated');
         }
 
@@ -122,7 +136,7 @@ class GoogleAuthController
         operationId: 'authGoogleCallback',
         tags: ['Auth'],
         summary: 'Completar el flujo OAuth de Google',
-        description: 'Socialite valida state mediante sesión. Siempre redirige a la URL configurada, sin correo, nombre ni sub. Éxito: google=ok y action=login|registered|linked. Error: google=error y code=unauthenticated|not_configured|not_allowed|email_not_verified|already_linked|provider_error. Nunca vincula por coincidencia de correo. Consume la invitación de registro de forma atómica y elimina el token de la sesión en todos los resultados.',
+        description: 'Socialite valida state mediante sesión. Siempre redirige a la URL configurada (o a la permitida pedida al iniciar), sin correo, nombre ni sub. Éxito: google=ok y action=login|registered|linked|reauthenticated. Error: google=error y code=unauthenticated|not_configured|not_allowed|email_not_verified|already_linked|reauth_mismatch|provider_error. Nunca vincula por coincidencia de correo. Consume la invitación de registro de forma atómica y elimina el token de la sesión en todos los resultados.',
         parameters: [
             new OA\Parameter(name: 'state', in: 'query', description: 'Estado OAuth validado contra la sesión', schema: new OA\Schema(type: 'string')),
             new OA\Parameter(name: 'code', in: 'query', description: 'Código de autorización de Google', schema: new OA\Schema(type: 'string')),
@@ -133,15 +147,17 @@ class GoogleAuthController
             new OA\Response(response: 429, description: 'Límite de peticiones excedido', content: new OA\JsonContent(ref: '#/components/schemas/MessageResponse')),
         ],
     )]
-    public function callback(Request $request, ResolveGoogleCallback $resolveGoogleCallback): RedirectResponse
+    public function callback(Request $request, ResolveGoogleCallback $resolveGoogleCallback, ConfirmGoogleReauthentication $confirmReauthentication): RedirectResponse
     {
+        $stored = $request->session()->get('google.return_url');
+        $this->returnUrl = is_string($stored) && in_array($stored, self::allowedReturnUrls(), true) ? $stored : null;
         try {
             if (blank(config('services.google.client_id'))) {
                 return $this->returnToFrontend('error', code: 'not_configured');
             }
 
             $intent = $request->session()->get('google.intent');
-            if (! in_array($intent, ['login', 'register', 'link'], true) || $request->has('error')) {
+            if (! in_array($intent, ['login', 'register', 'link', 'reauth'], true) || $request->has('error')) {
                 return $this->returnToFrontend('error', code: 'provider_error');
             }
 
@@ -156,10 +172,18 @@ class GoogleAuthController
                 return $this->returnToFrontend('error', code: 'provider_error');
             }
 
-            $currentUser = $intent === 'link' ? $this->currentUser($request) : null;
-            if ($intent === 'link' && ($currentUser === null
+            $needsSession = in_array($intent, ['link', 'reauth'], true);
+            $currentUser = $needsSession ? $this->currentUser($request) : null;
+            if ($needsSession && ($currentUser === null
                 || $request->session()->get('google.link_user_id') !== $currentUser->id)) {
                 return $this->returnToFrontend('error', code: 'unauthenticated');
+            }
+
+            if ($intent === 'reauth') {
+                $confirmReauthentication->execute($profile, $currentUser);
+                $request->session()->put('auth.google_reauthenticated_at', now()->getTimestamp());
+
+                return $this->returnToFrontend('ok', action: 'reauthenticated');
             }
 
             $result = $resolveGoogleCallback->execute(
@@ -201,9 +225,23 @@ class GoogleAuthController
         return $user;
     }
 
+    /** @return list<string> */
+    public static function allowedReturnUrls(): array
+    {
+        return array_values(array_filter(array_map('trim', (array) config('platform.auth.google_return_urls', [])), fn (string $url): bool => $url !== ''));
+    }
+
+    /** Cierto una sola vez, dentro del plazo, tras un `reauth` correcto; consume la confirmación. */
+    public static function consumeRecentReauthentication(Request $request): bool
+    {
+        $at = $request->session()->pull('auth.google_reauthenticated_at');
+
+        return is_int($at) && now()->getTimestamp() - $at <= self::REAUTH_TTL_SECONDS;
+    }
+
     private function returnToFrontend(string $google, ?string $action = null, ?string $code = null): RedirectResponse
     {
-        $url = (string) config('platform.auth.google_return_url');
+        $url = $this->returnUrl ?? (string) config('platform.auth.google_return_url');
         $fragmentPosition = strpos($url, '#');
         $fragment = $fragmentPosition === false ? '' : substr($url, $fragmentPosition);
         $url = $fragmentPosition === false ? $url : substr($url, 0, $fragmentPosition);

@@ -110,3 +110,27 @@ it('verifies pins, counts failures through 422, locks after five and unlocks lat
     $this->travel(6)->minutes();
     $this->postJson('/api/v1/flowt/settings/pin/verify', ['pin' => '1234'])->assertOk();
 });
+
+it('removes a forgotten pin without the current one only right after a Google reauthentication', function () {
+    $user = flowtUser();
+    settingsLogin($this, $user);
+    $this->putJson('/api/v1/flowt/settings/pin', ['pin' => '1234'])->assertNoContent();
+
+    $this->deleteJson('/api/v1/flowt/settings/pin')->assertUnprocessable()->assertJsonValidationErrors('current_pin');
+    expect(FlowtSettings::forUser($user->id)->privacy_pin_hash)->not->toBeNull();
+
+    $this->withSession(['auth.google_reauthenticated_at' => now()->subMinutes(6)->getTimestamp()])
+        ->deleteJson('/api/v1/flowt/settings/pin')->assertUnprocessable();
+    expect(FlowtSettings::forUser($user->id)->privacy_pin_hash)->not->toBeNull();
+
+    $this->withSession(['auth.google_reauthenticated_at' => now()->subMinutes(4)->getTimestamp()])
+        ->deleteJson('/api/v1/flowt/settings/pin')->assertNoContent();
+    expect(FlowtSettings::forUser($user->id)->privacy_pin_hash)->toBeNull();
+    $entry = AuditEntry::query()->where('action', 'flowt.settings.pin_removed')->sole();
+    expect($entry->metadata)->toBe(['method' => 'google_reauth']);
+
+    // La confirmación solo sirve una vez.
+    $this->putJson('/api/v1/flowt/settings/pin', ['pin' => '4321'])->assertNoContent();
+    $this->deleteJson('/api/v1/flowt/settings/pin')->assertUnprocessable();
+    expect(FlowtSettings::forUser($user->id)->privacy_pin_hash)->not->toBeNull();
+});

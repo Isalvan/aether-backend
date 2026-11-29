@@ -37,11 +37,12 @@ Aplican middleware `web` y `throttle:auth` (10 peticiones por minuto por IP).
 
 - `GET /api/v1/auth/google/redirect`: inicia el flujo OAuth guardando la intención en la sesión y redirigiendo a la pantalla de consentimiento de Google.
   - Parámetros de consulta (query string):
-    - `intent`: cadena opcional (`login` [por defecto], `register`, `link`).
+    - `intent`: cadena opcional (`login` [por defecto], `register`, `link`, `reauth`).
+    - `return`: URL de vuelta opcional. Solo se usa si coincide exactamente con una de `AETHER_GOOGLE_RETURN_URLS` (`config('platform.auth.google_return_urls')`); si no, se ignora y se vuelve a `google_return_url`. Así cada frontend (consola, Flowt, Zenith) recibe su propio retorno sin abrir una redirección arbitraria.
     - Ya no acepta `invitation_token` en la consulta; si se envía dicho parámetro en la query string, responde HTTP 422 Unprocessable Entity.
   - Comportamiento:
     - Si Google no está configurado (`client_id` vacío o no definido), redirige inmediatamente a `config('platform.auth.google_return_url')` con `?google=error&code=not_configured` sin llamar al proveedor.
-    - Si `intent=link`: exige una sesión activa de un usuario autenticado. Sin sesión, redirige a la URL de retorno con `?google=error&code=unauthenticated`.
+    - Si `intent=link` o `intent=reauth`: exige una sesión activa de un usuario autenticado. Sin sesión, redirige a la URL de retorno con `?google=error&code=unauthenticated`.
     - Si `intent=register`: requiere que el token de invitación haya sido guardado previamente en la sesión mediante `POST /api/v1/auth/google/invitation`. Sin token guardado en sesión, vuelve redirigiendo a la URL de retorno con `?google=error&code=not_allowed` sin enviar al usuario a Google.
     - Guarda en la sesión la intención (`intent`) y redirige (HTTP 302) a Google con el parámetro `state` (protección CSRF) y los scopes OpenID Connect: `openid email profile`.
   - Respuesta: HTTP 302 Found (redirección a Google o a la URL de retorno ante error previo).
@@ -65,7 +66,11 @@ Aplican middleware `web` y `throttle:auth` (10 peticiones por minuto por IP).
       - `intent=link`:
         - Con sesión iniciada: vincula la identidad a la cuenta actual registrando `linked_at` y `provider_email`, audita `identity.google.linked` (actor y objetivo = usuario, sin correo ni `sub` en metadatos) y redirige con `?google=ok&action=linked`. No exige que los correos coincidan.
         - Si la identidad de Google ya pertenece a otra cuenta o la cuenta actual ya tiene otra identidad de Google vinculada: redirige con `?google=error&code=already_linked`.
-    - Siempre termina en una redirección (HTTP 302) a `config('platform.auth.google_return_url')` (por defecto `/console`) añadiendo los parámetros en query string. **Nunca devuelve datos del usuario ni tokens en la URL.**
+      - `intent=reauth`:
+        - Con sesión iniciada: comprueba que el `sub` de Google es la identidad vinculada a la cuenta de la sesión. No inicia sesión ni vincula nada. Guarda en la sesión la hora de la confirmación, audita `identity.google.reauthenticated` y redirige con `?google=ok&action=reauthenticated`.
+        - Durante los 5 minutos siguientes, y una sola vez, permite operaciones sensibles sin el secreto actual: hoy, `DELETE /api/v1/flowt/settings/pin` sin `current_pin` (restablecer el PIN olvidado).
+        - Si la cuenta de Google no es la vinculada (o no hay ninguna vinculada): redirige con `?google=error&code=reauth_mismatch`.
+    - Siempre termina en una redirección (HTTP 302) a `config('platform.auth.google_return_url')` (por defecto `/console`), o a la URL permitida pedida con `return`, añadiendo los parámetros en query string. **Nunca devuelve datos del usuario ni tokens en la URL.**
   - Respuesta: HTTP 302 Found.
   - Errores: HTTP 429.
 
@@ -78,11 +83,13 @@ La redirección final desde el callback siempre apunta a `config('platform.auth.
 | Éxito | `?google=ok&action=login` | Inicio de sesión exitoso con una identidad de Google vinculada a una cuenta activa. |
 | Éxito | `?google=ok&action=registered` | Registro exitoso de una nueva cuenta mediante Google consumiendo una invitación válida. |
 | Éxito | `?google=ok&action=linked` | Vinculación exitosa de la identidad de Google a la cuenta del usuario autenticado. |
+| Éxito | `?google=ok&action=reauthenticated` | El titular de la sesión ha vuelto a entrar con su Google vinculado (`intent=reauth`). |
 | Error | `?google=error&code=not_configured` | Google OAuth no está configurado en el servidor (`GOOGLE_CLIENT_ID` vacío o ausente). |
 | Error | `?google=error&code=unauthenticated` | Se intentó vincular Google (`intent=link`) sin una sesión activa previa. |
 | Error | `?google=error&code=email_not_verified` | El correo devuelto por Google no está marcado como verificado (`email_verified = false`). |
 | Error | `?google=error&code=not_allowed` | Acceso o registro no permitido (código uniforme contra enumeración): en `login`, identidad no vinculada o cuenta asociada no activa; en `register`, invitación no válida o correo ya en uso. |
 | Error | `?google=error&code=already_linked` | En `intent=link`, la identidad de Google ya pertenece a otra cuenta o la cuenta actual ya tiene una identidad de Google vinculada. |
+| Error | `?google=error&code=reauth_mismatch` | En `intent=reauth`, la cuenta de Google no es la vinculada a la cuenta de la sesión. |
 | Error | `?google=error&code=provider_error` | Error de comunicación con Google, parámetro `state` inválido o ausente (fallo CSRF), o usuario que canceló el consentimiento. |
 
 #### Identidades de la cuenta (`/api/v1/account/identities`)
@@ -2527,11 +2534,12 @@ Elimina el PIN de privacidad configurado en la cuenta.
 
 - **Middleware**: `throttle:sensitive` (6 peticiones por minuto por cuenta).
 - **Cuerpo JSON**:
-  - `current_pin`: cadena numérica obligatoria de 4 a 8 dígitos (`^[0-9]{4,8}$`).
+  - `current_pin`: cadena numérica de 4 a 8 dígitos (`^[0-9]{4,8}$`). Obligatoria salvo en los 5 minutos siguientes a `intent=reauth` con Google.
 - **Comportamiento**:
   - Exige verificar `current_pin` bajo la misma política de bloqueo por 5 fallos (HTTP 423).
+  - Sin `current_pin`: solo se acepta si la sesión acaba de volver a entrar con Google (`GET /api/v1/auth/google/redirect?intent=reauth`); esa confirmación se consume en esta petición. Es el «restablecer el PIN con Google» de Flowt.
   - Si es correcto, elimina el PIN (`privacy_pin_hash = null`, `pin_locked_until = null`, `failed_pin_attempts = 0`).
-  - Audita `flowt.settings.pin_removed`.
+  - Audita `flowt.settings.pin_removed` con `method` = `pin` o `google_reauth`.
 - **Ejemplo de solicitud**:
   ```json
   {
@@ -2542,7 +2550,7 @@ Elimina el PIN de privacidad configurado en la cuenta.
 - **Errores**:
   - HTTP 401: Sin sesión activa.
   - HTTP 409: No hay un PIN configurado.
-  - HTTP 422: `current_pin` incorrecto.
+  - HTTP 422: `current_pin` incorrecto, o falta sin una reautenticación con Google reciente.
   - HTTP 423: PIN temporalmente bloqueado.
   - HTTP 429: Límite de peticiones excedido.
 
