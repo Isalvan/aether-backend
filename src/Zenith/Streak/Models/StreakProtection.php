@@ -12,6 +12,7 @@ use Platform\System\Traits\HasUuidV7;
  * @property Carbon $protected_date
  * @property string $reason
  * @property string|null $notes
+ * @property string|null $zone
  * @property Carbon $created_at
  * @property Carbon $updated_at
  */
@@ -19,9 +20,11 @@ class StreakProtection extends Model
 {
     use HasUuidV7;
 
+    public const REASONS = ['sick', 'injury', 'vacation', 'personal', 'other'];
+
     protected $table = 'zenith_streak_protections';
 
-    protected $fillable = ['reason', 'notes'];
+    protected $fillable = ['reason', 'zone', 'notes'];
 
     protected function casts(): array
     {
@@ -31,7 +34,7 @@ class StreakProtection extends Model
     /** @return array<string, mixed> */
     public function payload(): array
     {
-        return ['id' => $this->id, 'date' => $this->protected_date->toDateString(), 'reason' => $this->reason, 'notes' => $this->notes,
+        return ['id' => $this->id, 'date' => $this->protected_date->toDateString(), 'reason' => $this->reason, 'zone' => $this->zone, 'notes' => $this->notes,
             'created_at' => $this->created_at->toISOString(), 'updated_at' => $this->updated_at->toISOString()];
     }
 }

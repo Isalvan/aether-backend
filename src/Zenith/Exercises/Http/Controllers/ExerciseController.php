@@ -102,7 +102,11 @@ class ExerciseController
         if ($partial) {
             $rules['is_active'] = ['sometimes', 'boolean'];
         }
+        $data = $request->validate([...$rules, ...Validation::rest()], Validation::messages());
+        if (array_key_exists('rest', $data)) {
+            $data['rest'] = Validation::restValue($data['rest']);
+        }
 
-        return $request->validate($rules, Validation::messages());
+        return $data;
     }
 }

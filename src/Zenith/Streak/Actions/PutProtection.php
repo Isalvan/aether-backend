@@ -21,7 +21,10 @@ class PutProtection
             $protection = StreakProtection::query()->where('user_id', $user->id)->where('protected_date', $date)->first() ?? new StreakProtection;
             $protection->user_id = $user->id;
             $protection->protected_date = Carbon::parse($date, 'UTC');
-            $protection->fill(Arr::only($data, ['reason', 'notes']));
+            $protection->fill(Arr::only($data, ['reason', 'zone', 'notes']));
+            if ($protection->reason !== 'injury') {
+                $protection->zone = null;
+            }
             $protection->save();
             $this->compliance->execute($user->id, $date);
 

@@ -21,6 +21,18 @@ class CreateWorkoutHeader
             ?? throw ZenithException::invalid('routine_id', 'La rutina no está disponible.');
     }
 
+    /** La sesión ya registrada con ese identificador del cliente, para responder a un reintento sin duplicarla.
+     * Caller holds the account lock in a transaction.
+     */
+    public function existing(string $userId, ?string $clientId): ?Workout
+    {
+        if ($clientId === null || $clientId === '') {
+            return null;
+        }
+
+        return Workout::query()->where('user_id', $userId)->where('client_id', $clientId)->first()?->load(Workout::RELATIONS);
+    }
+
     /** @param array<string, mixed> $data */
     public function execute(string $userId, array $data, bool $completed = false, string $type = 'strength'): Workout
     {
@@ -28,6 +40,9 @@ class CreateWorkoutHeader
         $workout = new Workout(['name' => $data['name'] ?? $routine->name ?? 'Entrenamiento', 'notes' => $data['notes'] ?? null]);
         $workout->user_id = $userId;
         $workout->routine_id = $routine?->id;
+        $routineName = isset($data['routine_name']) && $data['routine_name'] !== '' ? $data['routine_name'] : null;
+        $workout->routine_name = $routineName ?? $routine?->name;
+        $workout->client_id = isset($data['client_id']) && $data['client_id'] !== '' ? $data['client_id'] : null;
         $workout->effort_scale = $this->settings->execute($userId)->getAttribute('effort_scale');
         $workout->session_type = $type;
         $this->dates->start($workout, $data['started_at'] ?? now()->toISOString(), ! $completed);

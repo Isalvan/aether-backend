@@ -18,6 +18,10 @@ class LogWorkout
     {
         return DB::transaction(function () use ($user, $data): Workout {
             User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $existing = $this->header->existing($user->id, $data['client_id'] ?? null);
+            if ($existing !== null) {
+                return $existing;
+            }
             $workout = $this->header->execute($user->id, $data, true);
             $workout = $this->save->execute($workout, $data);
             $this->clean->execute($workout);

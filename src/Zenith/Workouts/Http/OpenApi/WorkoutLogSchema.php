@@ -14,6 +14,8 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'exercises', type: 'array', items: new OA\Items(ref: '#/components/schemas/ZenithWorkoutExerciseInput'), description: 'Documento completo; ausentes se borran; orden determina posición y límite max_exercises_per_workout.'),
         new OA\Property(property: 'completed_at', type: 'string', format: 'date-time'),
         new OA\Property(property: 'routine_id', type: 'string', format: 'uuid', nullable: true),
+        new OA\Property(property: 'routine_name', type: 'string', nullable: true, maxLength: 200, description: 'Nombre de la rutina al iniciar; por defecto, el de routine_id.'),
+        new OA\Property(property: 'client_id', type: 'string', nullable: true, maxLength: 128, pattern: '^[A-Za-z0-9_-]{1,128}$', description: 'Idempotencia: si ya hay una sesión de la cuenta con este valor, se devuelve con 200 sin crear otra.'),
     ],
     description: 'Inicio y fin pasados; duración máxima max_workout_hours. No consume la sesión en curso.',
 )]

@@ -6,7 +6,7 @@ use OpenApi\Attributes as OA;
 
 #[OA\Schema(
     schema: 'ZenithExercise', type: 'object',
-    required: ['id', 'name', 'muscle_code', 'equipment_code', 'is_system', 'is_active', 'system_key', 'created_at', 'updated_at'],
+    required: ['id', 'name', 'muscle_code', 'equipment_code', 'is_system', 'is_active', 'system_key', 'rest', 'created_at', 'updated_at'],
     properties: [
         new OA\Property(property: 'id', type: 'string', format: 'uuid'),
         new OA\Property(property: 'name', type: 'string'),
@@ -15,6 +15,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'is_system', type: 'boolean'),
         new OA\Property(property: 'is_active', type: 'boolean'),
         new OA\Property(property: 'system_key', type: 'string', nullable: true, readOnly: true),
+        new OA\Property(property: 'rest', ref: '#/components/schemas/ZenithRest', nullable: true),
         new OA\Property(property: 'created_at', type: 'string', format: 'date-time', readOnly: true),
         new OA\Property(property: 'updated_at', type: 'string', format: 'date-time', readOnly: true),
     ],

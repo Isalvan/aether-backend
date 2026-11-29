@@ -53,6 +53,7 @@ class MergeWorkouts
                 'started_at' => ($a->started_at->lte($b->started_at) ? $a->started_at : $b->started_at)->toISOString(),
                 'completed_at' => (($a->completed_at?->getTimestamp() ?? 0) >= ($b->completed_at?->getTimestamp() ?? 0) ? $a->completed_at : $b->completed_at)?->toISOString(),
                 'routine_id' => $a->routine_id ?? $b->routine_id,
+                'routine_name' => $a->routine_name ?? $b->routine_name,
                 'exercises' => $exercises,
             ]);
 

@@ -23,7 +23,7 @@ it('reads an empty default plan using local today without persisting anything', 
     loginZenith($this, $user);
     $response = $this->getJson('/api/v1/zenith/plan')->assertOk()->assertExactJson(['data' => [
         'weeks_count' => 1, 'start_date' => '2026-10-14', 'manual_active_week' => null,
-        'weeks' => [array_fill(0, 7, null)], 'active_week_index' => 0, 'updated_at' => null,
+        'weeks' => [array_fill(0, 7, null)], 'deload_weeks' => [], 'active_week_index' => 0, 'updated_at' => null, 'pending' => null,
     ]]);
     expect(json_decode($response->getContent())->data->weeks[0])->toBeInstanceOf(stdClass::class)
         ->and(TrainingSchedule::query()->count())->toBe(0)->and(UserPreference::query()->whereKey($user->id)->exists())->toBeFalse();

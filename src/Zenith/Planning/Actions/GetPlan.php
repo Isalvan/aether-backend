@@ -11,6 +11,8 @@ use Zenith\Workouts\Models\Workout;
 
 class GetPlan
 {
+    public function __construct(private PlanVersions $versions) {}
+
     public function today(string $userId): string
     {
         return CarbonImmutable::now(UserPreference::forUser($userId)->timezone)->toDateString();
@@ -21,13 +23,16 @@ class GetPlan
     {
         $today = $this->today($userId);
         $date ??= $today;
+        $this->versions->promoteDue($userId, $today);
 
         return DB::transaction(function () use ($userId, $date, $today): array {
             User::query()->whereKey($userId)->sharedLock()->firstOrFail();
             $schedule = TrainingSchedule::query()->where('user_id', $userId)->where('kind', 'active')->with('days.routine')->first();
+            $plan = $schedule?->payload($date) ?? ['weeks_count' => 1, 'start_date' => $today, 'manual_active_week' => null,
+                'weeks' => [(object) array_fill(0, 7, null)], 'deload_weeks' => [], 'active_week_index' => 0, 'updated_at' => null];
 
-            return $schedule?->payload($date) ?? ['weeks_count' => 1, 'start_date' => $today, 'manual_active_week' => null,
-                'weeks' => [(object) array_fill(0, 7, null)], 'active_week_index' => 0, 'updated_at' => null];
+            // Cambio que entra en vigor un lunes futuro; hasta entonces rige el plan de arriba.
+            return $plan + ['pending' => $this->versions->pending($userId)?->payload($date)];
         });
     }
 
