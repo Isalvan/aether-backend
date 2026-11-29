@@ -45,6 +45,7 @@ const owned = async (name) => documents(await db.collection(name).where('id_prop
 const nested = async (name) => documents(await db.collection(name).doc(args.uid).collection('items').get());
 
 const settings = await db.collection('settings').doc(args.uid).get();
+const reviewConfiguration = await db.collection('review_configuration').doc(args.uid).get();
 
 const result = {
   format: 'flowt-firestore-export',
@@ -61,6 +62,8 @@ const result = {
     settings: settings.exists
       ? Object.fromEntries(Object.entries(plain(settings.data())).filter(([key]) => !/pin/i.test(key)))
       : {},
+    // Reglas categoría → cartera de la revisión asistida.
+    review_configuration: reviewConfiguration.exists ? plain(reviewConfiguration.data()) : {},
   },
 };
 

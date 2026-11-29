@@ -8,11 +8,13 @@ use Flowt\Imports\ExportReader;
 use Flowt\Imports\ImportFlowt;
 use Flowt\Imports\Models\MigrationIdMapping;
 use Flowt\Imports\Models\MigrationRun;
+use Flowt\Reviews\Models\CategoryWallet;
 use Flowt\Settings\Models\FlowtSettings;
 use Flowt\Subscriptions\Models\Subscription;
 use Flowt\Transactions\Models\FinancialAccount;
 use Flowt\Transactions\Models\Transaction;
 use Flowt\Transactions\Models\TransactionCompensation;
+use Flowt\Transactions\Models\TransactionDismissal;
 use Flowt\Transactions\TransactionCompensations;
 use Flowt\Wallets\Models\Wallet;
 use Flowt\Wallets\Models\WalletExtraApplication;
@@ -650,4 +652,61 @@ it('conserva bancos y enlaces con un id de origen que no cabe en catalog_key', f
     $bank = FinancialAccount::query()->findOrFail(importedId($user->id, 'bancos', $id));
     expect($bank->catalog_key)->toBeNull()->and($report->incidents['catalogo_banco_fuera_de_rango']['count'])->toBe(1)
         ->and(Transaction::query()->findOrFail(importedId($user->id, 'movimientos', 'cash-income'))->financial_account_id)->toBe($bank->id);
+});
+
+it('importa los datos de revisión, la Renta, los avisos descartados y las reglas categoría → cartera', function () {
+    $user = flowtUser();
+    $export = importFixture();
+    $movements = collect($export['collections']['movimientos'])->keyBy('id');
+    $movements['expense'] = [...$movements['expense'], 'es_interno' => true, 'categoria_sugerida' => 'restaurantes', 'categoria_confianza' => 'alta',
+        'renta' => 'donativo', 'renta_revisada' => true, 'review_version' => 3, 'review_protected_fields' => ['concepto', 'hucha_id', 'otro'],
+        'field_provenance' => ['categoria' => ['source' => 'automatic', 'review_id' => 'r1'], 'notas' => ['source' => 'manual']],
+        'duplicados_descartados' => ['archived-expense', 'missing']];
+    $movements['cash-income'] = [...$movements['cash-income'], 'renta' => 'no', 'renta_sugerida' => 'intereses', 'categoria_sugerida' => 'intereses',
+        'compensaciones_descartadas' => ['expense']];
+    $movements['transfer-in'] = [...$movements['transfer-in'], 'review_version' => 9];
+    $export['collections']['movimientos'] = $movements->values()->all();
+    $export['collections']['review_configuration'] = ['category_huchas' => ['restaurantes' => 'cash', 'desconocida' => 'cash', 'ocio' => 'nope']];
+    $this->paths[] = $file = importFile($export);
+    $report = app(ImportFlowt::class)->execute($user, app(ExportReader::class)->read($file));
+
+    $expense = Transaction::query()->findOrFail(importedId($user->id, 'movimientos', 'expense'));
+    expect($expense->is_internal)->toBeTrue()
+        ->and(Category::query()->findOrFail($expense->suggested_category_id)->code)->toBe('restaurantes')
+        ->and($expense->suggested_category_confidence)->toBe('alta')
+        ->and($expense->tax_kind)->toBe('donation')->and($expense->tax_reviewed_at?->toIso8601ZuluString())->toBe('2026-10-13T17:00:00Z')
+        ->and($expense->review_version)->toBe(3)
+        ->and($expense->review_protected_fields)->toBe(['concept', 'wallet_id'])
+        ->and($expense->field_provenance)->toBe(['category_id' => ['source' => 'automatic', 'source_detail' => 'flowt_import']]);
+    $income = Transaction::query()->findOrFail(importedId($user->id, 'movimientos', 'cash-income'));
+    expect($income->tax_kind)->toBe('none')->and($income->suggested_tax_kind)->toBe('interest')
+        ->and(Category::query()->findOrFail($income->suggested_category_id)->code)->toBe('intereses')
+        ->and($income->suggested_category_confidence)->toBe('baja')->and($income->is_internal)->toBeFalse();
+    expect(Transaction::query()->findOrFail(importedId($user->id, 'movimientos', 'transfer-out'))->review_version)->toBe(0);
+
+    $archived = importedId($user->id, 'movimientos', 'archived-expense');
+    expect(TransactionDismissal::query()->where('kind', 'duplicate')->get()->map(fn ($row) => [$row->transaction_id, $row->other_transaction_id])->sort()->values()->all())
+        ->toEqual(collect([[$expense->id, $archived], [$archived, $expense->id]])->sort()->values()->all())
+        ->and(TransactionDismissal::query()->where('kind', 'compensation')->sole()->only(['transaction_id', 'other_transaction_id']))
+        ->toBe(['transaction_id' => $income->id, 'other_transaction_id' => $expense->id]);
+    expect(CategoryWallet::query()->where('user_id', $user->id)->sole()->wallet_id)->toBe(importedId($user->id, 'huchas', 'cash'))
+        ->and($report->summary()['incidents']['descarte_referencia_inexistente'] ?? null)->not->toBeNull()
+        ->and($report->summary()['incidents']['regla_categoria_cartera_invalida'] ?? null)->not->toBeNull();
+
+    // Repetir no duplica descartes ni pisa una decisión tomada ya en el backend si el origen no cambió.
+    $expense->forceFill(['review_version' => 5])->save();
+    app(ImportFlowt::class)->execute($user, app(ExportReader::class)->read($file));
+    expect(TransactionDismissal::query()->count())->toBe(3)->and($expense->fresh()->review_version)->toBe(5);
+    $movements['expense'] = [...$movements['expense'], 'review_version' => 4];
+    $export['collections']['movimientos'] = $movements->values()->all();
+    $this->paths[] = $changed = importFile($export);
+    app(ImportFlowt::class)->execute($user, app(ExportReader::class)->read($changed));
+    expect($expense->fresh()->review_version)->toBe(4);
+});
+
+it('rechaza review_configuration que no sea un objeto', function () {
+    $export = importFixture();
+    $export['collections']['review_configuration'] = [1, 2];
+    $this->paths[] = $file = importFile($export);
+    expect(fn () => app(ExportReader::class)->read($file))->toThrow(InvalidArgumentException::class, 'review_configuration');
 });
