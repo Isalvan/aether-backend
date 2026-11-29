@@ -28,7 +28,7 @@ class PostTransaction
      * walletReconciliation, solo manual, admite un ajuste de un único asiento cuyo
      * valor absoluto es el importe. No habilita ajustes en el alta HTTP general.
      *
-     * @param  array{kind: string, concept: string, amount_minor: int, occurred_at?: string, category_id?: string|null, subscription_id?: string|null, financial_account_id?: string|null, notes?: string|null, suggested_tax_kind?: string|null, tax_reviewed_at?: string|null, entries: list<array{wallet_id: string, amount_minor: int, wallet_field?: string}>}  $data
+     * @param  array{kind: string, concept: string, amount_minor: int, occurred_at?: string, category_id?: string|null, subscription_id?: string|null, financial_account_id?: string|null, notes?: string|null, suggested_tax_kind?: string|null, tax_reviewed_at?: string|null, is_internal?: bool, suggested_category_id?: string|null, suggested_category_confidence?: string|null, entries: list<array{wallet_id: string, amount_minor: int, wallet_field?: string}>}  $data
      */
     public function execute(string $userId, array $data, string $source = Transaction::SOURCE_MANUAL, bool $historicalImport = false, bool $walletReconciliation = false): Transaction
     {
@@ -77,6 +77,9 @@ class PostTransaction
                 'financial_account_id' => $financialAccountId,
                 'suggested_tax_kind' => TaxKind::tryFrom($data['suggested_tax_kind'] ?? '')?->value,
                 'tax_reviewed_at' => isset($data['tax_reviewed_at']) ? Carbon::parse($data['tax_reviewed_at'])->utc() : null,
+                'is_internal' => in_array($data['kind'], [Transaction::KIND_INCOME, Transaction::KIND_EXPENSE], true) && (bool) ($data['is_internal'] ?? false),
+                'suggested_category_id' => isset($data['suggested_category_id'], $data['suggested_category_confidence']) ? $data['suggested_category_id'] : null,
+                'suggested_category_confidence' => isset($data['suggested_category_id'], $data['suggested_category_confidence']) ? $data['suggested_category_confidence'] : null,
                 'source' => $source, 'posted_at' => now()->utc(),
             ]);
             foreach ($entries as $entry) {

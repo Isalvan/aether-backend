@@ -101,14 +101,16 @@ it('desconecta de forma idempotente y elimina el token sin eliminar los recibos'
     $this->getJson('/api/v1/flowt/mail/emails/'.$email->id)->assertOk();
 });
 
-it('filtra correos propios y devuelve el cuerpo solo en el detalle', function () {
+it('filtra correos propios y devuelve el cuerpo en el detalle o con include=body', function () {
     $email = mailRecord($this->owner);
     mailRecord(flowtUser(), ['status' => 'failed']);
     $this->getJson('/api/v1/flowt/mail/emails?status=needs_review')->assertOk()->assertJsonCount(1, 'data')
         ->assertJsonPath('data.0.id', $email->id)->assertJsonMissingPath('data.0.body');
     $this->getJson('/api/v1/flowt/mail/emails?status=processed')->assertOk()->assertJsonCount(0, 'data');
     $this->getJson('/api/v1/flowt/mail/emails/'.$email->id)->assertOk()->assertJsonPath('data.body', $email->body);
+    $this->getJson('/api/v1/flowt/mail/emails?status=needs_review&include=body')->assertOk()->assertJsonPath('data.0.body', $email->body);
     $this->getJson('/api/v1/flowt/mail/emails?status=inventado')->assertUnprocessable();
+    $this->getJson('/api/v1/flowt/mail/emails?include=extracted_movements')->assertUnprocessable();
 });
 
 it('aprueba con correcciones una sola vez y no exige conservar el importe original', function () {

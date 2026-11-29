@@ -3,10 +3,12 @@
 namespace Flowt\Transactions\Models;
 
 use Flowt\Categories\Models\Category;
+use Flowt\Receipts\Models\Receipt;
 use Flowt\Subscriptions\Models\Subscription;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 use LogicException;
 use Platform\System\Traits\HasUuidV7;
@@ -35,6 +37,9 @@ use Platform\System\Traits\HasUuidV7;
  * @property int $review_version
  * @property list<string> $review_protected_fields
  * @property array<string, array<string, string>> $field_provenance
+ * @property bool $is_internal
+ * @property string|null $suggested_category_id
+ * @property string|null $suggested_category_confidence
  * @property Carbon $created_at
  * @property Carbon $updated_at
  * @property Carbon|null $posted_at
@@ -65,6 +70,7 @@ class Transaction extends Model
         'category_id', 'subscription_id', 'financial_account_id', 'original_concept', 'source', 'notes', 'posted_at',
         'tax_kind', 'suggested_tax_kind', 'tax_reviewed_at',
         'review_version', 'review_protected_fields', 'field_provenance',
+        'is_internal', 'suggested_category_id', 'suggested_category_confidence',
     ];
 
     protected static function booted(): void
@@ -96,6 +102,7 @@ class Transaction extends Model
             'review_version' => 'integer',
             'review_protected_fields' => 'array',
             'field_provenance' => 'array',
+            'is_internal' => 'boolean',
         ];
     }
 
@@ -150,5 +157,23 @@ class Transaction extends Model
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class)->withTrashed();
+    }
+
+    /** @return BelongsTo<Category, $this> */
+    public function suggestedCategory(): BelongsTo
+    {
+        return $this->belongsTo(Category::class, 'suggested_category_id')->withTrashed();
+    }
+
+    /** @return HasOne<Receipt, $this> */
+    public function receipt(): HasOne
+    {
+        return $this->hasOne(Receipt::class);
+    }
+
+    /** @return HasMany<TransactionDismissal, $this> */
+    public function dismissals(): HasMany
+    {
+        return $this->hasMany(TransactionDismissal::class);
     }
 }

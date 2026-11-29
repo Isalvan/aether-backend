@@ -66,7 +66,7 @@ class TransactionController
             'page' => ['sometimes', 'integer', 'min:1'], 'per_page' => ['sometimes', 'integer', 'min:1', 'max:500'],
         ]);
         $userId = (string) $request->user()->getAuthIdentifier();
-        $query = Transaction::query()->where('user_id', $userId)->with(['entries.wallet', 'category', 'subscription', 'financialAccount']);
+        $query = Transaction::query()->where('user_id', $userId)->with(TransactionResource::RELATIONS);
         if (isset($data['financial_account_id'])) {
             $data['financial_account_id'] === 'none' ? $query->whereNull('financial_account_id') : $query->where('financial_account_id', strtolower($data['financial_account_id']));
         }
@@ -157,7 +157,7 @@ class TransactionController
     public function show(Request $request, string $transaction): JsonResponse
     {
         $model = Transaction::query()->where('user_id', $request->user()->getAuthIdentifier())
-            ->whereKey($transaction)->with(['entries.wallet', 'category', 'subscription', 'financialAccount'])->first();
+            ->whereKey($transaction)->with(TransactionResource::RELATIONS)->first();
 
         return $model === null ? $this->notFound() : response()->json(['data' => TransactionResource::make($model)]);
     }
@@ -189,7 +189,7 @@ class TransactionController
         } catch (TransactionRejected $exception) {
             return $this->rejected($exception);
         }
-        /** @var array{concept?: string, category_id?: string|null, subscription_id?: string|null, financial_account_id?: string|null, notes?: string|null, occurred_at?: string, tax_kind?: string|null} $data */
+        /** @var array{concept?: string, category_id?: string|null, subscription_id?: string|null, financial_account_id?: string|null, notes?: string|null, occurred_at?: string, tax_kind?: string|null, is_internal?: bool} $data */
         $data = $request->validate(TransactionInput::updateRules($request));
         if (isset($data['concept'])) {
             $data['concept'] = trim($data['concept']);

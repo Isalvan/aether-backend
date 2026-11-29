@@ -10,7 +10,7 @@ interface BankEmailParser
      * tax_kind es la propuesta de la marca «Renta» (un TaxKind o none); opcional.
      *
      * @param  list<array{id: string, label: string, kind: string}>  $categories
-     * @return list<array{kind: string, amount: string, currency: string, date: string, description: string, confidence: int, category_id?: string|null, cash_withdrawal?: bool, tax_kind?: string}>
+     * @return list<array{kind: string, amount: string, currency: string, date: string, description: string, confidence: int, category_id?: string|null, category_confidence?: string, cash_withdrawal?: bool, tax_kind?: string}>
      */
     public function parse(string $text, string $receivedDate, string $apiKey, string $model, array $categories): array;
 }
