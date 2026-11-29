@@ -4,6 +4,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Zenith\Planning\Models\PlanVersion;
 use Zenith\Planning\Models\TrainingSchedule;
+use Zenith\Push\Models\PushSubscription;
 use Zenith\Routines\Models\Routine;
 use Zenith\Streak\Models\StreakProtection;
 use Zenith\Workouts\Models\Workout;
@@ -103,4 +104,23 @@ it('imports the rest timer push setting and the achievement levels already celeb
     $this->putJson('/api/v1/zenith/achievements/seen', ['seen' => ['constancia' => 6, 'volumen' => 2]])->assertOk();
     runZenithImport($this, $user, $export, ['--weight-unit' => 'kg']);
     $this->getJson('/api/v1/zenith/achievements/seen')->assertExactJson(['data' => ['seen' => ['constancia' => 6, 'volumen' => 2]]]);
+});
+
+it('imports the push devices so they keep working without subscribing again', function () {
+    $user = zenithUser();
+    $export = zenithImportExport(false);
+    $keys = ['p256dh' => 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', 'auth' => 'BTBZMqHH6r4Tts7J_aSIgg'];
+    $export['collections']['push_devices'] = [
+        ['id' => 'device-a', 'endpoint' => 'https://push.example.net/send/a', 'keys' => $keys, 'userAgent' => 'Navegador sintético'],
+        ['id' => 'device-b', 'endpoint' => 'http://push.example.net/send/b', 'keys' => $keys],
+        ['id' => 'device-c', 'endpoint' => 'https://push.example.net/send/c', 'keys' => ['p256dh' => 'AAAA', 'auth' => $keys['auth']]],
+    ];
+    $report = runZenithImport($this, $user, $export, ['--weight-unit' => 'kg']);
+    expect(json_encode($report, JSON_UNESCAPED_UNICODE))->toContain('dispositivo push no válido')->not->toContain('BTBZMqHH6r4Tts7J_aSIgg');
+    $device = PushSubscription::query()->sole();
+    expect($device->user_id)->toBe($user->id)->and($device->endpoint)->toBe('https://push.example.net/send/a')
+        ->and($device->user_agent)->toBe('Navegador sintético')->and($device->auth)->toBe($keys['auth']);
+    // Importing again does not duplicate it.
+    runZenithImport($this, $user, $export, ['--weight-unit' => 'kg']);
+    expect(PushSubscription::query()->count())->toBe(1);
 });

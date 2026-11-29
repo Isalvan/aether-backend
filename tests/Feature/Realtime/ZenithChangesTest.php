@@ -1,6 +1,6 @@
 <?php
 
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Event;
 use Platform\Realtime\Events\ResourceChanged;
@@ -8,7 +8,8 @@ use Platform\Realtime\Events\ResourceChanged;
 require_once __DIR__.'/../Zenith/Fixtures.php';
 require_once __DIR__.'/../Zenith/ImportFixtures.php';
 
-uses(DatabaseMigrations::class);
+// RefreshDatabase: los datos de Zenith impiden deshacer las migraciones al final de cada prueba.
+uses(RefreshDatabase::class);
 
 beforeEach(function () {
     $this->user = zenithUser();

@@ -31,6 +31,10 @@ class NotifyZenithChanges
         $resource = '*';
         if (array_slice($segments, 0, 3) === ['api', 'v1', 'zenith'] && isset($segments[3])) {
             $resource = str_replace('-', '_', $segments[3]);
+            if ($resource === 'push') {
+                // Dispositivos y alarmas de descanso: no cambian datos que muestre la aplicación.
+                return $response;
+            }
         } elseif ($request->isJson() && $request->input('method') !== 'tools/call') {
             // JSON-RPC del MCP: solo las llamadas a herramientas pueden escribir.
             return $response;

@@ -26,7 +26,20 @@ class UserSettings extends Model
 
     protected function casts(): array
     {
-        return ['height_cm' => 'float', 'target_weight_kg' => 'float', 'internal_reminders_enabled' => 'boolean', 'rest_push_enabled' => 'boolean', 'achievements_seen' => 'array'];
+        return ['height_cm' => 'float', 'target_weight_kg' => 'float', 'internal_reminders_enabled' => 'boolean', 'rest_push_enabled' => 'boolean'];
+    }
+
+    /**
+     * Objeto JSON (también vacío, {}), nunca lista.
+     *
+     * @return Attribute<array<string, int>|null, array<string, int>|null>
+     */
+    protected function achievementsSeen(): Attribute
+    {
+        return Attribute::make(
+            get: static fn (?string $value): ?array => $value === null ? null : (array) json_decode($value, true, 4, JSON_THROW_ON_ERROR),
+            set: static fn (?array $value): ?string => $value === null ? null : json_encode((object) $value, JSON_THROW_ON_ERROR),
+        );
     }
 
     /** @return Attribute<list<int>|null, string|null> */

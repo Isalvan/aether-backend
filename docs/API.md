@@ -4745,6 +4745,25 @@ La aplicación calcula sus logros y guarda el nivel que ya ha celebrado de cada 
 
 ---
 
+### Endpoints de notificaciones push (`/api/v1/zenith/push`)
+
+Web Push estándar (cifrado `aes128gcm` y VAPID), igual que el Worker de la aplicación original. Con las mismas claves VAPID (`ZENITH_VAPID_PUBLIC_KEY`, `ZENITH_VAPID_PRIVATE_KEY`, `ZENITH_VAPID_SUBJECT`) siguen valiendo las suscripciones que ya tenían los navegadores. Sin claves, el push queda desactivado. Estas rutas no emiten `resource.changed`.
+
+- `GET /api/v1/zenith/push/config`: `{"data": {"enabled": true, "vapid_public_key": "B…", "devices_count": 1}}`. Con el push desactivado, `enabled` es `false` y `vapid_public_key` es `null`.
+- `PUT /api/v1/zenith/push/subscriptions`: da de alta o renueva el dispositivo con el resultado de `PushSubscription.toJSON()`:
+  - Cuerpo: `endpoint` (https, hasta 2000 caracteres), `keys.p256dh` (punto P-256 en base64url), `keys.auth` (base64url, de 16 a 50 caracteres) y `user_agent` (opcional; se guardan los primeros 300 caracteres).
+  - El endpoint identifica el dispositivo. Si estaba en otra cuenta (otro usuario en el mismo navegador), pasa a la actual.
+  - Hasta 20 dispositivos por cuenta; uno más responde HTTP 422 en `endpoint`.
+  - Responde HTTP 200 con `{"data": {"id", "user_agent", "created_at", "updated_at"}}`. Las claves y el endpoint nunca se devuelven.
+- `DELETE /api/v1/zenith/push/subscriptions`: cuerpo `{"endpoint": "https://…"}`. Responde HTTP 204, también si no existía.
+- `POST /api/v1/zenith/push/test`: envía «Prueba de Zenith» a todos los dispositivos y responde `{"data": {"sent": 1, "failed": 0, "removed": 0}}`. Los dispositivos que el servicio push da por desaparecidos (404 o 410) se borran y cuentan en `removed`. Con el push desactivado responde HTTP 503.
+- `PUT /api/v1/zenith/push/rest`: programa el aviso de fin de descanso, que sustituye al pendiente.
+  - Cuerpo: `fire_at` (fecha y hora entre 5 segundos y 15 minutos desde ahora), `exercise_name` (opcional, hasta 120 caracteres) y `target_seconds` (opcional, de 0 a 900).
+  - Responde `{"data": {"scheduled": true, "fire_at": "…"}}`.
+  - El proceso `zenith:push:rest-alarms` (servicio `push-alarms`) lo envía en cuanto vence: «Descanso terminado», con el cuerpo «Press banca · 1:30 — a por la siguiente serie» o «A por la siguiente serie».
+- `DELETE /api/v1/zenith/push/rest`: cancela el aviso pendiente. Responde HTTP 204.
+- Recordatorio diario: `zenith:push:reminders` se ejecuta cada 5 minutos. Envía «Hora de entrenar» a los dispositivos con `internal_reminders_enabled`, en los días `reminder_days` (con `null`, todos) y dentro de los 10 minutos siguientes a `reminder_time` en la zona horaria de la cuenta. Se envía una vez al día, con las mismas reglas que el Worker original.
+
 ## Automation
 
 Módulo de reglas y ejecuciones de automatización de la cuenta autenticada (Fase 9.2 y 9.3, ADR-0014). Todos los endpoints se encuentran bajo el prefijo `/api/v1/automation` (`routes/automation.php`).
