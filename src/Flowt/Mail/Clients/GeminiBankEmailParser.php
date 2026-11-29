@@ -31,7 +31,11 @@ description: concepto explícito breve, máximo 100 caracteres. confidence: ente
 90-100 solo con operación inequívoca, 50-89 dudosa, 0-49 inferencia débil. Si no hay movimiento devuelve [].
 La confianza mide si el dinero se movió, no para qué: un Bizum o transferencia saliente completado con importe
 en EUR y destinatario explícitos es 90-100 aunque no diga el propósito.
-category_id: UUID del catálogo o null. Es solo sugerencia; no asignes por un descriptor genérico ni inventes UUID.
+category_id: UUID del catálogo o null. Es solo sugerencia para que el usuario la confirme; no inventes UUID.
+category_confidence (independiente de confidence): alta con comercio reconocible o propósito explícito, media con
+propósito plausible y poco detalle, baja si el propósito no está claro. Un Bizum o transferencia entrante con solo un
+nombre: la categoría de otros ingresos y baja. Un descriptor genérico de Google o PayPal no identifica el servicio:
+categoría amplia y baja. Un nombre de banco no es un comercio. «Comida» a secas es ambiguo: baja.
 Reintegro en cajero: un "reintegro", "retirada de efectivo" o "disposición de efectivo" completado en un cajero
 (también "Ha autorizado una operación ... en CAJERO ...") es dinero que pasa a la cartera de Efectivo, no un gasto:
 devuélvelo como kind expense con cash_withdrawal true, category_id null y como description el cajero o, si no
@@ -47,6 +51,7 @@ PROMPT;
                     'amount' => ['type' => 'STRING'], 'currency' => ['type' => 'STRING', 'enum' => ['EUR']],
                     'date' => ['type' => 'STRING', 'description' => 'ISO 8601: YYYY-MM-DD, o YYYY-MM-DDTHH:MM:SS con su desfase UTC si se indica la hora.'], 'description' => ['type' => 'STRING'],
                     'confidence' => ['type' => 'INTEGER'], 'category_id' => ['type' => 'STRING', 'nullable' => true],
+                    'category_confidence' => ['type' => 'STRING', 'enum' => ['alta', 'media', 'baja']],
                     'cash_withdrawal' => ['type' => 'BOOLEAN'],
                     'tax_kind' => ['type' => 'STRING', 'enum' => [...TaxKind::values(), TaxKind::NONE]],
                 ],

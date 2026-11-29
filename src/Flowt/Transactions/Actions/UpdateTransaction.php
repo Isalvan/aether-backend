@@ -4,10 +4,12 @@ namespace Flowt\Transactions\Actions;
 
 use Flowt\Penalties\Models\PenaltyTransaction;
 use Flowt\Subscriptions\TransactionSubscription;
+use Flowt\Transactions\Exceptions\InternalNotApplicable;
 use Flowt\Transactions\Exceptions\TaxKindNotApplicable;
 use Flowt\Transactions\Exceptions\TransactionHasPenalty;
 use Flowt\Transactions\Exceptions\TransactionNotPosted;
 use Flowt\Transactions\Exceptions\TransactionVoided;
+use Flowt\Transactions\Http\TransactionResource;
 use Flowt\Transactions\Models\Transaction;
 use Flowt\Transactions\TransactionChanges;
 use Flowt\Transactions\TransactionFinancialAccount;
@@ -33,7 +35,7 @@ class UpdateTransaction
         });
     }
 
-    /** @param array{concept?: string, category_id?: string|null, subscription_id?: string|null, financial_account_id?: string|null, notes?: string|null, occurred_at?: string, tax_kind?: string|null} $data */
+    /** @param array{concept?: string, category_id?: string|null, subscription_id?: string|null, financial_account_id?: string|null, notes?: string|null, occurred_at?: string, tax_kind?: string|null, is_internal?: bool} $data */
     public function execute(string $userId, string $transactionId, array $data): ?Transaction
     {
         return DB::transaction(function () use ($userId, $transactionId, $data): ?Transaction {
@@ -60,6 +62,12 @@ class UpdateTransaction
                 }
                 $transaction->tax_kind = $data['tax_kind'];
             }
+            if (array_key_exists('is_internal', $data)) {
+                if ((bool) $data['is_internal'] && ! in_array($transaction->kind, [Transaction::KIND_INCOME, Transaction::KIND_EXPENSE], true)) {
+                    throw new InternalNotApplicable;
+                }
+                $transaction->is_internal = (bool) $data['is_internal'];
+            }
             if (array_key_exists('notes', $data)) {
                 $transaction->notes = $data['notes'];
             }
@@ -79,7 +87,7 @@ class UpdateTransaction
 
             app(TransactionChanges::class)->execute($transaction, 'updated', $previousBankId);
 
-            return $transaction->load(['entries.wallet', 'category', 'subscription', 'financialAccount']);
+            return $transaction->load(TransactionResource::RELATIONS);
         });
     }
 }
