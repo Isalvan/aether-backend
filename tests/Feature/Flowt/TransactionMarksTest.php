@@ -68,7 +68,8 @@ it('descarta duplicados en las dos direcciones de forma idempotente', function (
     expect(TransactionDismissal::query()->count())->toBe(2);
     $this->postJson('/api/v1/flowt/transactions/'.$a->id.'/duplicates/'.$a->id.'/dismiss')->assertUnprocessable();
 
-    $foreign = flowtPosted(flowtUser(), 'expense', 999, [flowtWallet(flowtUser())->id => -999]);
+    $stranger = flowtUser();
+    $foreign = flowtPosted($stranger, 'expense', 999, [flowtWallet($stranger)->id => -999]);
     $this->postJson('/api/v1/flowt/transactions/'.$a->id.'/duplicates/'.$foreign->id.'/dismiss')->assertNotFound();
 });
 
@@ -79,11 +80,16 @@ it('descarta propuestas de compensación de un ingreso y guarda como mucho 200',
     $this->getJson('/api/v1/flowt/transactions/'.$income->id)->assertJsonPath('data.dismissed_compensation_ids', [$expense->id]);
     $this->postJson('/api/v1/flowt/transactions/'.$expense->id.'/compensation-proposals/'.$income->id.'/dismiss')->assertUnprocessable()->assertJsonValidationErrors('transaction');
 
-    $others = collect(range(1, 200))->map(fn () => flowtPosted($this->owner, 'expense', 100, [$this->wallet->id => -100]));
-    TransactionDismissal::query()->update(['created_at' => now()->subDay()]);
-    foreach ($others as $other) {
-        $this->postJson('/api/v1/flowt/transactions/'.$income->id.'/compensation-proposals/'.$other->id.'/dismiss')->assertNoContent();
+    // La más antigua sale cuando entra la número 201.
+    TransactionDismissal::query()->update(['created_at' => now()->subDays(2)]);
+    foreach (range(1, 199) as $n) {
+        TransactionDismissal::query()->create([
+            'user_id' => $this->owner->id, 'kind' => 'compensation', 'transaction_id' => $income->id,
+            'other_transaction_id' => flowtPosted($this->owner, 'expense', 100, [$this->wallet->id => -100])->id,
+        ])->forceFill(['created_at' => now()->subDay()])->save();
     }
+    $newest = flowtPosted($this->owner, 'expense', 100, [$this->wallet->id => -100]);
+    $this->postJson('/api/v1/flowt/transactions/'.$income->id.'/compensation-proposals/'.$newest->id.'/dismiss')->assertNoContent();
     $ids = $this->getJson('/api/v1/flowt/transactions/'.$income->id)->json('data.dismissed_compensation_ids');
-    expect($ids)->toHaveCount(200)->not->toContain($expense->id);
+    expect($ids)->toHaveCount(200)->not->toContain($expense->id)->and(end($ids))->toBe($newest->id);
 });
