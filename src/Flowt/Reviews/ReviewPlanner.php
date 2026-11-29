@@ -231,7 +231,7 @@ class ReviewPlanner
             'name' => trim($data['name']), 'total_amount_minor' => $data['amount_minor'], 'frequency' => 'monthly',
             'start_date' => $anchor, 'payment_day' => $data['day'], 'currency' => $transaction->currency,
             'category' => in_array($code, Subscription::CATEGORIES, true) ? $code : 'otros', 'wallet_id' => $walletId,
-        ], array_values($ids)];
+        ], $ids];
     }
 
     private static function localDate(mixed $value, string $timezone): string

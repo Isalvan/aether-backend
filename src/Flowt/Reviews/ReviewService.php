@@ -230,7 +230,7 @@ class ReviewService
                 'financial_guard' => self::guard($transaction),
                 'created_subscription_id' => $subscriptionId, 'subscription_evidence' => $proposal['new_subscription'] ?? null,
                 'reason' => $plan['explanation'], 'evidence' => $plan['evidence'],
-                'evidence_versions' => $touched->except($transaction->id)->map(fn (Transaction $model): int => $model->review_version - 1)->all(),
+                'evidence_versions' => $touched->except([$transaction->id])->map(fn (Transaction $model): int => $model->review_version - 1)->all(),
                 'prompt_version' => ReviewHistory::PROMPT_VERSION, 'result' => $result,
             ]);
             $this->notify($user->id, 'review_jobs', [$job->id]);
