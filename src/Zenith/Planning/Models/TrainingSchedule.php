@@ -61,7 +61,7 @@ class TrainingSchedule extends Model
     /** @return list<int> */
     public function deloadWeeks(): array
     {
-        return array_values(array_filter($this->deload_weeks ?? [], fn (mixed $week): bool => is_int($week) && $week < $this->weeks_count));
+        return array_values(array_filter($this->deload_weeks ?? [], fn (int $week): bool => $week < $this->weeks_count));
     }
 
     /** Copia del plan para el historial de versiones (mismas claves que el cuerpo de PUT /plan).
