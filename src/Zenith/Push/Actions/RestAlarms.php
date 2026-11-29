@@ -3,6 +3,7 @@
 namespace Zenith\Push\Actions;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 use Zenith\Push\Models\RestAlarm;
@@ -16,7 +17,7 @@ class RestAlarms
     {
         $alarm = RestAlarm::query()->find($userId) ?? new RestAlarm;
         $alarm->user_id = $userId;
-        $alarm->fire_at = $fireAt->utc();
+        $alarm->fire_at = Carbon::instance($fireAt->utc());
         $alarm->exercise_name = mb_substr(trim($exerciseName), 0, 120);
         $alarm->target_seconds = $targetSeconds;
         $alarm->save();
