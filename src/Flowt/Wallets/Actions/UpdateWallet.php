@@ -32,6 +32,10 @@ class UpdateWallet
             if (! $historicalImport && ! $wallet->is_active && $this->debts->involves($user->id, $wallet->id)) {
                 throw WalletException::field('is_active', 'Hay que saldar la deuda entre carteras antes de archivarla.');
             }
+            // Restaurar una principal archivada no destrona a la actual: eso sigue siendo un conflicto.
+            if (! $historicalImport && ($wasActive || ! $wallet->is_active || $wallet->isDirty('wallet_type'))) {
+                $this->mutation->takeOverUniqueRoles($wallet, $wallets);
+            }
             $this->mutation->validate($wallet, $wallets, $historicalImport);
             if (! $historicalImport && ! $wasActive && $wallet->is_active) {
                 $wallet->sort_order = ($wallets->max('sort_order') ?? -1) + 1;

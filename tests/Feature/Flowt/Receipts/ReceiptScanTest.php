@@ -57,7 +57,11 @@ it('lee el ticket, sanea importes y categoría y no guarda nada', function () {
         ->assertJsonPath('data.lines.1.amount_minor', 1201)->assertJsonPath('data.lines.2.amount_minor', -50)
         ->assertJsonPath('data.lines_total_minor', 1745)->assertJsonPath('data.difference_minor', 600)
         ->assertJsonPath('data.balanced', false)->assertJsonPath('data.category.id', $this->category->id)
-        ->assertJsonPath('data.match', null);
+        ->assertJsonPath('data.category.code', null)->assertJsonPath('data.match', null);
+
+    $food = Category::query()->whereNull('user_id')->where('code', 'alimentacion')->sole();
+    geminiReturns(ticketFromModel(['category_id' => $food->id]));
+    scanTicket($this)->assertOk()->assertJsonPath('data.category.code', 'alimentacion');
 
     Http::assertSent(fn (HttpRequest $request): bool => $request->hasHeader('x-goog-api-key', 'clave-sintetica')
         && str_contains($request->url(), 'gemini-3.5-flash:generateContent')

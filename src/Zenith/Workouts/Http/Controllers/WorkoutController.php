@@ -17,6 +17,7 @@ use Zenith\Workouts\Actions\GetCurrentWorkout;
 use Zenith\Workouts\Actions\GetWorkout;
 use Zenith\Workouts\Actions\ListWorkouts;
 use Zenith\Workouts\Actions\LogWorkout;
+use Zenith\Workouts\Actions\MergeWorkouts;
 use Zenith\Workouts\Actions\ReplaceWorkout;
 use Zenith\Workouts\Actions\SaveCardioWorkout;
 use Zenith\Workouts\Actions\StartWorkout;
@@ -132,6 +133,37 @@ class WorkoutController
         $user = $request->user();
 
         return $this->respond(fn () => $this->created($action->execute($user, $data)));
+    }
+
+    #[OA\Post(path: '/api/v1/zenith/workouts/merge', operationId: 'zenithWorkoutsMerge', summary: 'Fusionar dos entrenamientos de fuerza terminados',
+        description: 'Crea un entrenamiento nuevo con los ejercicios de los dos agrupados y sus series alineadas por orden; si en una posición las dos series son distintas se queda la de más volumen (empate: la del primero). Empieza en el inicio más temprano y termina en el fin más tardío. Con delete_originals los originales se borran en la misma transacción.',
+        tags: ['Zenith entrenamientos'], security: [['sessionCookie' => []]],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(type: 'object', required: ['workout_ids'], properties: [
+            new OA\Property(property: 'workout_ids', type: 'array', minItems: 2, maxItems: 2, items: new OA\Items(type: 'string', format: 'uuid')),
+            new OA\Property(property: 'versions', type: 'object', description: 'Versión esperada de cada original, por identificador', additionalProperties: new OA\AdditionalProperties(type: 'integer')),
+            new OA\Property(property: 'name', type: 'string', maxLength: 200), new OA\Property(property: 'notes', type: 'string', maxLength: 5000, nullable: true),
+            new OA\Property(property: 'delete_originals', type: 'boolean', default: false),
+        ])),
+        responses: [new OA\Response(response: 201, description: 'Entrenamiento fusionado', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ZenithWorkout'), new OA\Property(property: 'meta', type: 'object', properties: [new OA\Property(property: 'conflicts', type: 'integer'), new OA\Property(property: 'deleted', type: 'array', items: new OA\Items(type: 'string', format: 'uuid'))])])), new OA\Response(response: 404, description: 'Entrenamiento no encontrado'), new OA\Response(response: 409, description: 'Versión distinta'), new OA\Response(response: 422, description: 'Validación o entrenamientos no fusionables'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith')])]
+    public function merge(Request $request, MergeWorkouts $action): JsonResponse|Response
+    {
+        $data = $request->validate([
+            'workout_ids' => ['required', 'array', 'list', 'size:2'], 'workout_ids.*' => ['required', 'uuid', 'distinct:ignore_case'],
+            'versions' => ['sometimes', 'array'], 'versions.*' => [Validation::integer(), 'integer', 'min:1'],
+            'name' => ['sometimes', 'string', 'min:1', 'max:200'], 'notes' => ['sometimes', 'nullable', 'string', 'max:'.MergeWorkouts::MAX_NOTES],
+            'delete_originals' => ['sometimes', 'boolean'],
+        ], Validation::messages());
+        /** @var User $user */
+        $user = $request->user();
+        $ids = array_map('strtolower', $data['workout_ids']);
+        $versions = array_change_key_case($data['versions'] ?? []);
+
+        return $this->respond(function () use ($action, $user, $ids, $versions, $data): JsonResponse {
+            $result = $action->execute($user, [$ids[0], $ids[1]], $versions, isset($data['name']) ? trim($data['name']) : null,
+                array_key_exists('notes', $data) ? $data['notes'] : null, (bool) ($data['delete_originals'] ?? false));
+
+            return response()->json(['data' => $result['workout']->payload(), 'meta' => ['conflicts' => $result['conflicts'], 'deleted' => $result['deleted']]], 201);
+        });
     }
 
     #[OA\Post(path: '/api/v1/zenith/workouts/cardio', operationId: 'zenithWorkoutsCardioStore', tags: ['Zenith entrenamientos'], security: [['sessionCookie' => []]], requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/ZenithCardioCreate')), responses: [new OA\Response(response: 201, description: 'Cardio registrado', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ZenithWorkout')])), new OA\Response(response: 200, description: 'Ya registrado con ese client_id; se devuelve sin cambios', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ZenithWorkout')])), new OA\Response(response: 422, description: 'Validación'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith')])]

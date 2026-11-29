@@ -73,16 +73,21 @@ class PostMailMovements
             if ($wallet === null) {
                 throw new MailReviewRequired('Configura una cartera principal activa en la divisa del movimiento.');
             }
-            $categoryId = $movement['category_id'] ?? null;
-            if (! $manual && $categoryId !== null) {
-                $category = Category::query()->visibleTo($email->user_id)->whereKey($categoryId)->first();
+            // Lo que elige el usuario al aprobar es su categoría; lo que propone el lector queda como sugerencia
+            // para confirmar, igual que en Flowt, y nunca ocupa category_id.
+            $categoryId = $manual ? ($movement['category_id'] ?? null) : null;
+            $suggestedId = $manual ? null : ($movement['category_id'] ?? null);
+            if ($suggestedId !== null) {
+                $category = Category::query()->visibleTo($email->user_id)->whereKey($suggestedId)->first();
                 if ($category === null || ! $category->appliesTo($movement['kind'])) {
-                    $categoryId = null;
+                    $suggestedId = null;
                 }
             }
             $transaction = $this->post->execute($email->user_id, [
                 'kind' => $movement['kind'], 'concept' => $movement['concept'], 'amount_minor' => $movement['amount_minor'],
                 'occurred_at' => $movement['occurred_at'], 'category_id' => $categoryId,
+                'suggested_category_id' => $suggestedId,
+                'suggested_category_confidence' => $suggestedId === null ? null : ($movement['category_confidence'] ?? 'baja'),
                 'subscription_id' => $subscription?->id,
                 'suggested_tax_kind' => $movement['suggested_tax_kind'] ?? null,
                 'tax_reviewed_at' => ($movement['tax_reviewed'] ?? false) === true ? now()->utc()->toISOString() : null,

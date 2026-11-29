@@ -17,10 +17,11 @@ use Platform\System\Http\Pagination;
 class BankEmailController
 {
     #[OA\Get(
-        path: '/api/v1/flowt/mail/emails', operationId: 'flowtMailEmailIndex', summary: 'Listar correos propios sin cuerpos, ordenados por alta descendente',
+        path: '/api/v1/flowt/mail/emails', operationId: 'flowtMailEmailIndex', summary: 'Listar correos propios, sin cuerpos salvo include=body, ordenados por alta descendente',
         security: [['sessionCookie' => []]], tags: ['Flowt · Correos'],
         parameters: [
             new OA\Parameter(name: 'status', in: 'query', schema: new OA\Schema(type: 'string', enum: ['pending', 'processing', 'processed', 'failed', 'needs_review', 'discarded'])),
+            new OA\Parameter(name: 'include', in: 'query', description: 'body añade el cuerpo de cada correo, como en el detalle', schema: new OA\Schema(type: 'string', enum: ['body'])),
             new OA\Parameter(name: 'page', in: 'query', schema: new OA\Schema(type: 'integer', minimum: 1)),
             new OA\Parameter(name: 'per_page', in: 'query', schema: new OA\Schema(type: 'integer', minimum: 1, maximum: 100, default: 25)),
         ],
@@ -28,14 +29,15 @@ class BankEmailController
     )]
     public function index(Request $request): JsonResponse
     {
-        $data = $request->validate(['status' => ['sometimes', 'string', Rule::in(BankEmail::STATUSES)], 'page' => ['sometimes', 'integer', 'min:1'], 'per_page' => Pagination::perPageRules()]);
+        $data = $request->validate(['status' => ['sometimes', 'string', Rule::in(BankEmail::STATUSES)], 'include' => ['sometimes', 'string', 'in:body'], 'page' => ['sometimes', 'integer', 'min:1'], 'per_page' => Pagination::perPageRules()]);
+        $body = ($data['include'] ?? null) === 'body';
         $query = BankEmail::query()->where('user_id', $request->user()->getAuthIdentifier());
         if (isset($data['status'])) {
             $query->where('status', $data['status']);
         }
         $page = $query->orderByDesc('created_at')->orderByDesc('id')->paginate(Pagination::perPage($request));
 
-        return response()->json(['data' => $page->getCollection()->map(fn (BankEmail $email): array => MailResource::email($email))->all(), 'meta' => Pagination::meta($page)])->header('Cache-Control', 'no-store');
+        return response()->json(['data' => $page->getCollection()->map(fn (BankEmail $email): array => [...MailResource::email($email), ...($body ? ['body' => $email->body] : [])])->all(), 'meta' => Pagination::meta($page)])->header('Cache-Control', 'no-store');
     }
 
     #[OA\Get(

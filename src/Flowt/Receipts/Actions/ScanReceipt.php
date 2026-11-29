@@ -38,6 +38,9 @@ class ScanReceipt
         );
         $today = now(UserPreference::forUser($userId)->timezone)->toDateString();
         $scan = $this->sanitize->execute($raw, $today, $categories);
+        if ($scan['category'] !== null) {
+            $scan['category']['code'] = Category::query()->whereKey($scan['category']['id'])->value('code');
+        }
         $match = $this->match->execute($userId, $scan['merchant'], $scan['date'], $scan['total_minor'], $scan['currency']);
 
         return [...$scan, 'match' => $match === null ? null : self::summary($match)];
