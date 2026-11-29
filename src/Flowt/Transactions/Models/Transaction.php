@@ -32,6 +32,9 @@ use Platform\System\Traits\HasUuidV7;
  * @property string|null $tax_kind
  * @property string|null $suggested_tax_kind
  * @property Carbon|null $tax_reviewed_at
+ * @property int $review_version
+ * @property list<string> $review_protected_fields
+ * @property array<string, array<string, string>> $field_provenance
  * @property Carbon $created_at
  * @property Carbon $updated_at
  * @property Carbon|null $posted_at
@@ -61,6 +64,7 @@ class Transaction extends Model
         'user_id', 'kind', 'status', 'concept', 'amount_minor', 'currency', 'occurred_at',
         'category_id', 'subscription_id', 'financial_account_id', 'original_concept', 'source', 'notes', 'posted_at',
         'tax_kind', 'suggested_tax_kind', 'tax_reviewed_at',
+        'review_version', 'review_protected_fields', 'field_provenance',
     ];
 
     protected static function booted(): void
@@ -89,12 +93,39 @@ class Transaction extends Model
             'posted_at' => 'datetime',
             'voided_at' => 'datetime',
             'tax_reviewed_at' => 'datetime',
+            'review_version' => 'integer',
+            'review_protected_fields' => 'array',
+            'field_provenance' => 'array',
         ];
     }
 
     public function isVoided(): bool
     {
         return $this->status === self::STATUS_VOIDED;
+    }
+
+    /**
+     * Efecto neto por cartera, en el orden del primer asiento. Un gasto que la revisión cambia de cartera conserva sus
+     * asientos originales y suma otros que lo compensan: aquí solo queda dónde está el dinero ahora.
+     *
+     * @return list<TransactionEntry> Asientos sintéticos (sin guardar) con el neto de cada cartera distinto de cero.
+     */
+    public function netEntries(): array
+    {
+        $net = [];
+        foreach ($this->entries->sortBy([['created_at', 'asc'], ['id', 'asc']]) as $entry) {
+            if (! isset($net[$entry->wallet_id])) {
+                $net[$entry->wallet_id] = (new TransactionEntry)->forceFill([
+                    'transaction_id' => $this->id, 'user_id' => $entry->user_id, 'wallet_id' => $entry->wallet_id, 'amount_minor' => 0,
+                ]);
+                if ($entry->relationLoaded('wallet')) {
+                    $net[$entry->wallet_id]->setRelation('wallet', $entry->wallet);
+                }
+            }
+            $net[$entry->wallet_id]->amount_minor += $entry->amount_minor;
+        }
+
+        return array_values(array_filter($net, fn (TransactionEntry $entry): bool => $entry->amount_minor !== 0));
     }
 
     /** @return HasMany<TransactionEntry, $this> */

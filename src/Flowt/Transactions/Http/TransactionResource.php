@@ -42,9 +42,14 @@ class TransactionResource
             'original_concept' => $transaction->original_concept,
             'notes' => $transaction->notes, 'source' => $transaction->source,
             'tax' => self::tax($transaction),
-            'entries' => $transaction->entries->map(fn (TransactionEntry $entry): array => [
+            'entries' => array_map(fn (TransactionEntry $entry): array => [
                 'wallet_id' => $entry->wallet_id, 'wallet_name' => $entry->wallet?->name, 'amount_minor' => $entry->amount_minor,
-            ])->all(),
+            ], $transaction->netEntries()),
+            'review' => [
+                'version' => (string) $transaction->review_version,
+                'protected_fields' => $transaction->review_protected_fields ?? [],
+                'provenance' => (object) ($transaction->field_provenance ?? []),
+            ],
             'created_at' => $transaction->created_at->copy()->utc()->toISOString(),
             'updated_at' => $transaction->updated_at->copy()->utc()->toISOString(),
             'voided_at' => $transaction->voided_at?->copy()->utc()->toISOString(),
