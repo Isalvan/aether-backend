@@ -6,7 +6,7 @@ use OpenApi\Attributes as OA;
 
 #[OA\Schema(
     schema: 'FlowtTransaction', type: 'object',
-    required: ['id', 'kind', 'status', 'concept', 'amount_minor', 'compensated_minor', 'net_amount_minor', 'compensations', 'currency', 'occurred_at', 'category', 'subscription', 'financial_account', 'original_concept', 'notes', 'source', 'tax', 'entries', 'created_at', 'updated_at', 'voided_at'],
+    required: ['id', 'kind', 'status', 'concept', 'amount_minor', 'compensated_minor', 'net_amount_minor', 'compensations', 'currency', 'occurred_at', 'category', 'subscription', 'financial_account', 'original_concept', 'notes', 'source', 'tax', 'entries', 'created_at', 'updated_at', 'voided_at', 'suggested_category', 'is_internal', 'receipt', 'dismissed_duplicate_ids', 'dismissed_compensation_ids'],
     properties: [
         new OA\Property(property: 'id', type: 'string', format: 'uuid'),
         new OA\Property(property: 'kind', type: 'string', enum: ['income', 'expense', 'transfer', 'adjustment']),
@@ -23,9 +23,21 @@ use OpenApi\Attributes as OA;
         ])),
         new OA\Property(property: 'currency', type: 'string', example: 'EUR'),
         new OA\Property(property: 'occurred_at', type: 'string', format: 'date-time', description: 'Instante UTC'),
-        new OA\Property(property: 'category', type: 'object', nullable: true, required: ['id', 'label'], properties: [
-            new OA\Property(property: 'id', type: 'string', format: 'uuid'), new OA\Property(property: 'label', type: 'string'),
+        new OA\Property(property: 'category', type: 'object', nullable: true, required: ['id', 'code', 'label'], properties: [
+            new OA\Property(property: 'id', type: 'string', format: 'uuid'),
+            new OA\Property(property: 'code', type: 'string', nullable: true, description: 'Código del catálogo de Flowt; null en categorías propias'),
+            new OA\Property(property: 'label', type: 'string'),
         ]),
+        new OA\Property(property: 'suggested_category', type: 'object', nullable: true, description: 'Propuesta del lector de correos para confirmar; nunca sustituye a category', required: ['id', 'code', 'label', 'confidence'], properties: [
+            new OA\Property(property: 'id', type: 'string', format: 'uuid'),
+            new OA\Property(property: 'code', type: 'string', nullable: true),
+            new OA\Property(property: 'label', type: 'string'),
+            new OA\Property(property: 'confidence', type: 'string', enum: ['alta', 'media', 'baja']),
+        ]),
+        new OA\Property(property: 'is_internal', type: 'boolean', description: 'Ingreso o gasto entre cuentas propias que no cuenta en los totales'),
+        new OA\Property(property: 'receipt', nullable: true, description: 'Ticket guardado del gasto, con people[].paid', allOf: [new OA\Schema(ref: '#/components/schemas/FlowtReceipt')]),
+        new OA\Property(property: 'dismissed_duplicate_ids', type: 'array', description: 'Movimientos marcados como «no es duplicado» de este', items: new OA\Items(type: 'string', format: 'uuid')),
+        new OA\Property(property: 'dismissed_compensation_ids', type: 'array', description: 'En ingresos: gastos cuya propuesta de compensación se descartó, de la más antigua a la más reciente (máx. 200)', items: new OA\Items(type: 'string', format: 'uuid')),
         new OA\Property(property: 'notes', type: 'string', nullable: true),
         new OA\Property(property: 'original_concept', type: 'string', nullable: true),
         new OA\Property(property: 'financial_account', type: 'object', nullable: true, required: ['id', 'name'], properties: [

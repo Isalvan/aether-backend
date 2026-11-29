@@ -12,8 +12,10 @@ use OpenApi\Attributes as OA;
             new OA\Property(property: 'date', type: 'string', format: 'date', nullable: true, description: 'Null si falta, es ilegible o es futura'),
             new OA\Property(property: 'total_minor', type: 'integer', minimum: 1, maximum: 1000000),
             new OA\Property(property: 'currency', type: 'string', example: 'EUR'),
-            new OA\Property(property: 'category', type: 'object', nullable: true, description: 'Sugerencia dentro de las categorías de gasto de la cuenta', required: ['id', 'label'], properties: [
-                new OA\Property(property: 'id', type: 'string', format: 'uuid'), new OA\Property(property: 'label', type: 'string'),
+            new OA\Property(property: 'category', type: 'object', nullable: true, description: 'Sugerencia dentro de las categorías de gasto de la cuenta', required: ['id', 'code', 'label'], properties: [
+                new OA\Property(property: 'id', type: 'string', format: 'uuid'),
+                new OA\Property(property: 'code', type: 'string', nullable: true, description: 'Código del catálogo de Flowt; null en categorías propias'),
+                new OA\Property(property: 'label', type: 'string'),
             ]),
             new OA\Property(property: 'lines', type: 'array', items: new OA\Items(type: 'object', required: ['description', 'quantity', 'amount_minor'], properties: [
                 new OA\Property(property: 'description', type: 'string'), new OA\Property(property: 'quantity', type: 'number'),

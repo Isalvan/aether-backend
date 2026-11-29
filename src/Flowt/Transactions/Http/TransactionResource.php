@@ -2,18 +2,25 @@
 
 namespace Flowt\Transactions\Http;
 
+use Flowt\Categories\Models\Category;
+use Flowt\Receipts\Http\ReceiptResource;
+use Flowt\Receipts\Models\Receipt;
+use Flowt\Receipts\ReceiptPayments;
 use Flowt\Subscriptions\Models\Subscription;
 use Flowt\Transactions\Models\FinancialAccount;
 use Flowt\Transactions\Models\Transaction;
+use Flowt\Transactions\Models\TransactionDismissal;
 use Flowt\Transactions\Models\TransactionEntry;
 use Flowt\Transactions\TaxKind;
 use Flowt\Transactions\TransactionCompensations;
 
 /**
- * Forma pública de un movimiento. En listados se cargan `entries.wallet`, `category`, `subscription` y `financialAccount` en lote.
+ * Forma pública de un movimiento. En listados se cargan en lote las relaciones de RELATIONS.
  */
 class TransactionResource
 {
+    public const RELATIONS = ['entries.wallet', 'category', 'subscription', 'financialAccount', 'suggestedCategory', 'receipt', 'dismissals'];
+
     /**
      * @param  array<string, array{compensated_minor: int, available_minor: int, compensations: list<array{transaction_id: string, concept: string, kind: string, amount_minor: int}>}>|null  $compensations  Datos del lote en listados; una lectura individual si se omiten.
      * @return array<string, mixed>
@@ -29,6 +36,13 @@ class TransactionResource
         $transaction->loadMissing('financialAccount');
         /** @var FinancialAccount|null $financialAccount */
         $financialAccount = $transaction->getRelation('financialAccount');
+        $transaction->loadMissing(['suggestedCategory', 'receipt', 'dismissals']);
+        /** @var Category|null $suggested */
+        $suggested = $transaction->getRelation('suggestedCategory');
+        /** @var Receipt|null $receipt */
+        $receipt = $transaction->getRelation('receipt');
+        $dismissed = fn (string $kind): array => $transaction->dismissals->where('kind', $kind)
+            ->sortBy([['created_at', 'asc'], ['id', 'asc']])->pluck('other_transaction_id')->values()->all();
 
         return [
             'id' => $transaction->id, 'kind' => $transaction->kind, 'status' => $transaction->status,
@@ -36,12 +50,20 @@ class TransactionResource
             'compensated_minor' => $compensation['compensated_minor'],
             'net_amount_minor' => $compensation['available_minor'], 'compensations' => $compensation['compensations'],
             'occurred_at' => $transaction->occurred_at->copy()->utc()->toISOString(),
-            'category' => $category === null ? null : ['id' => $category->id, 'label' => $category->label],
+            'category' => $category === null ? null : ['id' => $category->id, 'code' => $category->code, 'label' => $category->label],
+            'suggested_category' => $suggested === null || $transaction->suggested_category_confidence === null ? null : [
+                'id' => $suggested->id, 'code' => $suggested->code, 'label' => $suggested->label, 'confidence' => $transaction->suggested_category_confidence,
+            ],
+            'is_internal' => $transaction->is_internal,
             'subscription' => $subscription === null ? null : ['id' => $subscription->id, 'name' => $subscription->name],
             'financial_account' => $financialAccount === null ? null : ['id' => $financialAccount->id, 'name' => $financialAccount->name],
             'original_concept' => $transaction->original_concept,
             'notes' => $transaction->notes, 'source' => $transaction->source,
             'tax' => self::tax($transaction),
+            'receipt' => $receipt === null ? null
+                : ReceiptResource::make($receipt, $transaction->amount_minor, ReceiptPayments::paidFromLinks($receipt, $compensation['compensations'])),
+            'dismissed_duplicate_ids' => $dismissed(TransactionDismissal::KIND_DUPLICATE),
+            'dismissed_compensation_ids' => $dismissed(TransactionDismissal::KIND_COMPENSATION),
             'entries' => $transaction->entries->map(fn (TransactionEntry $entry): array => [
                 'wallet_id' => $entry->wallet_id, 'wallet_name' => $entry->wallet?->name, 'amount_minor' => $entry->amount_minor,
             ])->all(),
