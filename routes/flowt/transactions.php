@@ -3,11 +3,14 @@
 use Flowt\Transactions\Http\Controllers\CompensationController;
 use Flowt\Transactions\Http\Controllers\TaxReportController;
 use Flowt\Transactions\Http\Controllers\TransactionController;
+use Flowt\Transactions\Http\Controllers\TransactionInsightController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/transactions', [TransactionController::class, 'index']);
 Route::post('/transactions', [TransactionController::class, 'store']);
+Route::get('/transactions/summary', [TransactionInsightController::class, 'summary']);
 Route::get('/transactions/{transaction}', [TransactionController::class, 'show'])->whereUuid('transaction');
+Route::get('/transactions/{transaction}/context', [TransactionInsightController::class, 'context'])->whereUuid('transaction');
 Route::patch('/transactions/{transaction}', [TransactionController::class, 'update'])->whereUuid('transaction');
 Route::post('/transactions/{transaction}/void', [TransactionController::class, 'void'])->whereUuid('transaction');
 Route::post('/transactions/{transaction}/correct', [TransactionController::class, 'correct'])->whereUuid('transaction');
