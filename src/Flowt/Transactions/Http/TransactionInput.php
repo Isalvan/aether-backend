@@ -24,6 +24,7 @@ class TransactionInput
             'kind' => ['required', 'string', 'in:income,expense,transfer'],
             'amount_minor' => ['required', self::amount()],
             'category_id' => $transfer ? ['missing'] : ['sometimes', 'nullable', 'uuid'],
+            'is_internal' => $transfer ? ['missing'] : ['sometimes', 'boolean'],
             // Sin wallet_id ni entries el movimiento se asigna solo (ver AllocateAutomatically).
             'wallet_id' => $transfer || $hasEntries ? ['missing'] : ['sometimes', 'required', 'uuid'],
             'entries' => $transfer || $hasWallet ? ['missing'] : ['sometimes', 'required', 'array', 'min:1', 'max:20', 'list'],
@@ -47,6 +48,7 @@ class TransactionInput
         $rules = [
             ...self::editableRules($request),
             'tax_kind' => ['sometimes', 'nullable', 'string', Rule::in([...TaxKind::values(), TaxKind::NONE])],
+            'is_internal' => ['sometimes', 'boolean'],
             'amount_minor' => ['missing'], 'kind' => ['missing'], 'entries' => ['missing'],
             'wallet_id' => ['missing'], 'from_wallet_id' => ['missing'], 'to_wallet_id' => ['missing'],
             'currency' => ['missing'], 'source' => ['missing'], 'status' => ['missing'], 'user_id' => ['missing'],

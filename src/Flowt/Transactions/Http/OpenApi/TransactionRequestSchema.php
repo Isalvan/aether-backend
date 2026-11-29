@@ -14,6 +14,7 @@ use OpenApi\Attributes as OA;
             description: 'Número JSON entero estricto, sujeto a flowt.max_amount_minor. Rechaza floats, notación exponencial, cadenas (también "1250"), booleanos, cero y valores fuera de rango.', example: 1250),
         new OA\Property(property: 'occurred_at', type: 'string', format: 'date-time', description: 'ISO 8601 con zona horaria explícita; por defecto ahora. Como máximo un día futuro; se guarda en UTC.'),
         new OA\Property(property: 'category_id', type: 'string', format: 'uuid', nullable: true),
+        new OA\Property(property: 'is_internal', type: 'boolean', default: false, description: 'Solo ingresos y gastos: movimiento entre cuentas propias que no cuenta en los totales'),
         new OA\Property(property: 'subscription_id', type: 'string', format: 'uuid', nullable: true, description: 'Solo gastos: suscripción propia y no eliminada. null elimina el enlace.'),
         new OA\Property(property: 'notes', type: 'string', nullable: true, maxLength: 2000),
         new OA\Property(property: 'financial_account_id', type: 'string', format: 'uuid', nullable: true, description: 'Banco propio y activo; null retira el enlace descriptivo sin cambiar los asientos'),
@@ -50,6 +51,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'subscription_id', type: 'string', format: 'uuid', nullable: true, description: 'Solo gastos: suscripción propia y no eliminada; null retira el enlace. Los enlaces históricos se conservan al borrar la suscripción.'),
         new OA\Property(property: 'financial_account_id', type: 'string', format: 'uuid', nullable: true, description: 'Banco propio y activo; null retira el enlace descriptivo sin cambiar los asientos'),
         new OA\Property(property: 'tax_kind', type: 'string', nullable: true, enum: ['interest', 'dividends', 'investment_sale', 'investment_purchase', 'pension', 'donation', 'union_fee', 'professional_fee', 'rent', 'other', 'none'], description: 'Marca «Renta» del usuario; manda sobre la propuesta de la IA. none la descarta y null devuelve la decisión a la propuesta. Solo ingresos y gastos.'),
+        new OA\Property(property: 'is_internal', type: 'boolean', description: 'Solo ingresos y gastos'),
     ]
 )]
 class TransactionRequestSchema {}
