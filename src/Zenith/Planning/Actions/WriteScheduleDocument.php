@@ -45,12 +45,17 @@ class WriteScheduleDocument
             $this->targets->execute($schedule->user_id);
         }
         $schedule->weeks_count = $data['weeks_count'];
+        // Sin deload_weeks se conservan las semanas de descarga que sigan dentro del ciclo.
+        $deload = array_values(array_unique(array_filter(array_map('intval', $data['deload_weeks'] ?? $schedule->deload_weeks ?? []), static fn (int $week): bool => $week >= 0 && $week < $data['weeks_count'])));
+        sort($deload);
+        $schedule->deload_weeks = $deload;
         if ($schedule->kind === 'template') {
             $schedule->name = $data['name'];
             $schedule->manual_active_week = null;
         } else {
             $schedule->start_date = $data['start_date'] ?? $schedule->start_date;
             $schedule->manual_active_week = $data['manual_active_week'] ?? null;
+            $schedule->effective_from = $schedule->kind === 'pending' ? $data['effective_from'] : null;
         }
         $schedule->save();
         $schedule->days()->delete();

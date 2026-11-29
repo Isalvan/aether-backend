@@ -53,7 +53,7 @@ it('accepts every reason and the exact date boundaries', function (string $reaso
     loginZenith($this, zenithUser());
     $this->putJson('/api/v1/zenith/streak-protections/1900-01-01', ['reason' => $reason, 'notes' => str_repeat('a', 500)])->assertCreated();
     $this->putJson('/api/v1/zenith/streak-protections/2027-10-14', ['reason' => $reason])->assertCreated();
-})->with(['sick', 'vacation', 'personal', 'other']);
+})->with(['sick', 'injury', 'vacation', 'personal', 'other']);
 
 it('rejects invalid protection dates and bodies', function (string $date, array $body, string $field) {
     loginZenith($this, zenithUser());
@@ -68,4 +68,18 @@ it('rejects invalid protection dates and bodies', function (string $date, array 
     ['2026-10-12', ['reason' => 'unknown'], 'reason'],
     ['2026-10-12', ['reason' => 'other', 'notes' => str_repeat('a', 501)], 'notes'],
     ['2026-10-12', ['reason' => 'other', 'notes' => []], 'notes'],
+    ['2026-10-12', ['reason' => 'sick', 'zone' => 'Rodilla'], 'zone'],
+    ['2026-10-12', ['reason' => 'injury', 'zone' => str_repeat('a', 101)], 'zone'],
+    ['2026-10-12', ['reason' => 'injury', 'zone' => '   '], 'zone'],
 ]);
+
+it('stores the injury zone and clears it when the reason changes', function () {
+    loginZenith($this, zenithUser());
+    $this->putJson('/api/v1/zenith/streak-protections/2026-10-12', ['reason' => 'injury', 'zone' => '  Hombro derecho ', 'notes' => 'Fisio'])->assertCreated()
+        ->assertJsonPath('data.reason', 'injury')->assertJsonPath('data.zone', 'Hombro derecho');
+    $this->putJson('/api/v1/zenith/streak-protections/2026-10-12', ['reason' => 'injury', 'notes' => 'Fisio'])->assertOk()->assertJsonPath('data.zone', 'Hombro derecho');
+    $this->putJson('/api/v1/zenith/streak-protections/2026-10-12', ['reason' => 'injury', 'zone' => null])->assertOk()->assertJsonPath('data.zone', null);
+    $this->putJson('/api/v1/zenith/streak-protections/2026-10-12', ['reason' => 'injury', 'zone' => 'Rodilla'])->assertOk()->assertJsonPath('data.zone', 'Rodilla');
+    $this->putJson('/api/v1/zenith/streak-protections/2026-10-12', ['reason' => 'sick'])->assertOk()->assertJsonPath('data.zone', null);
+    $this->getJson('/api/v1/zenith/streak-protections?from=2026-10-01&to=2026-10-13')->assertJsonPath('data.0.zone', null)->assertJsonPath('data.0.reason', 'sick');
+});

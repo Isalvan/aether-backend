@@ -4252,7 +4252,8 @@ El índice de la semana activa (`active_week_index`) determina qué semana del c
 #### Rutas de planificación
 
 - `GET /api/v1/zenith/plan`: obtiene el plan semanal vigente del usuario autenticado.
-  - Comportamiento: Si el usuario aún no ha guardado ningún plan en base de datos, devuelve un plan predeterminado no persistido con `weeks_count: 1`, `start_date` fijado a hoy local, `manual_active_week: null`, una semana vacía con descansos (`null` de 0 a 6), `active_week_index: 0` y `updated_at: null`.
+  - Comportamiento: Si el usuario aún no ha guardado ningún plan en base de datos, devuelve un plan predeterminado no persistido con `weeks_count: 1`, `start_date` fijado a hoy local, `manual_active_week: null`, una semana vacía con descansos (`null` de 0 a 6), `deload_weeks: []`, `active_week_index: 0`, `updated_at: null` y `pending: null`.
+  - `deload_weeks`: semanas de descarga del ciclo. `pending`: cambio que entra en vigor un lunes futuro (mismos campos que el plan más `effective_from`) o `null`. Un cambio pendiente cuya fecha ya llegó pasa a vigente antes de responder.
   - Respuesta HTTP 200 OK:
     ```json
     {
@@ -4302,6 +4303,9 @@ El índice de la semana activa (`active_week_index`) determina qué semana del c
     - `weeks`: array obligatorio de exactamente `weeks_count` objetos con claves de `"0"` a `"6"`.
     - `start_date`: fecha opcional `"YYYY-MM-DD"` (por defecto conserva la fecha previa o toma hoy local).
     - `manual_active_week`: entero opcional nullable (`0 <= manual_active_week < weeks_count`). Omitir o enviar `null` activa la rotación automática.
+    - `deload_weeks`: lista opcional de índices de semana (desde 0, menores que `weeks_count`, sin repetir) que son de descarga. Omitirla conserva las que sigan dentro del ciclo.
+    - `effective_from`: lunes opcional `"YYYY-MM-DD"` desde el que rige el cambio. Sin él, o si ya llegó, el cambio rige desde el lunes de esta semana. Si es futuro, queda **pendiente**: el plan vigente no cambia y la respuesta lo muestra en `pending`; al llegar ese lunes pasa a vigente (al leer o escribir el plan). Las rutinas borradas mientras espera quedan como descanso.
+  - Versiones: cada cambio guarda una copia en el historial con la fecha en que entra en vigor (un segundo cambio en la misma semana la sustituye). La primera edición guarda antes el plan que había con fecha `1970-01-05`. Mover un cambio pendiente a otro lunes borra la versión del lunes anterior. Es la misma regla que la aplicación original; el cliente decide si un cambio se difiere (la aplicación lo hace cuando cambia el número de días planificados de la semana en curso).
   - Ejemplo de petición:
     ```json
     {
@@ -4321,8 +4325,12 @@ El índice de la semana activa (`active_week_index`) determina qué semana del c
       ]
     }
     ```
-  - Respuesta HTTP 200 OK con el recurso `ZenithPlan` actualizado.
-  - Errores: HTTP 401, HTTP 403, HTTP 422 (formato incorrecto, rutina ajena, inexistente o eliminada).
+  - Respuesta HTTP 200 OK con el recurso `ZenithPlan` (el vigente, con `pending` si queda un cambio pendiente).
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (formato incorrecto, rutina ajena, inexistente o eliminada, `effective_from` que no es lunes).
+
+- `DELETE /api/v1/zenith/plan/pending`: descarta el cambio pendiente que aún no ha entrado en vigor y su versión. Sin cambio pendiente no hace nada. Respuesta HTTP 200 OK con el `ZenithPlan` vigente.
+
+- `GET /api/v1/zenith/plan/versions`: historial del plan por fecha de entrada en vigor ascendente (`ZenithPlanVersion`: `effective_from`, `weeks_count`, `start_date`, `manual_active_week`, `weeks`, `deload_weeks`, `created_at`). Cada versión rige desde su fecha hasta la siguiente. En `weeks`, una rutina borrada conserva su id, y la importación conserva el id de Firestore de las rutinas que no se importaron, para que el día siga contando como planificado.
 
 - `GET /api/v1/zenith/plan/day`: consulta la rutina asignada para un día específico según el plan vigente y comprueba si ya se ha completado fuerza.
   - Parámetros de consulta:
@@ -4387,7 +4395,7 @@ El índice de la semana activa (`active_week_index`) determina qué semana del c
     ```
   - Errores: HTTP 401, HTTP 403, HTTP 422 (nombre inválido o límite de 50 plantillas superado).
 
-- `GET /api/v1/zenith/plan-templates`: lista resumida de todas las plantillas del usuario ordenadas alfabéticamente por nombre e identificador (`name ASC, id ASC`).
+- `GET /api/v1/zenith/plan-templates`: lista resumida de todas las plantillas del usuario ordenadas alfabéticamente por nombre e identificador (`name ASC, id ASC`). Con `?include=weeks` devuelve las plantillas completas (con `weeks`). Todas incluyen `deload_weeks`, que también admiten la creación y el reemplazo (ausente conserva las que sigan dentro del ciclo); aplicar una plantilla copia sus semanas de descarga.
   - Respuesta HTTP 200 OK con un array de resúmenes (`ZenithPlanTemplateSummary`, sin incluir el array detallado `weeks`):
     ```json
     {
@@ -4590,7 +4598,8 @@ El cálculo se ejecuta en memoria mediante `StreakCalculator` a partir de consul
 - `PUT /api/v1/zenith/streak-protections/{date}`: crea o actualiza un justificante para una fecha específica (máximo uno por día).
   - Parámetros de ruta: `date` (fecha `"YYYY-MM-DD"`, restringida entre `1900-01-01` y hoy local + 366 días).
   - Cuerpo JSON (`ZenithStreakProtectionInput`):
-    - `reason`: obligatorio, uno de los motivos admitidos: `'sick'` (enfermedad), `'vacation'` (vacaciones), `'personal'` (asuntos personales), `'other'` (otros).
+    - `reason`: obligatorio, uno de los motivos admitidos: `'sick'` (enfermedad), `'injury'` (lesión), `'vacation'` (vacaciones), `'personal'` (asuntos personales), `'other'` (otros).
+    - `zone`: cadena opcional nullable (1 a 100 caracteres) con la zona de la lesión; solo con `reason: 'injury'` (si no, HTTP 422). Omitirla conserva la zona previa, `null` la borra y pasar a otro motivo también la borra. La respuesta incluye siempre `zone`.
     - `notes`: cadena opcional nullable (hasta 500 caracteres). Al actualizar un justificante existente, omitir el campo conserva la nota previa; enviar `null` la borra.
   - Ejemplo de petición:
     ```json

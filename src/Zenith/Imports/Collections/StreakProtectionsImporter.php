@@ -22,11 +22,12 @@ class StreakProtectionsImporter
             return;
         }
         $reason = $document['reason'] ?? 'other';
-        if (! in_array($reason, ['sick', 'vacation', 'personal', 'other'], true)) {
+        if (! in_array($reason, StreakProtection::REASONS, true)) {
             $reason = 'other';
             $context->report->issue('motivo de justificante desconocido', $id);
         }
-        $data = ['reason' => $reason, 'notes' => $context->text($document['notes'] ?? null, 500, $id, 'protection.notes')];
+        $zone = $reason === 'injury' ? $context->text($document['zone'] ?? null, 100, $id, 'protection.zone') : null;
+        $data = ['reason' => $reason, 'zone' => $zone === null || trim($zone) === '' ? null : trim($zone), 'notes' => $context->text($document['notes'] ?? null, 500, $id, 'protection.notes')];
         $mapping = $context->mapping('streak_protections', $id);
         $target = StreakProtection::query()->where('user_id', $context->user->id)->where('protected_date', $id)->first();
         $context->sync('streak_protections', $id, $document, fn (?ImportMapping $mapping): StreakProtection => $this->put->execute($context->user, $id, $data),

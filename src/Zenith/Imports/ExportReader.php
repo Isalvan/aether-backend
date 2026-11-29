@@ -59,6 +59,20 @@ class ExportReader
             }
             $data['collections'][$collection] = $documents;
         }
+        // Opcional (exportaciones anteriores no la tienen): historial del plan, un documento por lunes de entrada en vigor.
+        if (array_key_exists('weekly_plan_versions', $data['collections'])) {
+            $versions = $data['collections']['weekly_plan_versions'];
+            if (! is_array($versions) || ! array_is_list($versions)) {
+                throw new InvalidArgumentException('Las colecciones deben ser listas de documentos.');
+            }
+            $seen = [];
+            foreach ($versions as $version) {
+                if (! is_array($version) || ! is_string($version['id'] ?? null) || strlen($version['id']) > 512 || in_array($version['id'], $seen, true)) {
+                    throw new InvalidArgumentException('Identificador de documento ausente, duplicado o no válido.');
+                }
+                $seen[] = $version['id'];
+            }
+        }
 
         return $data;
     }

@@ -14,13 +14,13 @@ class ScheduleTemplates
     public function __construct(private WriteScheduleDocument $write, private SavePlan $savePlan, private GetPlan $getPlan) {}
 
     /** @return list<array<string, mixed>> */
-    public function index(string $userId): array
+    public function index(string $userId, bool $full = false): array
     {
-        return DB::transaction(function () use ($userId): array {
+        return DB::transaction(function () use ($userId, $full): array {
             User::query()->whereKey($userId)->sharedLock()->firstOrFail();
 
             return TrainingSchedule::query()->where('user_id', $userId)->where('kind', 'template')->with('days.routine')
-                ->orderBy('name')->orderBy('id')->get()->map(fn (TrainingSchedule $schedule) => $schedule->payload('', true))->all();
+                ->orderBy('name')->orderBy('id')->get()->map(fn (TrainingSchedule $schedule) => $schedule->payload('', ! $full))->all();
         });
     }
 
@@ -78,7 +78,7 @@ class ScheduleTemplates
             User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
             $template = $this->get($user->id, $id);
 
-            return $this->savePlan->execute($user, ['weeks_count' => $template->weeks_count, 'weeks' => $template->routineWeeks(),
+            return $this->savePlan->execute($user, ['weeks_count' => $template->weeks_count, 'weeks' => $template->routineWeeks(), 'deload_weeks' => $template->deloadWeeks(),
                 'start_date' => $startDate ?? $this->getPlan->today($user->id), 'manual_active_week' => null]);
         });
     }
@@ -90,7 +90,7 @@ class ScheduleTemplates
             $schedule = TrainingSchedule::query()->where('user_id', $user->id)->where('kind', 'active')->with('days.routine')->first();
 
             return $this->create($user, ['name' => $name, 'weeks_count' => $schedule->weeks_count ?? 1,
-                'weeks' => $schedule?->routineWeeks() ?? [array_fill(0, 7, null)]]);
+                'weeks' => $schedule?->routineWeeks() ?? [array_fill(0, 7, null)], 'deload_weeks' => $schedule?->deloadWeeks() ?? []]);
         });
     }
 }
