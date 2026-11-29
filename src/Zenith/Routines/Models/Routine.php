@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 use Platform\System\Traits\HasUuidV7;
+use Zenith\Shared\Http\Validation;
 
 /**
  * @property string $id
@@ -48,7 +49,7 @@ class Routine extends Model
     public function payload(bool $summary = false): array
     {
         $result = [
-            'id' => $this->id, 'name' => $this->name, 'notes' => $this->notes, 'rest' => $this->rest,
+            'id' => $this->id, 'name' => $this->name, 'notes' => $this->notes, 'rest' => Validation::restValue($this->rest),
             'is_active' => $this->is_active, 'version' => $this->version,
             'created_at' => $this->created_at->toISOString(), 'updated_at' => $this->updated_at->toISOString(),
         ];

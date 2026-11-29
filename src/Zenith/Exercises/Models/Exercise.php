@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 use Platform\System\Traits\HasUuidV7;
+use Zenith\Shared\Http\Validation;
 
 /**
  * @property string $id
@@ -62,7 +63,7 @@ class Exercise extends Model
             'is_system' => $this->owner_user_id === null, 'is_active' => $this->is_active,
         ];
         if (! $compact) {
-            $result += ['system_key' => $this->system_key, 'rest' => $this->rest, 'created_at' => $this->created_at->toISOString(), 'updated_at' => $this->updated_at->toISOString()];
+            $result += ['system_key' => $this->system_key, 'rest' => Validation::restValue($this->rest), 'created_at' => $this->created_at->toISOString(), 'updated_at' => $this->updated_at->toISOString()];
         }
 
         return $result;
