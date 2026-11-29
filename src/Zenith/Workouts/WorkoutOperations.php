@@ -17,7 +17,7 @@ class WorkoutOperations
 
     /**
      * @param  array<string, mixed>  $workout  Entrenamiento tal como lo devuelve la API.
-     * @param  list<mixed>  $operations
+     * @param  array<mixed>  $operations
      * @return list<array<string, mixed>> Ejercicios del documento.
      */
     public static function apply(array $workout, array $operations): array
