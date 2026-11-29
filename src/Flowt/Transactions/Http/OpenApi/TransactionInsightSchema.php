@@ -6,8 +6,8 @@ use OpenApi\Attributes as OA;
 
 #[OA\Schema(schema: 'FlowtTransactionSummaryResponse', type: 'object', required: ['data'], properties: [
     new OA\Property(property: 'data', type: 'object', required: ['from', 'to', 'group_by', 'totals', 'groups'], properties: [
-        new OA\Property(property: 'from', type: 'string', format: 'date'),
-        new OA\Property(property: 'to', type: 'string', format: 'date'),
+        new OA\Property(property: 'from', type: 'string', format: 'date', nullable: true, description: 'Null en el histórico'),
+        new OA\Property(property: 'to', type: 'string', format: 'date', nullable: true),
         new OA\Property(property: 'group_by', type: 'string', nullable: true, enum: ['category', 'month', 'wallet']),
         new OA\Property(property: 'totals', type: 'array', items: new OA\Items(type: 'object', required: ['currency', 'income_minor', 'expense_minor', 'balance_minor', 'income_count', 'expense_count'], properties: [
             new OA\Property(property: 'currency', type: 'string', example: 'EUR'),
