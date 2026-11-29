@@ -8,6 +8,7 @@ Route::post('workouts', [WorkoutController::class, 'store']);
 Route::get('workouts/current', [WorkoutController::class, 'current']);
 Route::post('workouts/log', [WorkoutController::class, 'log']);
 Route::post('workouts/cardio', [WorkoutController::class, 'cardioStore']);
+Route::post('workouts/merge', [WorkoutController::class, 'merge']);
 Route::get('workouts/{workout}', [WorkoutController::class, 'show']);
 Route::put('workouts/{workout}', [WorkoutController::class, 'replace']);
 Route::post('workouts/{workout}/complete', [WorkoutController::class, 'complete']);
