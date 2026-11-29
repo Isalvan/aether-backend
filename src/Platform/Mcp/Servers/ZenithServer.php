@@ -24,6 +24,11 @@ class ZenithServer extends Server
 
     protected string $version = '1.0.0';
 
+    /** Todas las herramientas en una sola página de tools/list: los clientes no siempre siguen nextCursor. */
+    public int $defaultPaginationLength = 100;
+
+    public int $maxPaginationLength = 100;
+
     protected string $instructions = <<<'MARKDOWN'
         Zenith, entrenamiento del usuario: plan semanal, rutinas, ejercicios, entrenamientos de fuerza y cardio, marcas, racha, objetivo semanal y peso corporal.
         Los pesos van en kilogramos y las fechas locales en AAAA-MM-DD; los instantes en ISO 8601 con zona.
