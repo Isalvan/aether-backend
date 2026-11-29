@@ -6,9 +6,11 @@ use Flowt\Categories\Http\Controllers\CategoryController;
 use Flowt\Mail\Http\Controllers\BankEmailController;
 use Flowt\Subscriptions\Http\Controllers\SubscriptionController;
 use Flowt\Transactions\Http\Controllers\CompensationController;
+use Flowt\Transactions\Http\Controllers\TaxReportController;
 use Flowt\Transactions\Http\Controllers\TransactionController;
 use Flowt\Wallets\Http\Controllers\WalletController;
 use Flowt\Wallets\Http\Controllers\WalletDebtController;
+use Flowt\Transactions\TaxKind;
 use Flowt\Wallets\Http\Controllers\WalletReconcileController;
 use Laravel\Mcp\Server;
 use Platform\Mcp\Tools\ApiTool;
@@ -71,6 +73,9 @@ class FlowtServer extends Server
                 ...Arg::page(),
             ]),
             $tool('get_transaction', 'Consulta un movimiento con sus asientos y compensaciones.', [TransactionController::class, 'show'], properties: $transaction, route: ['transaction' => 'uuid']),
+            $tool('get_tax_report', 'Carpeta de la Renta de un año natural: ingresos y gastos que cuentan para la declaración del IRPF, por tipo y apartado. source ai indica que lo propuso la IA y el usuario aún no lo ha confirmado.', [TaxReportController::class, 'show'], properties: [
+                'year' => Arg::integer('Año (2000 a 2100).', true),
+            ]),
             $tool('list_subscriptions', 'Lista las suscripciones.', [SubscriptionController::class, 'index']),
             $tool('upcoming_subscriptions', 'Próximos cobros de las suscripciones activas.', [SubscriptionController::class, 'upcoming']),
             $tool('get_subscription', 'Consulta una suscripción.', [SubscriptionController::class, 'show'], properties: $subscription, route: ['subscription' => 'uuid']),
@@ -100,6 +105,10 @@ class FlowtServer extends Server
                 'financial_account_id' => Arg::uuid('Banco; null lo quita'),
                 'notes' => Arg::string('Notas.'),
                 'occurred_at' => Arg::string('Instante ISO 8601.'),
+            ], ['transaction' => 'uuid']),
+            $tool('set_tax_kind', 'Marca «Renta» del usuario en un ingreso o gasto: un tipo, none si no cuenta (descarta la propuesta de la IA) o null para que vuelva a decidir la IA. La marca del usuario siempre manda.', [TransactionController::class, 'update'], 'PATCH', [
+                ...$transaction,
+                'tax_kind' => Arg::string('Tipo: '.implode(', ', [...TaxKind::values(), TaxKind::NONE]).'; o null.', true),
             ], ['transaction' => 'uuid']),
             $tool('void_transaction', 'Anula un movimiento: deja de contar en los saldos, pero queda en el historial.', [TransactionController::class, 'void'], 'POST', $transaction, ['transaction' => 'uuid'], true),
             $tool('correct_transaction', 'Corrige importe o carteras: anula el movimiento y contabiliza uno nuevo con los mismos campos que create_transaction.', [TransactionController::class, 'correct'], 'POST', [

@@ -79,7 +79,8 @@ it('junta la Renta del año por tipo y cuenta lo que falta confirmar', function 
     taxMovement($this, 'expense', 5000, ['tax_kind' => 'donation', 'concept' => 'ONG de prueba', 'occurred_at' => CarbonImmutable::create($year, 5, 1, 12)]);
     taxMovement($this, 'expense', 900, ['suggested_tax_kind' => 'pension', 'tax_kind' => 'none', 'occurred_at' => CarbonImmutable::create($year, 5, 2, 12)]);
     taxMovement($this, 'income', 100, ['tax_kind' => 'interest', 'occurred_at' => CarbonImmutable::create($year - 1, 12, 31, 12)]);
-    taxMovement($this, 'income', 100, ['tax_kind' => 'interest', 'status' => 'voided', 'voided_at' => now(), 'occurred_at' => CarbonImmutable::create($year, 2, 1, 12)]);
+    $voided = taxMovement($this, 'income', 100, ['tax_kind' => 'interest', 'occurred_at' => CarbonImmutable::create($year, 2, 1, 12)]);
+    Transaction::query()->whereKey($voided->id)->update(['status' => 'voided', 'voided_at' => now()]);
     $stranger = flowtUser();
     flowtPosted($stranger, 'income', 999, [flowtWallet($stranger)->id => 999], ['tax_kind' => 'interest', 'occurred_at' => CarbonImmutable::create($year, 2, 1, 12)]);
 

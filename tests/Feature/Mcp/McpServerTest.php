@@ -119,3 +119,17 @@ it('el servidor de Zenith registra pesos y consulta entrenamientos', function ()
         ->and(mcpJson(mcpTool($token, 'list_workouts', [], 'zenith')))->toHaveKey('data');
     mcpCall($token, 'tools/list')->assertForbidden();
 });
+
+it('lee la carpeta de la Renta y marca un movimiento para la Renta', function () {
+    $user = flowtUser();
+    $wallet = flowtWallet($user, ['name' => 'Principal']);
+    $write = mcpToken($user, write: true);
+    $movement = mcpJson(mcpTool($write, 'create_transaction', ['kind' => 'expense', 'concept' => 'Cruz Roja', 'amount_minor' => 5000, 'wallet_id' => $wallet->id, 'occurred_at' => '2026-06-01T12:00:00Z']))['data'];
+    expect(collect(mcpCall(mcpToken($user), 'tools/list')->json('result.tools'))->pluck('name'))->toContain('get_tax_report')->not->toContain('set_tax_kind');
+    $marked = mcpJson(mcpTool($write, 'set_tax_kind', ['transaction' => $movement['id'], 'tax_kind' => 'donation']));
+    expect($marked['data']['tax']['kind'])->toBe('donation')->and($marked['data']['tax']['source'])->toBe('user');
+    $report = mcpJson(mcpTool($write, 'get_tax_report', ['year' => 2026]));
+    expect(json_encode($report))->toContain('donation')->toContain('Cruz Roja');
+    expect(mcpJson(mcpTool($write, 'set_tax_kind', ['transaction' => $movement['id'], 'tax_kind' => null]))['data']['tax']['kind'])->toBeNull()
+        ->and(mcpTool($write, 'set_tax_kind', ['transaction' => $movement['id'], 'tax_kind' => 'inventado'])->json('result.isError'))->toBeTrue();
+});
