@@ -12,8 +12,9 @@ use Platform\Accounts\Models\UserPreference;
 /**
  * Ingresos y gastos contabilizados entre dos fechas locales, agrupados por categoría, mes o cartera.
  *
- * Las transferencias internas y los ajustes no cuentan. Cada movimiento cuenta por su importe neto: lo que
- * no está compensado (un gasto que te devuelven entero no cuenta, y su devolución tampoco). Nunca mezcla divisas.
+ * Las transferencias, los ajustes y los movimientos internos no cuentan. Con fechas, cada movimiento cuenta por su
+ * importe neto: lo que no está compensado (un gasto que te devuelven entero no cuenta, y su devolución tampoco).
+ * Sin fechas es el histórico bruto de Flowt (`stats/{uid}`): todo lo contabilizado por su importe. Nunca mezcla divisas.
  */
 class TransactionSummary
 {
@@ -22,25 +23,28 @@ class TransactionSummary
     public function __construct(private TransactionCompensations $compensations) {}
 
     /**
-     * @param  string  $from  Fecha local AAAA-MM-DD, incluida.
-     * @param  string  $to  Fecha local AAAA-MM-DD, incluida.
-     * @return array{from: string, to: string, group_by: string|null, totals: list<array{currency: string, income_minor: int, expense_minor: int, balance_minor: int, income_count: int, expense_count: int}>, groups: list<array{key: string|null, label: string, currency: string, income_minor: int, expense_minor: int, count: int}>}
+     * @param  string|null  $from  Fecha local AAAA-MM-DD, incluida; null con $to null para el histórico bruto.
+     * @param  string|null  $to  Fecha local AAAA-MM-DD, incluida.
+     * @return array{from: string|null, to: string|null, group_by: string|null, totals: list<array{currency: string, income_minor: int, expense_minor: int, balance_minor: int, income_count: int, expense_count: int}>, groups: list<array{key: string|null, label: string, currency: string, income_minor: int, expense_minor: int, count: int}>}
      */
-    public function between(string $userId, string $from, string $to, ?string $groupBy = null): array
+    public function between(string $userId, ?string $from, ?string $to, ?string $groupBy = null): array
     {
         $timezone = UserPreference::forUser($userId)->timezone;
-        $start = CarbonImmutable::parse($from, $timezone)->startOfDay();
-        $end = CarbonImmutable::parse($to, $timezone)->addDay()->startOfDay();
+        $historical = $from === null || $to === null;
 
         $totals = [];
         $groups = [];
-        Transaction::query()->where('user_id', $userId)->where('status', Transaction::STATUS_POSTED)
-            ->whereIn('kind', [Transaction::KIND_INCOME, Transaction::KIND_EXPENSE])
-            ->where('occurred_at', '>=', $start->utc()->toISOString())->where('occurred_at', '<', $end->utc()->toISOString())
-            ->with(['category', 'entries.wallet'])
+        $query = Transaction::query()->where('user_id', $userId)->where('status', Transaction::STATUS_POSTED)
+            ->whereIn('kind', [Transaction::KIND_INCOME, Transaction::KIND_EXPENSE])->where('is_internal', false);
+        if (! $historical) {
+            $start = CarbonImmutable::parse($from, $timezone)->startOfDay();
+            $end = CarbonImmutable::parse($to, $timezone)->addDay()->startOfDay();
+            $query->where('occurred_at', '>=', $start->utc()->toISOString())->where('occurred_at', '<', $end->utc()->toISOString());
+        }
+        $query->with(['category', 'entries.wallet'])
             ->orderBy('occurred_at')->orderBy('id')
-            ->chunk(500, function (Collection $chunk) use ($userId, $groupBy, $timezone, &$totals, &$groups): void {
-                $compensations = $this->compensations->forTransactions($userId, $chunk);
+            ->chunk(500, function (Collection $chunk) use ($userId, $groupBy, $timezone, $historical, &$totals, &$groups): void {
+                $compensations = $historical ? [] : $this->compensations->forTransactions($userId, $chunk);
                 /** @var Transaction $transaction */
                 foreach ($chunk as $transaction) {
                     $net = $compensations[$transaction->id]['available_minor'] ?? $transaction->amount_minor;
@@ -75,7 +79,7 @@ class TransactionSummary
             ? [$a['currency'], $a['key']] <=> [$b['currency'], $b['key']]
             : [$a['currency'], $b['expense_minor'], $b['income_minor'], $a['label']] <=> [$b['currency'], $a['expense_minor'], $a['income_minor'], $b['label']]);
 
-        return ['from' => $from, 'to' => $to, 'group_by' => $groupBy, 'totals' => array_values($totals), 'groups' => $groups];
+        return ['from' => $historical ? null : $from, 'to' => $historical ? null : $to, 'group_by' => $groupBy, 'totals' => array_values($totals), 'groups' => $groups];
     }
 
     /**
