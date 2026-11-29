@@ -2,8 +2,11 @@
 
 namespace Platform\Mcp\Servers;
 
+use Flowt\Banks\Http\Controllers\BankController;
 use Flowt\Categories\Http\Controllers\CategoryController;
 use Flowt\Mail\Http\Controllers\BankEmailController;
+use Flowt\Receipts\Http\Controllers\ReceiptController;
+use Flowt\Settings\Http\Controllers\SettingsController;
 use Flowt\Subscriptions\Http\Controllers\SubscriptionController;
 use Flowt\Transactions\Http\Controllers\CompensationController;
 use Flowt\Transactions\Http\Controllers\TaxReportController;
@@ -22,8 +25,13 @@ class FlowtServer extends Server
 
     protected string $version = '1.0.0';
 
+    /** Todas las herramientas en una sola página de tools/list: los clientes no siempre siguen nextCursor. */
+    public int $defaultPaginationLength = 100;
+
+    public int $maxPaginationLength = 100;
+
     protected string $instructions = <<<'MARKDOWN'
-        Flowt, finanzas personales del usuario: carteras (huchas), movimientos, categorías, suscripciones y correos del banco.
+        Flowt, finanzas personales del usuario: carteras (huchas), movimientos, categorías, bancos, tickets, suscripciones y correos del banco.
         Los importes van en unidades menores enteras (céntimos): 12,34 EUR es amount_minor = 1234. Las fechas locales son AAAA-MM-DD.
         Un ingreso sin cartera se reparte con las reglas de las carteras; un gasto sin cartera va a la principal.
         Los movimientos no se borran: se anulan (void_transaction) o se corrigen (correct_transaction).
@@ -39,10 +47,13 @@ class FlowtServer extends Server
     /** @return list<ApiTool> */
     public static function tools(): array
     {
-        $tool = fn (string $name, string $description, array $action, string $method = 'GET', array $properties = [], array $route = [], bool $destructive = false): ApiTool => new ApiTool($name, $description, 'flowt', $action, $method, $properties, $route, $destructive);
+        $tool = fn (string $name, string $description, array $action, string $method = 'GET', array $properties = [], array $route = [], bool $destructive = false, array $fixed = [], ?bool $readOnly = null): ApiTool => new ApiTool($name, $description, 'flowt', $action, $method, $properties, $route, $destructive, $fixed, $readOnly);
         $wallet = ['wallet' => Arg::uuid('Cartera', true)];
         $transaction = ['transaction' => Arg::uuid('Movimiento', true)];
         $subscription = ['subscription' => Arg::uuid('Suscripción', true)];
+        $bank = ['bank' => Arg::uuid('Banco', true)];
+        $receiptLines = Arg::list('Líneas del ticket: lista de {description, quantity?, amount_minor, people?}. amount_minor es el total de la línea en céntimos (negativo para descuentos); people son índices de la lista people, y sin ellos la línea se reparte entre todos.', true);
+        $receiptPeople = Arg::list('Personas: lista de {name, is_me?}; como mucho una con is_me = true.');
         $walletFields = [
             'name' => Arg::string('Nombre (hasta 100 caracteres).'),
             'wallet_type' => Arg::string('Tipo de cartera.'),
@@ -83,6 +94,15 @@ class FlowtServer extends Server
                 'status' => Arg::string('Estado, por ejemplo needs_review.'), ...Arg::page(),
             ]),
             $tool('get_bank_email', 'Consulta un correo del banco y los movimientos que se extrajeron.', [BankEmailController::class, 'show'], properties: ['email' => Arg::uuid('Correo', true)], route: ['email' => 'uuid']),
+            $tool('get_settings', 'Ajustes de Flowt: divisa base, inicio del periodo, horas semanales y umbral de compra pequeña. No incluye el PIN.', [SettingsController::class, 'show']),
+            $tool('list_banks', 'Lista los bancos con su saldo de referencia, el saldo estimado a partir de los movimientos y la diferencia con la suma de las carteras.', [BankController::class, 'index']),
+            $tool('get_receipt', 'Consulta el ticket desglosado de un gasto: líneas, personas y cuánto debe cada una y cuánto ha pagado ya.', [ReceiptController::class, 'show'], properties: $transaction, route: ['transaction' => 'uuid']),
+            $tool('suggest_receipt_payments', 'Propone qué ingresos del historial pueden ser los pagos de cada persona del ticket de un gasto.', [ReceiptController::class, 'payments'], properties: $transaction, route: ['transaction' => 'uuid']),
+            $tool('split_receipt', 'Calcula cuánto le toca a cada persona de un ticket sin guardar nada (reparte descuentos y redondeos).', [ReceiptController::class, 'split'], 'POST', [
+                'total_minor' => Arg::integer('Total pagado en céntimos.', true),
+                'lines' => Arg::list('Líneas: lista de {amount_minor, people?}. people son índices de la lista people; sin ellos la línea se reparte entre todos.', true),
+                'people' => Arg::list('Personas: lista de {name, is_me?}.', true),
+            ], readOnly: true),
 
             $tool('create_transaction', 'Contabiliza un ingreso, gasto o transferencia entre carteras.', [TransactionController::class, 'store'], 'POST', [
                 'kind' => Arg::string('Tipo.', true, ['income', 'expense', 'transfer']),
@@ -136,10 +156,45 @@ class FlowtServer extends Server
                 ...$wallet, 'delta_minor' => Arg::integer('Diferencia en céntimos, distinta de cero.', true),
             ], ['wallet' => 'uuid']),
             $tool('top_up_wallet', 'Subsana una cartera en negativo con dinero de su cartera de respaldo; genera deuda.', [WalletDebtController::class, 'topUp'], 'POST', $wallet, ['wallet' => 'uuid']),
-            $tool('settle_wallet_debt', 'Salda toda la deuda de una cartera con una transferencia a su prestamista.', [WalletDebtController::class, 'settle'], 'POST', $wallet, ['wallet' => 'uuid']),
+            $tool('transfer_between_wallets', 'Traspasa dinero de una cartera a otra (transferencia interna: no cuenta como ingreso ni gasto).', [TransactionController::class, 'store'], 'POST', [
+                'from_wallet_id' => Arg::uuid('Cartera de origen', true),
+                'to_wallet_id' => Arg::uuid('Cartera de destino', true),
+                'amount_minor' => Arg::integer('Importe positivo en céntimos.', true),
+                'concept' => Arg::string('Concepto, por ejemplo «Traspaso a Viajes».', true),
+                'occurred_at' => Arg::string('Instante ISO 8601; por defecto ahora.'),
+                'notes' => Arg::string('Notas.'),
+            ], fixed: ['kind' => 'transfer']),
+            $tool('lend_to_wallet', 'Presta dinero a una cartera desde otra y lo devuelve en cuotas mensuales con la nómina (cuota = importe entre meses, redondeada al alza).', [WalletDebtController::class, 'loan'], 'POST', [
+                ...$wallet,
+                'lender_wallet_id' => Arg::uuid('Cartera que presta', true),
+                'amount_minor' => Arg::integer('Importe en céntimos.', true),
+                'months' => Arg::integer('Meses para devolverlo (1 a 36).', true),
+            ], ['wallet' => 'uuid']),
+            $tool('settle_wallet_debt', 'Salda o revierte toda la deuda de una cartera devolviéndola a su prestamista con una transferencia.', [WalletDebtController::class, 'settle'], 'POST', $wallet, ['wallet' => 'uuid']),
             $tool('create_category', 'Crea una categoría.', [CategoryController::class, 'store'], 'POST', [
                 'label' => Arg::string('Nombre (hasta 50 caracteres).', true), 'kind' => Arg::string('Tipo.', true, ['expense', 'income']),
             ]),
+            $tool('update_category', 'Renombra una categoría propia o cambia su tipo.', [CategoryController::class, 'update'], 'PATCH', [
+                'category' => Arg::uuid('Categoría', true),
+                'label' => Arg::string('Nombre (hasta 50 caracteres).'), 'kind' => Arg::string('Tipo.', enum: ['expense', 'income']),
+            ], ['category' => 'uuid']),
+            $tool('create_bank', 'Da de alta un banco propio (como mucho 50).', [BankController::class, 'store'], 'POST', [
+                'name' => Arg::string('Nombre (hasta 40 caracteres).', true),
+                'catalog_key' => Arg::string('Clave del catálogo de bancos, si lo hay.'),
+                'currency' => Arg::string('Divisa ISO; por defecto la base.'),
+            ]),
+            $tool('rename_bank', 'Renombra un banco.', [BankController::class, 'update'], 'PATCH', [...$bank, 'name' => Arg::string('Nombre nuevo.', true)], ['bank' => 'uuid']),
+            $tool('set_bank_balance', 'Anota el saldo real que muestra el banco ahora; a partir de él se estima el saldo con los movimientos.', [BankController::class, 'anchor'], 'PUT', [
+                ...$bank,
+                'balance_minor' => Arg::integer('Saldo en céntimos.', true),
+                'offset_minor' => Arg::integer('Desfase conocido en céntimos (por ejemplo cargos aún no reflejados); null lo quita.'),
+            ], ['bank' => 'uuid']),
+            $tool('save_receipt', 'Guarda (o sustituye) el ticket desglosado de un gasto contabilizado; el reparto entre personas se ajusta al importe del gasto.', [ReceiptController::class, 'update'], 'PUT', [
+                ...$transaction,
+                'merchant' => Arg::string('Comercio.', true),
+                'lines' => $receiptLines,
+                'people' => $receiptPeople,
+            ], ['transaction' => 'uuid']),
             $tool('create_subscription', 'Crea una suscripción.', [SubscriptionController::class, 'store'], 'POST', [
                 'name' => Arg::string('Nombre.', true),
                 'total_amount_minor' => Arg::integer('Importe total en céntimos.', true),

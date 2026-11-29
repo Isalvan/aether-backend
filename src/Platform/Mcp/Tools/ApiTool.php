@@ -2,6 +2,7 @@
 
 namespace Platform\Mcp\Tools;
 
+use Closure;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request as HttpRequest;
@@ -30,6 +31,10 @@ class ApiTool extends Tool
      * @param  array{0: class-string, 1: string}  $action  Controlador y método.
      * @param  array<string, callable(JsonSchema): Type>  $properties  Argumentos y su esquema.
      * @param  array<string, 'uuid'|'date'|'string'>  $routeParameters  Argumentos que van en la ruta.
+     * @param  array<string, mixed>  $fixed  Argumentos fijos que la herramienta añade siempre (por ejemplo kind = transfer).
+     * @param  bool|null  $readOnly  Fuerza si es de lectura; por defecto lo es solo con GET (un POST que solo calcula es de lectura).
+     * @param  (Closure(array<string, mixed>): array<string, mixed>)|null  $prepare  Adapta los argumentos antes de llamar al endpoint
+     *                                                                               (por ejemplo, listas que la API espera como objetos JSON).
      */
     public function __construct(
         string $name,
@@ -40,6 +45,9 @@ class ApiTool extends Tool
         private array $properties = [],
         private array $routeParameters = [],
         private bool $destructive = false,
+        private array $fixed = [],
+        private ?bool $readOnly = null,
+        private ?Closure $prepare = null,
     ) {
         $this->name = $name;
         $this->title = Str::headline($name);
@@ -48,7 +56,7 @@ class ApiTool extends Tool
 
     public function writes(): bool
     {
-        return $this->method !== 'GET';
+        return ! ($this->readOnly ?? $this->method === 'GET');
     }
 
     /** Las herramientas de escritura solo se ofrecen a tokens con permiso de escritura. */
@@ -63,7 +71,7 @@ class ApiTool extends Tool
     public function annotations(): array
     {
         return ['readOnlyHint' => ! $this->writes(), 'destructiveHint' => $this->destructive,
-            'idempotentHint' => in_array($this->method, ['GET', 'PUT', 'DELETE'], true), 'openWorldHint' => false];
+            'idempotentHint' => ! $this->writes() || in_array($this->method, ['GET', 'PUT', 'DELETE'], true), 'openWorldHint' => false];
     }
 
     /** @return array<string, Type> */
@@ -81,7 +89,10 @@ class ApiTool extends Tool
         if ($this->writes() && ! $user->tokenCan(McpScopes::write($this->application))) {
             return Response::error('El token no tiene permiso de escritura en '.$this->application.'.');
         }
-        $arguments = $request->all();
+        $arguments = [...$request->all(), ...$this->fixed];
+        if ($this->prepare !== null) {
+            $arguments = ($this->prepare)($arguments);
+        }
         $parameters = [];
         foreach ($this->routeParameters as $parameter => $format) {
             $value = $arguments[$parameter] ?? null;

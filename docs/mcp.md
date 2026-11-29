@@ -4,8 +4,10 @@ Flowt y Zenith tienen cada uno un servidor MCP para que un asistente (Claude Cod
 
 | Aplicación | URL | Herramientas |
 | --- | --- | --- |
-| Flowt | `http://localhost:8000/mcp/flowt` | Carteras, categorías, movimientos, compensaciones, suscripciones y correos del banco |
-| Zenith | `http://localhost:8000/mcp/zenith` | Ajustes, plan, entrenamientos, rutinas, ejercicios, marcas, racha, cumplimiento semanal y peso |
+| Flowt | `http://localhost:8000/mcp/flowt` | Carteras (traspasos, préstamos, subsanar y saldar deuda), categorías, movimientos, compensaciones, bancos y saldo estimado, tickets y reparto, suscripciones, Renta, ajustes y correos del banco |
+| Zenith | `http://localhost:8000/mcp/zenith` | Ajustes, plan semanal y plantillas, entrenamientos (empezar, editar, terminar, cancelar), cardio, rutinas, ejercicios propios, marcas, racha, cumplimiento semanal y peso |
+
+Las herramientas reutilizan los controladores de la API. Una herramienta puede fijar argumentos (por ejemplo `transfer_between_wallets` envía siempre `kind = transfer`), marcarse como de lectura aunque el endpoint sea `POST` (`split_receipt` solo calcula) o adaptar los argumentos antes de llamar a la API (el plan semanal se envía como listas de 7 días y se convierte en el objeto con claves 0 a 6 que espera el endpoint).
 
 ## Crear un token
 

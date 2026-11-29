@@ -2,6 +2,7 @@
 
 namespace Platform\Mcp\Servers;
 
+use Closure;
 use Laravel\Mcp\Server;
 use Platform\Mcp\Tools\ApiTool;
 use Platform\Mcp\Tools\Arg;
@@ -10,6 +11,7 @@ use Zenith\BodyWeight\Http\Controllers\BodyWeightController;
 use Zenith\Compliance\Http\Controllers\ComplianceController;
 use Zenith\Exercises\Http\Controllers\ExerciseController;
 use Zenith\Planning\Http\Controllers\PlanController;
+use Zenith\Planning\Http\Controllers\PlanTemplateController;
 use Zenith\Routines\Http\Controllers\RoutineController;
 use Zenith\Settings\Http\Controllers\SettingsController;
 use Zenith\Stats\Http\Controllers\StatsController;
@@ -21,6 +23,11 @@ class ZenithServer extends Server
     protected string $name = 'Aether Zenith';
 
     protected string $version = '1.0.0';
+
+    /** Todas las herramientas en una sola página de tools/list: los clientes no siempre siguen nextCursor. */
+    public int $defaultPaginationLength = 100;
+
+    public int $maxPaginationLength = 100;
 
     protected string $instructions = <<<'MARKDOWN'
         Zenith, entrenamiento del usuario: plan semanal, rutinas, ejercicios, entrenamientos de fuerza y cardio, marcas, racha, objetivo semanal y peso corporal.
@@ -37,9 +44,31 @@ class ZenithServer extends Server
     /** @return list<ApiTool> */
     public static function tools(): array
     {
-        $tool = fn (string $name, string $description, array $action, string $method = 'GET', array $properties = [], array $route = [], bool $destructive = false): ApiTool => new ApiTool($name, $description, 'zenith', $action, $method, $properties, $route, $destructive);
+        $tool = fn (string $name, string $description, array $action, string $method = 'GET', array $properties = [], array $route = [], bool $destructive = false, ?Closure $prepare = null): ApiTool => new ApiTool($name, $description, 'zenith', $action, $method, $properties, $route, $destructive, prepare: $prepare);
+        // La API espera cada semana como objeto JSON con claves 0 a 6; una lista de 7 se convierte en ese objeto.
+        $weeksAsObjects = function (array $arguments): array {
+            if (is_array($arguments['weeks'] ?? null)) {
+                $arguments['weeks'] = array_map(fn (mixed $week): mixed => is_array($week) ? (object) $week : $week, $arguments['weeks']);
+            }
+
+            return $arguments;
+        };
         $date = ['date' => Arg::date('Fecha local', true)];
         $range = ['from' => Arg::date('Desde'), 'to' => Arg::date('Hasta')];
+        $workout = ['workout' => Arg::uuid('Entrenamiento', true)];
+        $routine = ['routine' => Arg::uuid('Rutina', true)];
+        $template = ['template' => Arg::uuid('Plantilla', true)];
+        $exercise = ['exercise' => Arg::uuid('Ejercicio', true)];
+        $schedule = [
+            'weeks_count' => Arg::integer('Semanas del ciclo (1 a 12).', true),
+            'weeks' => Arg::list('Una lista por semana con 7 posiciones (0 domingo a 6 sábado): UUID de la rutina de ese día o null si es descanso. Ejemplo para una semana: [[null, "uuid-rutina-a", null, "uuid-rutina-b", null, null, null]].', true),
+        ];
+        $routineFields = [
+            'name' => Arg::string('Nombre (hasta 160 caracteres).', true),
+            'notes' => Arg::string('Notas.'),
+            'slots' => Arg::list('Huecos en orden: lista de {options: [UUID de ejercicio, alternativas...], notes?, sets: [{set_type?: W|R|F, set_kind?: normal|dropset, planned_drops?, target_weight_kg?, target_reps?, target_rpe?, rest_seconds?}]}.', true),
+        ];
+        $workoutDocument = 'Lista completa de {id?, exercise_id, notes?, sets: [{id?, set_type: W|R|F, set_kind: normal|dropset, weight_kg?, reps?, rpe?, target_rpe?, completed_at?, drops?: [{id?, weight_kg?, reps?}]}]}. Conserva los id de lo que no cambie; lo que no aparezca se borra.';
 
         return [
             $tool('get_settings', 'Ajustes y perfil deportivo: unidades, objetivo, lesiones, días disponibles y recordatorios.', [SettingsController::class, 'show']),
@@ -66,6 +95,10 @@ class ZenithServer extends Server
             $tool('list_achievements', 'Logros conseguidos y pendientes.', [AchievementController::class, 'index']),
             $tool('list_body_weight', 'Registros de peso corporal.', [BodyWeightController::class, 'index'], properties: [...$range, ...Arg::page()]),
             $tool('body_weight_summary', 'Resumen y tendencia del peso corporal.', [BodyWeightController::class, 'summary']),
+            $tool('get_exercise', 'Detalle de un ejercicio.', [ExerciseController::class, 'show'], properties: $exercise, route: ['exercise' => 'uuid']),
+            $tool('last_exercise_session', 'Series de la última sesión en la que se hizo un ejercicio (para proponer pesos).', [StatsController::class, 'last'], properties: $exercise, route: ['exercise' => 'uuid']),
+            $tool('list_plan_templates', 'Plantillas de plan semanal guardadas.', [PlanTemplateController::class, 'index']),
+            $tool('get_plan_template', 'Detalle de una plantilla de plan semanal.', [PlanTemplateController::class, 'show'], properties: $template, route: ['template' => 'uuid']),
 
             $tool('log_workout', 'Registra una sesión de fuerza ya terminada.', [WorkoutController::class, 'log'], 'POST', [
                 'name' => Arg::string('Nombre de la sesión.', true),
@@ -82,6 +115,66 @@ class ZenithServer extends Server
                 'average_heart_rate' => Arg::integer('Pulso medio.'),
                 'notes' => Arg::string('Notas.'),
             ]),
+            $tool('start_workout', 'Empieza una sesión de fuerza en curso (solo puede haber una).', [WorkoutController::class, 'store'], 'POST', [
+                'name' => Arg::string('Nombre de la sesión.'),
+                'routine_id' => Arg::uuid('Rutina de la que sale; copia sus ejercicios'),
+                'started_at' => Arg::string('Inicio, ISO 8601 con zona; por defecto ahora.'),
+            ]),
+            $tool('update_workout', 'Edita un entrenamiento de fuerza (en curso o terminado) enviando el documento completo. Pide antes get_workout para conocer version e id.', [WorkoutController::class, 'replace'], 'PUT', [
+                ...$workout,
+                'version' => Arg::integer('Versión leída con get_workout; si otro cambio llegó antes, falla.', true),
+                'name' => Arg::string('Nombre.', true),
+                'notes' => Arg::string('Notas.'),
+                'started_at' => Arg::string('Inicio, ISO 8601 con zona.'),
+                'exercises' => Arg::list($workoutDocument, true),
+            ], ['workout' => 'uuid']),
+            $tool('complete_workout', 'Termina la sesión en curso.', [WorkoutController::class, 'complete'], 'POST', [
+                ...$workout,
+                'version' => Arg::integer('Versión leída con get_workout.', true),
+                'completed_at' => Arg::string('Fin, ISO 8601 con zona; por defecto ahora.'),
+            ], ['workout' => 'uuid']),
+            $tool('cancel_workout', 'Cancela la sesión en curso sin guardarla.', [WorkoutController::class, 'cancel'], 'POST', $workout, ['workout' => 'uuid'], true),
+            $tool('update_cardio', 'Edita una sesión de cardio.', [WorkoutController::class, 'cardioReplace'], 'PUT', [
+                ...$workout,
+                'activity_type' => Arg::string('Actividad.', true, ['treadmill', 'running', 'cycling', 'stationary_bike', 'rowing', 'elliptical', 'walking', 'other']),
+                'started_at' => Arg::string('Inicio, ISO 8601 con zona.', true),
+                'duration_seconds' => Arg::integer('Duración en segundos.', true),
+                'average_heart_rate' => Arg::integer('Pulso medio.'),
+                'notes' => Arg::string('Notas.'),
+            ], ['workout' => 'uuid']),
+            $tool('create_exercise', 'Crea un ejercicio propio.', [ExerciseController::class, 'store'], 'POST', [
+                'name' => Arg::string('Nombre (hasta 100 caracteres).', true),
+                'muscle_code' => Arg::string('Músculo principal (mismos códigos que list_exercises).', true),
+                'equipment_code' => Arg::string('Material (mismos códigos que list_exercises).', true),
+            ]),
+            $tool('update_exercise', 'Edita o archiva (is_active = false) un ejercicio propio.', [ExerciseController::class, 'update'], 'PATCH', [
+                ...$exercise,
+                'name' => Arg::string('Nombre.'), 'muscle_code' => Arg::string('Músculo principal.'),
+                'equipment_code' => Arg::string('Material.'), 'is_active' => Arg::boolean('Activo.'),
+            ], ['exercise' => 'uuid']),
+            $tool('create_routine', 'Crea una rutina.', [RoutineController::class, 'store'], 'POST', $routineFields),
+            $tool('update_routine', 'Sustituye una rutina por el documento completo (nombre, notas y huecos). Pide antes get_routine.', [RoutineController::class, 'replace'], 'PUT', [...$routine, ...$routineFields], ['routine' => 'uuid']),
+            $tool('set_routine_active', 'Archiva (is_active = false) o recupera una rutina.', [RoutineController::class, 'archive'], 'PATCH', [
+                ...$routine, 'is_active' => Arg::boolean('Activa.', true),
+            ], ['routine' => 'uuid']),
+            $tool('duplicate_routine', 'Duplica una rutina.', [RoutineController::class, 'duplicate'], 'POST', $routine, ['routine' => 'uuid']),
+            $tool('update_weekly_plan', 'Sustituye el plan semanal vigente. Pide antes get_plan.', [PlanController::class, 'replace'], 'PUT', [
+                ...$schedule,
+                'start_date' => Arg::date('Fecha en que empieza la semana 1 del ciclo'),
+                'manual_active_week' => Arg::integer('Fija la semana activa (desde 0); null vuelve a la rotación automática.'),
+            ], prepare: $weeksAsObjects),
+            $tool('save_plan_as_template', 'Guarda el plan semanal vigente como plantilla.', [PlanController::class, 'saveAsTemplate'], 'POST', [
+                'name' => Arg::string('Nombre de la plantilla.', true),
+            ]),
+            $tool('create_plan_template', 'Crea una plantilla de plan semanal.', [PlanTemplateController::class, 'store'], 'POST', [
+                'name' => Arg::string('Nombre de la plantilla.', true), ...$schedule,
+            ], prepare: $weeksAsObjects),
+            $tool('update_plan_template', 'Sustituye una plantilla de plan semanal.', [PlanTemplateController::class, 'replace'], 'PUT', [
+                ...$template, 'name' => Arg::string('Nombre de la plantilla.', true), ...$schedule,
+            ], ['template' => 'uuid'], prepare: $weeksAsObjects),
+            $tool('apply_plan_template', 'Aplica una plantilla como plan semanal vigente.', [PlanTemplateController::class, 'apply'], 'POST', [
+                ...$template, 'start_date' => Arg::date('Fecha desde la que empieza; por defecto hoy'),
+            ], ['template' => 'uuid']),
             $tool('put_body_weight', 'Guarda el peso de un día (sustituye el que hubiera).', [BodyWeightController::class, 'put'], 'PUT', [
                 ...$date, 'weight_kg' => Arg::number('Peso en kg.', true), 'note' => Arg::string('Nota.'),
             ], ['date' => 'date']),
