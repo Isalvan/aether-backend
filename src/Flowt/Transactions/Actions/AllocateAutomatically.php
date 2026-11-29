@@ -185,12 +185,6 @@ class AllocateAutomatically
     }
 
     /**
-     * Carteras activas que pueden recibir un movimiento automático, en el orden del usuario y bloqueadas.
-     * Solo las de la divisa por defecto: un movimiento sin cartera no puede adivinar otra divisa.
-     *
-     * @return Collection<int, Wallet>
-     */
-    /**
      * Traspaso a una cartera con tope en su objetivo, como cappedWalletCredit de Flowt: la destino recibe lo que le cabe
      * y el excedente va a la cartera de resto (o la principal), también hasta su tope. Lo que no cabe en ninguna se queda
      * en el origen, así que el importe del traspaso puede bajar. Sin tope, los asientos no cambian.
@@ -272,6 +266,12 @@ class AllocateAutomatically
         return $shares;
     }
 
+    /**
+     * Carteras activas que pueden recibir un movimiento automático, en el orden del usuario y bloqueadas.
+     * Solo las de la divisa por defecto: un movimiento sin cartera no puede adivinar otra divisa.
+     *
+     * @return Collection<int, Wallet>
+     */
     private function candidates(string $userId): Collection
     {
         // Bloqueo en orden ascendente de id, el mismo que usa PostTransaction, para no provocar interbloqueos.
