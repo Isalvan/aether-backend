@@ -152,7 +152,7 @@ it('expone la revisión por MCP', function () {
     $revision = mcpJson(mcpTool($read, 'get_review_configuration'))['data']['configuration']['revision'];
     $proposal = ['expected_version' => $context['version'], 'configuration_revision' => $revision, 'operation_id' => 'mcp-1', 'reason' => 'Supermercado', 'category_id' => $this->category->id];
     expect(mcpJson(mcpTool($read, 'preview_review', ['transaction' => $expense->id, 'proposal' => $proposal]))['data']['changes']['category_id'])->toBe($this->category->id)
-        ->and(mcpTool($read, 'apply_review', ['transaction' => $expense->id, 'proposal' => $proposal])->json('result.isError'))->toBeTrue();
+        ->and(mcpTool($read, 'apply_review', ['transaction' => $expense->id, 'proposal' => $proposal])->json('error'))->not->toBeNull();
     $review = mcpJson(mcpTool($write, 'apply_review', ['transaction' => $expense->id, 'proposal' => $proposal]))['data'];
     expect(mcpJson(mcpTool($read, 'get_review_history'))['data']['items'][0]['id'])->toBe($review['review_id']);
     expect(mcpJson(mcpTool($write, 'revert_review', ['review' => $review['review_id']]))['data']['reverted'])->toBeTrue();

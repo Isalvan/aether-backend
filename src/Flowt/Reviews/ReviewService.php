@@ -285,7 +285,12 @@ class ReviewService
             }
             $move = $history->wallet_move;
             if ($move !== null) {
-                if (self::guard($root) !== $history->financial_guard) {
+                // jsonb no conserva el orden de las claves: se compara ordenado.
+                $stored = $history->financial_guard;
+                $guardNow = self::guard($root);
+                ksort($stored);
+                ksort($guardNow);
+                if ($guardNow !== $stored) {
                     throw $conflict('Los datos financieros del movimiento cambiaron.');
                 }
                 $debts = $this->debts->forUser($user->id);
