@@ -47,7 +47,7 @@ class RoutinesImporter
 
                     continue;
                 }
-                if (count($options) >= min(5, (int) config('zenith.max_options_per_slot'))) {
+                if (count($options) >= min(11, (int) config('zenith.max_options_per_slot'))) {
                     $context->report->issue('límite de opciones de rutina', $id, true);
 
                     continue;
@@ -83,15 +83,25 @@ class RoutinesImporter
                 if ($kind === 'normal' && $drops !== []) {
                     $context->report->issue('descensos de serie planificada normal descartados', $id, true);
                 }
+                $weight = self::numeric($set['weight'] ?? null) ? $context->weight($set['weight'], 0, 99999.99, $id) : null;
+                $converted = [];
+                foreach ($kind === 'dropset' ? array_slice($drops, 0, $planned) : [] as $drop) {
+                    $dropWeight = is_array($drop) && self::numeric($drop['weight'] ?? null) ? $context->weight($drop['weight'], 0, 99999.99, $id) : null;
+                    $converted[] = is_array($drop) ? self::entry($drop, $dropWeight) : self::entry([], null);
+                }
                 $sets[] = ['set_type' => $type, 'set_kind' => $kind, 'planned_drops' => $kind === 'dropset' ? $planned : 0,
-                    'target_weight_kg' => $context->weight($set['weight'] ?? null, 0, 99999.99, $id),
-                    'target_reps' => $context->integer($set['reps'] ?? null, 1, 32767, $id, 'routine.reps'),
-                    'target_rpe' => $context->number($set['targetRpe'] ?? $set['rpe'] ?? null, 1, 10, 1, $id, 'routine.rpe'),
-                    'rest_seconds' => $context->integer($set['restSeconds'] ?? $set['rest'] ?? null, 0, 3600, $id, 'routine.rest')];
+                    'target_weight_kg' => $weight,
+                    'target_reps' => self::numeric($set['reps'] ?? null) ? $context->integer($set['reps'], 1, 32767, $id, 'routine.reps') : self::leadingInteger($set['reps'] ?? null),
+                    'target_rpe' => $context->number(self::numeric($set['targetRpe'] ?? null) ? $set['targetRpe'] : (self::numeric($set['rpe'] ?? null) ? $set['rpe'] : null), 1, 10, 1, $id, 'routine.rpe'),
+                    'rest_seconds' => $context->integer($set['restSeconds'] ?? $set['rest'] ?? null, 0, 3600, $id, 'routine.rest'),
+                    // Valores tal como se escribieron en la aplicación («8-10», texto), con el peso ya en kilogramos.
+                    'entry' => self::entry($set, $weight),
+                    ...($converted === [] ? [] : ['drops' => $converted])];
             }
             $slots[] = ['options' => $options, 'sets' => $sets, 'notes' => $context->text($source['notes'] ?? null, 1000, $id, 'routine.slot.notes')];
         }
-        $data = ['name' => trim($name), 'notes' => $context->text($document['notes'] ?? null, 2000, $id, 'routine.notes'), 'slots' => $slots];
+        $data = ['name' => trim($name), 'notes' => $context->text($document['notes'] ?? null, 2000, $id, 'routine.notes'), 'slots' => $slots,
+            'rest' => self::rest($document['rest'] ?? null)];
         $context->routines[$id] = $context->sync('routines', $id, ['source' => $document, 'resolved' => $data], function (?ImportMapping $mapping) use ($context, $target, $data): Routine {
             $routine = $target ?? new Routine;
             $replacing = $routine->exists;
@@ -103,6 +113,58 @@ class RoutinesImporter
 
             return $this->save->importDocument($routine, $data, $replacing);
         }, $target !== null && ! $target->trashed() && $target->is_active);
+    }
+
+    private static function numeric(mixed $value): bool
+    {
+        return is_int($value) || is_float($value) || (is_string($value) && is_numeric(trim($value)));
+    }
+
+    /** Primer número de un texto como «8-10»; null si no empieza por un entero válido. */
+    private static function leadingInteger(mixed $value): ?int
+    {
+        if (! is_string($value) || preg_match('/^\s*(\d{1,5})/', $value, $match) !== 1) {
+            return null;
+        }
+        $number = (int) $match[1];
+
+        return $number >= 1 && $number <= 32767 ? $number : null;
+    }
+
+    /** @param array<string, mixed> $source
+     * @return array<string, string|null>
+     */
+    public static function entry(array $source, ?float $weightKg): array
+    {
+        $text = static function (mixed $value): ?string {
+            if (is_int($value) || is_float($value)) {
+                return is_finite((float) $value) ? mb_substr((string) $value, 0, 20) : null;
+            }
+            if (! is_string($value) || trim($value) === '' || str_contains($value, "\0")) {
+                return null;
+            }
+
+            return mb_substr(trim($value), 0, 20);
+        };
+
+        return ['weight' => $weightKg !== null ? mb_substr((string) $weightKg, 0, 20) : $text($source['weight'] ?? null), 'reps' => $text($source['reps'] ?? null),
+            'rpe' => $text($source['rpe'] ?? null), 'target_rpe' => $text($source['targetRpe'] ?? null)];
+    }
+
+    /** @return array<string, int>|null */
+    private static function rest(mixed $rest): ?array
+    {
+        if (! is_array($rest)) {
+            return null;
+        }
+        $result = [];
+        foreach (['W', 'R', 'F'] as $type) {
+            if (is_int($rest[$type] ?? null) && $rest[$type] >= 15 && $rest[$type] <= 600) {
+                $result[$type] = $rest[$type];
+            }
+        }
+
+        return $result === [] ? null : $result;
     }
 
     /** @param array<string, mixed> $set

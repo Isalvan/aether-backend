@@ -7,6 +7,19 @@ use Zenith\Shared\Http\Validation;
 
 class ValidateRoutineDocument
 {
+    /** Valores tal como se escribieron en la aplicación: texto de hasta 20 caracteres o null.
+     * @return array<string, list<mixed>>
+     */
+    private static function entryRules(string $prefix, bool $required = false): array
+    {
+        $rules = [$prefix => [$required ? 'present' : 'sometimes', ...($required ? [] : ['nullable']), 'array:weight,reps,rpe,target_rpe']];
+        foreach (['weight', 'reps', 'rpe', 'target_rpe'] as $field) {
+            $rules[$prefix.'.'.$field] = ['sometimes', 'nullable', 'string', 'max:20'];
+        }
+
+        return $rules;
+    }
+
     /** @return array<string, mixed> */
     public function execute(Request $request, bool $replacing): array
     {
@@ -19,7 +32,7 @@ class ValidateRoutineDocument
             'slots' => ['present', 'array', 'list', 'max:'.config('zenith.max_slots_per_routine')],
             'slots.*' => ['required', 'array'],
             'slots.*.notes' => ['sometimes', 'nullable', 'string', 'max:1000'],
-            'slots.*.options' => ['required', 'array', 'list', 'min:1', 'max:'.min(5, (int) config('zenith.max_options_per_slot'))],
+            'slots.*.options' => ['required', 'array', 'list', 'min:1', 'max:'.min(11, (int) config('zenith.max_options_per_slot'))],
             'slots.*.options.*' => ['required', 'uuid'],
             'slots.*.sets' => ['present', 'array', 'list', 'max:'.config('zenith.max_sets_per_slot')],
             'slots.*.sets.*' => ['present', 'array'],
@@ -30,6 +43,10 @@ class ValidateRoutineDocument
             'slots.*.sets.*.target_reps' => ['sometimes', 'nullable', Validation::integer(), 'integer', 'min:1', 'max:32767'],
             'slots.*.sets.*.target_rpe' => ['sometimes', 'nullable', Validation::number(1, 1, 10)],
             'slots.*.sets.*.rest_seconds' => ['sometimes', 'nullable', Validation::integer(), 'integer', 'min:0', 'max:3600'],
+            ...self::entryRules('slots.*.sets.*.entry'),
+            'slots.*.sets.*.drops' => ['sometimes', 'nullable', 'array', 'list', 'max:'.min(14, (int) config('zenith.max_drops_per_set'))],
+            ...self::entryRules('slots.*.sets.*.drops.*', true),
+            ...Validation::rest(),
         ];
         if ($replacing) {
             $rules['version'] = ['required', Validation::integer(), 'integer'];
@@ -48,6 +65,19 @@ class ValidateRoutineDocument
             }
             ksort($slot['sets']);
             $slot['sets'] = array_values($slot['sets']);
+            foreach ($slot['sets'] as $setIndex => &$set) {
+                // Igual que las series: un descenso enviado como objeto vacío es válido.
+                $sentDrops = $request->input("slots.{$slotIndex}.sets.{$setIndex}.drops");
+                if (is_array($sentDrops)) {
+                    $drops = $set['drops'] ?? [];
+                    foreach (array_keys($sentDrops) as $dropIndex) {
+                        $drops[$dropIndex] ??= [];
+                    }
+                    ksort($drops);
+                    $set['drops'] = array_values($drops);
+                }
+            }
+            unset($set);
             $slot['options'] = array_map('strtolower', $slot['options']);
             if ($replacing && isset($slot['id'])) {
                 $slot['id'] = strtolower($slot['id']);
@@ -62,6 +92,7 @@ class ValidateRoutineDocument
             }
         }
         unset($slot);
+        $data['rest'] = Validation::restValue($data['rest'] ?? null);
 
         return $data;
     }

@@ -23,6 +23,7 @@ class CreateExercise
             }
             $exercise = new Exercise(Arr::only($data, ['name', 'muscle_code', 'equipment_code']));
             $exercise->owner_user_id = $user->id;
+            $exercise->rest = $data['rest'] ?? null;
             $exercise->normalized_name = Exercise::normalize($exercise->name);
             $this->unique->execute($exercise);
             $exercise->save();

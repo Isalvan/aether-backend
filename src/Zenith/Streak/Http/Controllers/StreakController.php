@@ -44,7 +44,14 @@ class StreakController
         $user = $request->user();
         $last = CarbonImmutable::now(UserPreference::forUser($user->id)->timezone)->addDays(366)->toDateString();
         Validator::make(['date' => $date], ['date' => ['required', 'date_format:Y-m-d', 'after_or_equal:1900-01-01', 'before_or_equal:'.$last]], Validation::messages())->validate();
-        $data = $request->validate(['reason' => ['required', 'string', 'in:sick,vacation,personal,other'], 'notes' => ['sometimes', 'nullable', 'string', 'max:500']], Validation::messages());
+        if (is_string($request->input('zone'))) {
+            $request->merge(['zone' => trim($request->input('zone'))]);
+        }
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'in:'.implode(',', StreakProtection::REASONS)],
+            'zone' => ['sometimes', 'nullable', 'string', 'min:1', 'max:100', 'prohibited_unless:reason,injury'],
+            'notes' => ['sometimes', 'nullable', 'string', 'max:500'],
+        ], Validation::messages());
         $protection = $action->execute($user, $date, $data);
 
         return response()->json(['data' => $protection->payload()], $protection->wasRecentlyCreated ? 201 : 200);

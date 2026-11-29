@@ -22,6 +22,10 @@ class SaveCardioWorkout
     {
         return DB::transaction(function () use ($user, $data, $id): Workout {
             User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $existing = $id === null ? $this->header->existing($user->id, $data['client_id'] ?? null) : null;
+            if ($existing !== null) {
+                return $existing;
+            }
             $data['completed_at'] = Carbon::parse($data['started_at'])->utc()->addSeconds($data['duration_seconds'])->toISOString();
             $data['name'] = 'Cardio: '.config('zenith.cardio_activities.'.$data['activity_type']);
             $previousDate = null;

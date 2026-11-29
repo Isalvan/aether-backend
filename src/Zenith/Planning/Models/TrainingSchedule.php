@@ -18,6 +18,8 @@ use Zenith\Planning\Actions\ActiveScheduleWeek;
  * @property int $weeks_count
  * @property Carbon|null $start_date
  * @property int|null $manual_active_week
+ * @property list<int> $deload_weeks
+ * @property Carbon|null $effective_from
  * @property Carbon $created_at
  * @property Carbon $updated_at
  * @property-read Collection<int, TrainingScheduleDay> $days
@@ -30,9 +32,11 @@ class TrainingSchedule extends Model
 
     protected $fillable = ['name', 'weeks_count', 'start_date', 'manual_active_week'];
 
+    protected $attributes = ['deload_weeks' => '[]'];
+
     protected function casts(): array
     {
-        return ['weeks_count' => 'integer', 'start_date' => 'date', 'manual_active_week' => 'integer'];
+        return ['weeks_count' => 'integer', 'start_date' => 'date', 'manual_active_week' => 'integer', 'deload_weeks' => 'array', 'effective_from' => 'date'];
     }
 
     /** @return HasMany<TrainingScheduleDay, $this> */
@@ -54,6 +58,23 @@ class TrainingSchedule extends Model
         return $weeks;
     }
 
+    /** @return list<int> */
+    public function deloadWeeks(): array
+    {
+        return array_values(array_filter($this->deload_weeks ?? [], fn (int $week): bool => $week < $this->weeks_count));
+    }
+
+    /** Copia del plan para el historial de versiones (mismas claves que el cuerpo de PUT /plan).
+     * @return array<string, mixed>
+     */
+    public function document(): array
+    {
+        $pending = $this->kind === 'pending' ? ['effective_from' => $this->effective_from?->toDateString()] : [];
+
+        return $pending + ['weeks_count' => $this->weeks_count, 'start_date' => $this->start_date?->toDateString(), 'manual_active_week' => $this->manual_active_week,
+            'weeks' => $this->routineWeeks(), 'deload_weeks' => $this->deloadWeeks()];
+    }
+
     /** @return array<string, mixed> */
     public function payload(string $date, bool $summary = false): array
     {
@@ -67,13 +88,16 @@ class TrainingSchedule extends Model
         }
         if ($this->kind === 'template') {
             $result = ['id' => $this->id, 'name' => $this->name, 'weeks_count' => $this->weeks_count,
-                'assigned_days_count' => $assigned, 'created_at' => $this->created_at->toISOString(), 'updated_at' => $this->updated_at->toISOString()];
+                'assigned_days_count' => $assigned, 'deload_weeks' => $this->deloadWeeks(), 'created_at' => $this->created_at->toISOString(), 'updated_at' => $this->updated_at->toISOString()];
 
             return $summary ? $result : $result + ['weeks' => array_map(static fn (array $week) => (object) $week, $weeks)];
         }
 
-        return ['weeks_count' => $this->weeks_count, 'start_date' => $this->start_date?->toDateString(),
+        $pending = $this->kind === 'pending' ? ['effective_from' => $this->effective_from?->toDateString()] : [];
+
+        return $pending + ['weeks_count' => $this->weeks_count, 'start_date' => $this->start_date?->toDateString(),
             'manual_active_week' => $this->manual_active_week, 'weeks' => array_map(static fn (array $week) => (object) $week, $weeks),
+            'deload_weeks' => $this->deloadWeeks(),
             'active_week_index' => ActiveScheduleWeek::calculate($this->start_date?->toDateString() ?? $date, $date, $this->weeks_count, $this->manual_active_week),
             'updated_at' => $this->updated_at->toISOString()];
     }

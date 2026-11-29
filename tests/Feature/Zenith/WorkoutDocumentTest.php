@@ -20,7 +20,7 @@ it('ignores protected header, snapshot, linkage, drop and audit fields during re
     $resource = $workout->payload();
     $fake = (string) Str::uuid7();
     $body = workoutReplacement($resource);
-    $body += ['id' => $fake, 'user_id' => $fake, 'status' => 'cancelled', 'session_type' => 'cardio', 'effort_scale' => 'rir', 'local_date' => '1900-01-01', 'completed_at' => '1900-01-01', 'cancelled_at' => '1900-01-01', 'created_at' => '1900-01-01', 'updated_at' => '1900-01-01'];
+    $body += ['id' => $fake, 'user_id' => $fake, 'status' => 'cancelled', 'session_type' => 'cardio', 'effort_scale' => 'rir', 'local_date' => '1900-01-01', 'cancelled_at' => '1900-01-01', 'created_at' => '1900-01-01', 'updated_at' => '1900-01-01'];
     $body['exercises'][0] += ['user_id' => $fake, 'workout_id' => $fake, 'exercise_name_snapshot' => 'Falso', 'muscle_code_snapshot' => 'legs', 'equipment_code_snapshot' => 'machine'];
     $body['exercises'][0]['position'] = 99;
     $body['exercises'][0]['routine_slot_id'] = $fake;

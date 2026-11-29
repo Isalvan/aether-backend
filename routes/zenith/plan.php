@@ -7,6 +7,8 @@ use Zenith\Planning\Http\Controllers\PlanTemplateController;
 Route::get('plan', [PlanController::class, 'show']);
 Route::put('plan', [PlanController::class, 'replace']);
 Route::get('plan/day', [PlanController::class, 'day']);
+Route::delete('plan/pending', [PlanController::class, 'discardPending']);
+Route::get('plan/versions', [PlanController::class, 'versions']);
 Route::post('plan/save-as-template', [PlanController::class, 'saveAsTemplate']);
 Route::get('plan-templates', [PlanTemplateController::class, 'index']);
 Route::post('plan-templates', [PlanTemplateController::class, 'store']);

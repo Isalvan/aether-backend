@@ -64,6 +64,9 @@ El script genera un único objeto JSON con la estructura:
 
 - Documentos únicos: `user_settings` (documento `user_settings/{uid}`) y `weekly_plan` (documento `weekly_plans/{uid}`). Pueden ser un objeto JSON o `null`.
 - Colecciones de documentos: `custom_exercises`, `routines`, `weekly_templates`, `workouts`, `weight_entries` (subcolección `weight_logs/{uid}/entries`) y `streak_protections` (subcolección `streak_protections/{uid}/entries`). Deben ser listas JSON de documentos, cada uno con un campo `id` de tipo cadena no vacía (máximo 512 caracteres) y único en su colección.
+- Opcional: `weekly_plan_versions` (subcolección `weekly_plans/{uid}/versions`, un documento por lunes de entrada en vigor). Si está, sustituye el historial del plan de la cuenta; las exportaciones anteriores, sin ella, lo dejan como está. Las rutinas que no se importaron conservan su id de Firestore en el historial.
+- Del plan se importan también las semanas de descarga (`weeks[i].deload`) y `pendingPlan`: si su `effectiveFrom` ya llegó se importa como plan vigente; si es futuro queda como cambio pendiente. Una exportación sin `pendingPlan` borra el pendiente de la cuenta.
+- De los entrenos se importan `routineId` (si la rutina se importó), `routineName` y el id del documento como `client_id`. De los justificantes, el motivo `injury` y su `zone`.
 
 ## 4. Comando de importación en Aether
 

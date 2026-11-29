@@ -22,6 +22,7 @@ class DuplicateRoutine
             $this->limit->execute($user->id);
             $copy = new Routine(['name' => mb_substr($source->name.' (copia)', 0, 160), 'notes' => $source->notes]);
             $copy->user_id = $user->id;
+            $copy->rest = $source->rest;
             $copy->save();
             // A copy preserves every option, including archived exercises already in the source.
             foreach ($source->slots as $sourceSlot) {

@@ -89,6 +89,11 @@ class ImportZenith
                     $importer->import($context, ExportReader::stable($document));
                 }
             }
+            if (array_key_exists('weekly_plan_versions', $export['collections'])) {
+                /** @var list<array<string, mixed>> $versions */
+                $versions = array_map(ExportReader::stable(...), $export['collections']['weekly_plan_versions']);
+                $this->plan->importVersions($context, $versions);
+            }
             $this->prune($context);
             $this->bests->execute($user->id);
             $report->destinationTotals = [

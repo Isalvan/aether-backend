@@ -17,10 +17,12 @@ class PlanTemplateController
 {
     use HandlesZenithExceptions;
 
-    #[OA\Get(path: '/api/v1/zenith/plan-templates', operationId: 'zenithPlanTemplatesIndex', tags: ['Zenith planificación'], security: [['sessionCookie' => []]], responses: [new OA\Response(response: 200, description: 'Resúmenes por nombre e id', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', type: 'array', items: new OA\Items(ref: '#/components/schemas/ZenithPlanTemplateSummary'))])), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith')])]
+    #[OA\Get(path: '/api/v1/zenith/plan-templates', operationId: 'zenithPlanTemplatesIndex', tags: ['Zenith planificación'], security: [['sessionCookie' => []]], parameters: [new OA\Parameter(name: 'include', in: 'query', description: 'weeks devuelve plantillas completas (ZenithPlanTemplate)', schema: new OA\Schema(type: 'string', enum: ['weeks']))], responses: [new OA\Response(response: 200, description: 'Resúmenes (o plantillas completas con include=weeks) por nombre e id', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', type: 'array', items: new OA\Items(oneOf: [new OA\Schema(ref: '#/components/schemas/ZenithPlanTemplateSummary'), new OA\Schema(ref: '#/components/schemas/ZenithPlanTemplate')]))])), new OA\Response(response: 422, description: 'include no válido'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith')])]
     public function index(Request $request, ScheduleTemplates $action): JsonResponse
     {
-        return response()->json(['data' => $action->index((string) $request->user()->getAuthIdentifier())]);
+        $data = $request->validate(['include' => ['sometimes', 'string', 'in:weeks']], Validation::messages());
+
+        return response()->json(['data' => $action->index((string) $request->user()->getAuthIdentifier(), ($data['include'] ?? null) === 'weeks')]);
     }
 
     #[OA\Post(path: '/api/v1/zenith/plan-templates', operationId: 'zenithPlanTemplatesStore', tags: ['Zenith planificación'], security: [['sessionCookie' => []]], requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/ZenithPlanTemplateInput')), responses: [new OA\Response(response: 201, description: 'Plantilla creada', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ZenithPlanTemplate')])), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith'), new OA\Response(response: 422, description: 'Documento o límite no válido')])]
@@ -75,7 +77,9 @@ class PlanTemplateController
             $action->get($user->id, $template);
             $data = $request->validate(['start_date' => ['sometimes', 'date_format:Y-m-d', 'after_or_equal:1900-01-01']], Validation::messages());
 
-            return response()->json(['data' => $action->apply($user, $template, $data['start_date'] ?? null)->payload($get->today($user->id))]);
+            $action->apply($user, $template, $data['start_date'] ?? null);
+
+            return response()->json(['data' => $get->execute($user->id)]);
         });
     }
 }

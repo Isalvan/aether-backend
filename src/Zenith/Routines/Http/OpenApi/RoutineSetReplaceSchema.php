@@ -16,6 +16,8 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'target_reps', type: 'integer', nullable: true, minimum: 1, maximum: 32767),
         new OA\Property(property: 'target_rpe', type: 'number', nullable: true, minimum: 1, maximum: 10),
         new OA\Property(property: 'rest_seconds', type: 'integer', nullable: true, minimum: 0, maximum: 3600),
+        new OA\Property(property: 'entry', ref: '#/components/schemas/ZenithRoutineSetEntry', nullable: true, description: 'Valores tal como se escribieron en la aplicación (por ejemplo «8-10»). Los campos numéricos son su interpretación.'),
+        new OA\Property(property: 'drops', type: 'array', nullable: true, maxItems: 14, items: new OA\Items(ref: '#/components/schemas/ZenithRoutineSetEntry'), description: 'Objetivos de cada descenso. Si se envía, fija planned_drops (que debe coincidir si también se envía) y solo admite dropset.'),
     ],
 )]
 class RoutineSetReplaceSchema {}
