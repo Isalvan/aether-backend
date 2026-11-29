@@ -5,12 +5,14 @@ namespace Platform\Mcp\Servers;
 use Flowt\Banks\Http\Controllers\BankController;
 use Flowt\Categories\Http\Controllers\CategoryController;
 use Flowt\Mail\Http\Controllers\BankEmailController;
+use Flowt\Overview\Http\Controllers\OverviewController;
 use Flowt\Receipts\Http\Controllers\ReceiptController;
 use Flowt\Settings\Http\Controllers\SettingsController;
 use Flowt\Subscriptions\Http\Controllers\SubscriptionController;
 use Flowt\Transactions\Http\Controllers\CompensationController;
 use Flowt\Transactions\Http\Controllers\TaxReportController;
 use Flowt\Transactions\Http\Controllers\TransactionController;
+use Flowt\Transactions\Http\Controllers\TransactionInsightController;
 use Flowt\Transactions\TaxKind;
 use Flowt\Wallets\Http\Controllers\WalletController;
 use Flowt\Wallets\Http\Controllers\WalletDebtController;
@@ -60,6 +62,13 @@ class FlowtServer extends Server
         ];
 
         return [
+            $tool('get_overview', 'Foto general para empezar: carteras activas con saldo y deuda, ingresos y gastos del mes en curso y del anterior, categorías con más gasto del mes, suscripciones con su coste mensual y próximos cobros, y correos del banco por revisar.', [OverviewController::class, 'show']),
+            $tool('summarize_transactions', 'Ingresos y gastos entre dos fechas, con totales por divisa y agrupados por categoría, mes o cartera. Sin transferencias internas ni ajustes, y neto de compensaciones (un gasto que te devuelven no cuenta). Como mucho 1100 días.', [TransactionInsightController::class, 'summary'], properties: [
+                'from' => Arg::date('Desde, incluida', true),
+                'to' => Arg::date('Hasta, incluida', true),
+                'group_by' => Arg::string('Agrupación.', enum: ['category', 'month', 'wallet']),
+            ]),
+            $tool('get_transaction_context', 'Contexto para revisar un movimiento: el movimiento, el correo del banco del que salió, si tiene ticket y los movimientos anteriores con el mismo concepto con la categoría que se les dio.', [TransactionInsightController::class, 'context'], properties: $transaction, route: ['transaction' => 'uuid']),
             $tool('list_wallets', 'Lista las carteras con su saldo, deuda y reglas de reparto, y los totales por divisa.', [WalletController::class, 'index'], properties: [
                 'include_inactive' => Arg::boolean('Incluir carteras archivadas.'),
             ]),
