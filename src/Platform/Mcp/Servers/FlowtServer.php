@@ -25,6 +25,11 @@ class FlowtServer extends Server
 
     protected string $version = '1.0.0';
 
+    /** Todas las herramientas en una sola página de tools/list: los clientes no siempre siguen nextCursor. */
+    public int $defaultPaginationLength = 100;
+
+    public int $maxPaginationLength = 100;
+
     protected string $instructions = <<<'MARKDOWN'
         Flowt, finanzas personales del usuario: carteras (huchas), movimientos, categorías, bancos, tickets, suscripciones y correos del banco.
         Los importes van en unidades menores enteras (céntimos): 12,34 EUR es amount_minor = 1234. Las fechas locales son AAAA-MM-DD.
