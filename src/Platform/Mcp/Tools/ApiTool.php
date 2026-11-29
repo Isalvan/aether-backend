@@ -34,7 +34,7 @@ class ApiTool extends Tool
      * @param  array<string, mixed>  $fixed  Argumentos fijos que la herramienta añade siempre (por ejemplo kind = transfer).
      * @param  bool|null  $readOnly  Fuerza si es de lectura; por defecto lo es solo con GET (un POST que solo calcula es de lectura).
      * @param  (Closure(array<string, mixed>): array<string, mixed>)|null  $prepare  Adapta los argumentos antes de llamar al endpoint
-     *                                                                              (por ejemplo, listas que la API espera como objetos JSON).
+     *                                                                               (por ejemplo, listas que la API espera como objetos JSON).
      */
     public function __construct(
         string $name,
