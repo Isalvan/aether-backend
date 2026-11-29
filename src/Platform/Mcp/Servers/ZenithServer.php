@@ -6,6 +6,7 @@ use Closure;
 use Laravel\Mcp\Server;
 use Platform\Mcp\Tools\ApiTool;
 use Platform\Mcp\Tools\Arg;
+use Platform\Mcp\Tools\EditWorkoutTool;
 use Zenith\Achievements\Http\Controllers\AchievementController;
 use Zenith\BodyWeight\Http\Controllers\BodyWeightController;
 use Zenith\Compliance\Http\Controllers\ComplianceController;
@@ -123,6 +124,13 @@ class ZenithServer extends Server
                 'started_at' => Arg::string('Inicio, ISO 8601 con zona.'),
                 'exercises' => Arg::list($workoutDocument, true),
             ], ['workout' => 'uuid']),
+            new EditWorkoutTool,
+            $tool('merge_workouts', 'Fusiona dos entrenamientos de fuerza terminados en uno nuevo: agrupa los ejercicios, alinea las series por orden y, si chocan, se queda la de más volumen (empate: la del primero). Va del inicio más temprano al fin más tardío. Por defecto conserva los originales; con delete_originals = true los borra en la misma operación (confírmalo antes con el usuario).', [WorkoutController::class, 'merge'], 'POST', [
+                'workout_ids' => Arg::list('Los dos entrenamientos (UUID); el primero manda en empates y en el nombre.', true),
+                'name' => Arg::string('Nombre del fusionado; por defecto el del primero.'),
+                'notes' => Arg::string('Notas del fusionado; por defecto las de los dos.'),
+                'delete_originals' => Arg::boolean('Borrar los dos originales (por defecto no).'),
+            ], destructive: true),
             $tool('complete_workout', 'Termina la sesión en curso.', [WorkoutController::class, 'complete'], 'POST', [
                 ...$workout,
                 'version' => Arg::integer('Versión leída con get_workout.', true),
