@@ -1,6 +1,7 @@
 <?php
 
 use Carbon\CarbonImmutable;
+use Flowt\Mail\Actions\NotifyNewMailMovements;
 use Flowt\Mail\GmailMessage;
 use Flowt\Mail\Models\BankEmail;
 use Flowt\Mail\RegexBankEmailParser;
@@ -113,3 +114,20 @@ it('reconoce los reintegros en el respaldo por expresiones regulares', function 
     'ingreso en efectivo' => ['Ingreso en efectivo de 100,00 EUR en cajero.', false],
     'compra' => ['Compra confirmada de 12,50 EUR en Comercio de prueba.', false],
 ]);
+
+it('avisa al móvil de los movimientos leídos del banco, sin contar el reintegro', function () {
+    $this->parser->movements = [
+        mailExtraction(['amount' => '50.00', 'description' => 'Cajero de prueba', 'cash_withdrawal' => true]),
+        mailExtraction(['amount' => '12.50', 'description' => 'Comercio de prueba']),
+    ];
+    $this->mock(NotifyNewMailMovements::class)->shouldReceive('execute')->once()
+        ->with($this->owner->id, [['kind' => 'expense', 'amount_minor' => 1250, 'concept' => 'Comercio de prueba', 'currency' => 'EUR']]);
+    $this->artisan('flowt:mail:sync')->assertSuccessful();
+    expect(BankEmail::query()->sole()->status)->toBe('processed');
+});
+
+it('no avisa al móvil de un reintegro solo', function () {
+    $this->mock(NotifyNewMailMovements::class)->shouldReceive('execute')->never();
+    $this->artisan('flowt:mail:sync')->assertSuccessful();
+    expect(BankEmail::query()->sole()->status)->toBe('processed');
+});

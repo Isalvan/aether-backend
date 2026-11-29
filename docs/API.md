@@ -74,6 +74,13 @@ Aplican middleware `web` y `throttle:auth` (10 peticiones por minuto por IP).
   - Respuesta: HTTP 302 Found.
   - Errores: HTTP 429.
 
+- `POST /api/v1/auth/google/id-token`: acceso con Google desde las apps nativas (Google no permite su pantalla de acceso dentro de un WebView; la app pide un ID token al sistema con Credential Manager).
+  - Cuerpo JSON: `id_token` (obligatorio, hasta 4096 caracteres) e `intent` (`login` [por defecto] o `reauth`).
+  - Comprueba el token en `https://oauth2.googleapis.com/tokeninfo` (firma, caducidad y emisor) y exige que `aud` sea `GOOGLE_CLIENT_ID` o uno de `GOOGLE_ID_TOKEN_AUDIENCES` (p. ej. el cliente web del proyecto de Firebase con el que firma la app Android de Flowt).
+  - `intent=login`: mismas reglas que el callback con `login` (identidad vinculada a una cuenta activa; nunca por coincidencia de correo). Rota la sesión y responde `200 {"action":"login"}`.
+  - `intent=reauth`: exige sesión; confirma que el Google es el vinculado a esa cuenta y habilita lo mismo que la reautenticación por redirección (5 minutos, un uso). Responde `200 {"action":"reauthenticated"}`.
+  - Errores: `{"message", "code"}` con 422 (`provider_error`, `email_not_verified`, `not_allowed`, `reauth_mismatch`), 401 (`unauthenticated`, reauth sin sesión), 503 (`not_configured`), además de 419 y 429.
+
 #### Tabla de valores de retorno de Google callback
 
 La redirección final desde el callback siempre apunta a `config('platform.auth.google_return_url')` añadiendo uno de los siguientes conjuntos de parámetros en la query string:
@@ -369,6 +376,15 @@ Endpoints que gestionan la bandeja de notificaciones internas del usuario autent
   - Comportamiento: Elimina físicamente la notificación de la base de datos. Si pertenece a otro usuario, no existe o ha expirado, responde HTTP 404 Not Found.
   - Respuesta HTTP 204 No Content.
   - Errores: HTTP 401, HTTP 404, HTTP 419, HTTP 429.
+
+#### Avisos push a móviles (`/api/v1/account/push-devices`)
+
+Aplican middleware `web`, `account.session`, `auth:sanctum` y `throttle:session`.
+
+- `PUT /api/v1/account/push-devices`: registra o renueva el token FCM del móvil. Cuerpo: `application` (clave del catálogo, p. ej. `flowt`), `token` (20 a 4096 caracteres), `platform` (`android` [por defecto], `ios`, `web`). Un token que estaba en otra cuenta pasa a la de la sesión. El token se guarda cifrado y se busca por su SHA-256; nunca se devuelve. 204.
+- `DELETE /api/v1/account/push-devices`: cuerpo `token`. Lo borra de la cuenta de la sesión (al cerrar sesión en el móvil). Idempotente, 204.
+- Envío: `Platform\Notifications\Actions\SendPush` por FCM HTTP v1 con la cuenta de servicio de `FCM_CREDENTIALS` (ruta al JSON del proyecto de Firebase de las apps). Sin credenciales no envía nada. Los tokens que FCM da por muertos (`UNREGISTERED`, 404, token no válido) se borran; un fallo nunca interrumpe a quien envía. En la pantalla de bloqueo el aviso sale sin texto (`visibility=PRIVATE`).
+- Flowt avisa de los movimientos que lee del banco (no de las aprobaciones manuales ni de los reintegros en cajero) con el mismo texto que la app Android recibía: «Gasto de 12,34 €» y el concepto, o «N movimientos nuevos» y la lista; canal `movimientos`, `data.tipo = movimientos`.
 
 ### Tiempo real y WebSockets (`/broadcasting/auth`)
 

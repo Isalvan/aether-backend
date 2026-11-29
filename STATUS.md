@@ -20,10 +20,10 @@ En `main` están integradas las fases 0 a 8 (Platform, Flowt y Zenith), la 7.5 d
 | Auditoría | Tabla `audit_entries` y acciones de auditoría en `Platform\Audit` | Inmutable, transaccional, metadatos sanitizados, actor nulo para consola |
 | Aplicaciones | Módulo `Platform/Applications`, 11 endpoints, regla de acceso única (`ApplicationAccess`) y middleware `app.access` | Verificado en pruebas y en navegador |
 | Consola de pruebas | `/console` (`resources/console/`), solo con `AETHER_DEV_CONSOLE=true` y entorno local | Verificada en navegador; no es el CRM definitivo |
-| Google e identidades | Socialite, `user_identities`, redirect y callback, vincular y desvincular, reautenticación (`intent=reauth`, restablecer el PIN de Flowt) y retorno por frontend (`AETHER_GOOGLE_RETURN_URLS`) | Verificado en pruebas con proveedor simulado y contra Google real (registro con invitación, vinculación e inicio de sesión) |
+| Google e identidades | Socialite, `user_identities`, redirect y callback, vincular y desvincular, reautenticación (`intent=reauth`, restablecer el PIN de Flowt), retorno por frontend (`AETHER_GOOGLE_RETURN_URLS`) y acceso nativo con ID token (`/auth/google/id-token`) | Verificado en pruebas con proveedor simulado y contra Google real (registro con invitación, vinculación e inicio de sesión) |
 | Credenciales | Cambio de contraseña, cierre de otras sesiones, restablecimiento por administrador | Verificado en pruebas y en navegador |
 | Eventos | `Platform\Events`: sobre, bandeja de salida, publicador, consumo con reintentos y cola de fallos, 6 endpoints de administración, 4 comandos | Verificado en pruebas contra RabbitMQ real y accionando la consola, incluida la caída del broker |
-| Notificaciones | `Platform\Notifications`: contrato `SendNotification`, 5 endpoints, consumidor de eventos y limpieza | Verificado en pruebas y en navegador |
+| Notificaciones | `Platform\Notifications`: contrato `SendNotification`, 5 endpoints, consumidor de eventos y limpieza; avisos push por FCM (`push-devices`, `SendPush`) | Verificado en pruebas y en navegador |
 | Producción | `compose.prod.yml`, `docker/prod/` (aplicación, Caddy, copias), `.env.production.example` | Ensayado en local con HTTPS de la autoridad interna de Caddy; sin desplegar |
 | Copias | `pg_dump` cifrado con `age`, retención, `restore.sh` | Copia y restauración ensayadas, también sobre la base del entorno de ensayo |
 | Observabilidad | `SentryScrubber`, `X-Correlation-Id`, salud con versión | Verificado en pruebas; sin envío real a Sentry (no hay DSN) |

@@ -39,6 +39,13 @@ return [
         'client_id' => env('GOOGLE_CLIENT_ID'),
         'client_secret' => env('GOOGLE_CLIENT_SECRET'),
         'redirect' => env('GOOGLE_REDIRECT_URI', rtrim((string) env('APP_URL', 'http://localhost:8000'), '/').'/api/v1/auth/google/callback'),
+        // Otros clientes OAuth cuyos ID tokens se aceptan en /auth/google/id-token (separados por comas), p. ej. el cliente web del proyecto de Firebase de Flowt que usa la app Android.
+        'id_token_audiences' => explode(',', (string) env('GOOGLE_ID_TOKEN_AUDIENCES', '')),
+    ],
+
+    // Avisos push (FCM HTTP v1): JSON de la cuenta de servicio del proyecto de Firebase de las apps móviles. Vacío = sin avisos.
+    'fcm' => [
+        'credentials' => env('FCM_CREDENTIALS'),
     ],
 
 ];
