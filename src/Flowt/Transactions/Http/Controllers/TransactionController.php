@@ -189,7 +189,7 @@ class TransactionController
         } catch (TransactionRejected $exception) {
             return $this->rejected($exception);
         }
-        /** @var array{concept?: string, category_id?: string|null, subscription_id?: string|null, financial_account_id?: string|null, notes?: string|null, occurred_at?: string} $data */
+        /** @var array{concept?: string, category_id?: string|null, subscription_id?: string|null, financial_account_id?: string|null, notes?: string|null, occurred_at?: string, tax_kind?: string|null} $data */
         $data = $request->validate(TransactionInput::updateRules($request));
         if (isset($data['concept'])) {
             $data['concept'] = trim($data['concept']);

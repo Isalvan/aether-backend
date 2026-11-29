@@ -5,6 +5,7 @@ namespace Flowt\Mail;
 use Carbon\CarbonImmutable;
 use Flowt\Mail\Exceptions\MailReviewRequired;
 use Flowt\Mail\Models\BankEmail;
+use Flowt\Transactions\TaxKind;
 use Illuminate\Support\Facades\Validator;
 use Platform\Accounts\Models\UserPreference;
 
@@ -17,7 +18,7 @@ class ValidateMailMovements
 
     /**
      * @param  array<array-key, array<string, mixed>>  $movements
-     * @return list<array{kind: string, amount_minor: int, currency: string, concept: string, occurred_at: string, confidence: int, category_id: string|null, cash_withdrawal: bool}>
+     * @return list<array{kind: string, amount_minor: int, currency: string, concept: string, occurred_at: string, confidence: int, category_id: string|null, cash_withdrawal: bool, suggested_tax_kind: string|null, tax_reviewed: bool}>
      */
     public function execute(BankEmail $email, array $movements): array
     {
@@ -72,6 +73,9 @@ class ValidateMailMovements
                 'concept' => $concept, 'occurred_at' => $date->utc()->toISOString(),
                 'confidence' => $movement['confidence'], 'category_id' => $cashWithdrawal ? null : ($movement['category_id'] ?? null),
                 'cash_withdrawal' => $cashWithdrawal,
+                // Una propuesta de Renta inválida no invalida el movimiento; sin respuesta, queda para la revisión del histórico.
+                'suggested_tax_kind' => $cashWithdrawal ? null : TaxKind::tryFrom(is_string($movement['tax_kind'] ?? null) ? $movement['tax_kind'] : '')?->value,
+                'tax_reviewed' => ! $cashWithdrawal && is_string($movement['tax_kind'] ?? null),
             ];
         }
 

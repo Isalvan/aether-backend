@@ -84,6 +84,8 @@ class PostMailMovements
                 'kind' => $movement['kind'], 'concept' => $movement['concept'], 'amount_minor' => $movement['amount_minor'],
                 'occurred_at' => $movement['occurred_at'], 'category_id' => $categoryId,
                 'subscription_id' => $subscription?->id,
+                'suggested_tax_kind' => $movement['suggested_tax_kind'] ?? null,
+                'tax_reviewed_at' => ($movement['tax_reviewed'] ?? false) === true ? now()->utc()->toISOString() : null,
                 'entries' => [['wallet_id' => $wallet->id, 'amount_minor' => ($movement['kind'] === 'expense' ? -1 : 1) * $movement['amount_minor']]],
             ], 'email');
             MailMovement::query()->create(['bank_email_id' => $email->id, 'movement_index' => $index, 'transaction_id' => $transaction->id]);

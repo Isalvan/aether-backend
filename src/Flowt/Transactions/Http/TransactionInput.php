@@ -5,7 +5,9 @@ namespace Flowt\Transactions\Http;
 use Carbon\CarbonImmutable;
 use Closure;
 use Flowt\Transactions\Models\Transaction;
+use Flowt\Transactions\TaxKind;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class TransactionInput
 {
@@ -44,6 +46,7 @@ class TransactionInput
     {
         $rules = [
             ...self::editableRules($request),
+            'tax_kind' => ['sometimes', 'nullable', 'string', Rule::in([...TaxKind::values(), TaxKind::NONE])],
             'amount_minor' => ['missing'], 'kind' => ['missing'], 'entries' => ['missing'],
             'wallet_id' => ['missing'], 'from_wallet_id' => ['missing'], 'to_wallet_id' => ['missing'],
             'currency' => ['missing'], 'source' => ['missing'], 'status' => ['missing'], 'user_id' => ['missing'],

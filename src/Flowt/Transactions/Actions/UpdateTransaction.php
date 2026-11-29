@@ -4,6 +4,7 @@ namespace Flowt\Transactions\Actions;
 
 use Flowt\Penalties\Models\PenaltyTransaction;
 use Flowt\Subscriptions\TransactionSubscription;
+use Flowt\Transactions\Exceptions\TaxKindNotApplicable;
 use Flowt\Transactions\Exceptions\TransactionHasPenalty;
 use Flowt\Transactions\Exceptions\TransactionNotPosted;
 use Flowt\Transactions\Exceptions\TransactionVoided;
@@ -32,7 +33,7 @@ class UpdateTransaction
         });
     }
 
-    /** @param array{concept?: string, category_id?: string|null, subscription_id?: string|null, financial_account_id?: string|null, notes?: string|null, occurred_at?: string} $data */
+    /** @param array{concept?: string, category_id?: string|null, subscription_id?: string|null, financial_account_id?: string|null, notes?: string|null, occurred_at?: string, tax_kind?: string|null} $data */
     public function execute(string $userId, string $transactionId, array $data): ?Transaction
     {
         return DB::transaction(function () use ($userId, $transactionId, $data): ?Transaction {
@@ -51,6 +52,13 @@ class UpdateTransaction
             if (array_key_exists('category_id', $data)) {
                 $this->category->execute($userId, $transaction->kind, $data['category_id']);
                 $transaction->category_id = $data['category_id'];
+            }
+            if (array_key_exists('tax_kind', $data)) {
+                // La marca del usuario manda sobre la propuesta de la IA; null devuelve la decisión a la propuesta.
+                if ($data['tax_kind'] !== null && ! in_array($transaction->kind, [Transaction::KIND_INCOME, Transaction::KIND_EXPENSE], true)) {
+                    throw new TaxKindNotApplicable;
+                }
+                $transaction->tax_kind = $data['tax_kind'];
             }
             if (array_key_exists('notes', $data)) {
                 $transaction->notes = $data['notes'];

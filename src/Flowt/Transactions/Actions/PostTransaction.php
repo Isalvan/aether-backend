@@ -7,6 +7,7 @@ use Flowt\Transactions\Exceptions\CurrencyMismatch;
 use Flowt\Transactions\Exceptions\EntriesDoNotBalance;
 use Flowt\Transactions\Exceptions\WalletNotUsable;
 use Flowt\Transactions\Models\Transaction;
+use Flowt\Transactions\TaxKind;
 use Flowt\Transactions\TransactionChanges;
 use Flowt\Transactions\TransactionFinancialAccount;
 use Flowt\Wallets\Models\Wallet;
@@ -27,7 +28,7 @@ class PostTransaction
      * walletReconciliation, solo manual, admite un ajuste de un único asiento cuyo
      * valor absoluto es el importe. No habilita ajustes en el alta HTTP general.
      *
-     * @param  array{kind: string, concept: string, amount_minor: int, occurred_at?: string, category_id?: string|null, subscription_id?: string|null, financial_account_id?: string|null, notes?: string|null, entries: list<array{wallet_id: string, amount_minor: int, wallet_field?: string}>}  $data
+     * @param  array{kind: string, concept: string, amount_minor: int, occurred_at?: string, category_id?: string|null, subscription_id?: string|null, financial_account_id?: string|null, notes?: string|null, suggested_tax_kind?: string|null, tax_reviewed_at?: string|null, entries: list<array{wallet_id: string, amount_minor: int, wallet_field?: string}>}  $data
      */
     public function execute(string $userId, array $data, string $source = Transaction::SOURCE_MANUAL, bool $historicalImport = false, bool $walletReconciliation = false): Transaction
     {
@@ -74,6 +75,8 @@ class PostTransaction
                 'category_id' => $data['category_id'] ?? null, 'notes' => $data['notes'] ?? null,
                 'subscription_id' => $subscriptionId,
                 'financial_account_id' => $financialAccountId,
+                'suggested_tax_kind' => TaxKind::tryFrom($data['suggested_tax_kind'] ?? '')?->value,
+                'tax_reviewed_at' => isset($data['tax_reviewed_at']) ? Carbon::parse($data['tax_reviewed_at'])->utc() : null,
                 'source' => $source, 'posted_at' => now()->utc(),
             ]);
             foreach ($entries as $entry) {

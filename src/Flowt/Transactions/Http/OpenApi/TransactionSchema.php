@@ -6,7 +6,7 @@ use OpenApi\Attributes as OA;
 
 #[OA\Schema(
     schema: 'FlowtTransaction', type: 'object',
-    required: ['id', 'kind', 'status', 'concept', 'amount_minor', 'compensated_minor', 'net_amount_minor', 'compensations', 'currency', 'occurred_at', 'category', 'subscription', 'financial_account', 'original_concept', 'notes', 'source', 'entries', 'created_at', 'updated_at', 'voided_at'],
+    required: ['id', 'kind', 'status', 'concept', 'amount_minor', 'compensated_minor', 'net_amount_minor', 'compensations', 'currency', 'occurred_at', 'category', 'subscription', 'financial_account', 'original_concept', 'notes', 'source', 'tax', 'entries', 'created_at', 'updated_at', 'voided_at'],
     properties: [
         new OA\Property(property: 'id', type: 'string', format: 'uuid'),
         new OA\Property(property: 'kind', type: 'string', enum: ['income', 'expense', 'transfer', 'adjustment']),
@@ -35,6 +35,13 @@ use OpenApi\Attributes as OA;
             new OA\Property(property: 'id', type: 'string', format: 'uuid'), new OA\Property(property: 'name', type: 'string'),
         ]),
         new OA\Property(property: 'source', type: 'string', enum: ['manual', 'email', 'import', 'automation', 'migration']),
+        new OA\Property(property: 'tax', type: 'object', description: 'Marca «Renta». kind es lo que cuenta: la marca del usuario o, sin ella, la propuesta de la IA', required: ['kind', 'label', 'source', 'user_mark', 'suggested'], properties: [
+            new OA\Property(property: 'kind', type: 'string', nullable: true, enum: ['interest', 'dividends', 'investment_sale', 'investment_purchase', 'pension', 'donation', 'union_fee', 'professional_fee', 'rent', 'other']),
+            new OA\Property(property: 'label', type: 'string', nullable: true),
+            new OA\Property(property: 'source', type: 'string', nullable: true, enum: ['user', 'ai']),
+            new OA\Property(property: 'user_mark', type: 'string', nullable: true, enum: ['interest', 'dividends', 'investment_sale', 'investment_purchase', 'pension', 'donation', 'union_fee', 'professional_fee', 'rent', 'other', 'none'], description: 'none: el usuario descartó la propuesta'),
+            new OA\Property(property: 'suggested', type: 'string', nullable: true, enum: ['interest', 'dividends', 'investment_sale', 'investment_purchase', 'pension', 'donation', 'union_fee', 'professional_fee', 'rent', 'other']),
+        ]),
         new OA\Property(property: 'entries', type: 'array', items: new OA\Items(type: 'object', required: ['wallet_id', 'wallet_name', 'amount_minor'], properties: [
             new OA\Property(property: 'wallet_id', type: 'string', format: 'uuid'),
             new OA\Property(property: 'wallet_name', type: 'string'),
