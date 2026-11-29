@@ -16,3 +16,4 @@ Route::post('/wallets/{wallet}/top-up', [WalletDebtController::class, 'topUp'])-
 Route::post('/wallets/{wallet}/reconcile', [WalletReconcileController::class, 'store'])->whereUuid('wallet');
 Route::post('/wallets/{wallet}/loan', [WalletDebtController::class, 'loan'])->whereUuid('wallet');
 Route::post('/wallets/{wallet}/debt/settle', [WalletDebtController::class, 'settle'])->whereUuid('wallet');
+Route::post('/wallets/{wallet}/cash-withdrawal', [WalletDebtController::class, 'cashWithdrawal'])->whereUuid('wallet');

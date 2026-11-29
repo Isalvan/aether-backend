@@ -10,6 +10,7 @@ use Flowt\Receipts\Http\Controllers\ReceiptController;
 use Flowt\Settings\Http\Controllers\SettingsController;
 use Flowt\Subscriptions\Http\Controllers\SubscriptionController;
 use Flowt\Transactions\Http\Controllers\CompensationController;
+use Flowt\Transactions\Http\Controllers\DismissalController;
 use Flowt\Transactions\Http\Controllers\TaxReportController;
 use Flowt\Transactions\Http\Controllers\TransactionController;
 use Flowt\Transactions\Http\Controllers\TransactionInsightController;
@@ -163,6 +164,19 @@ class FlowtServer extends Server
             ], ['transaction' => 'uuid', 'other' => 'uuid'], true),
             $tool('create_wallet', 'Crea una cartera.', [WalletController::class, 'store'], 'POST', [...$walletFields, 'name' => Arg::string('Nombre.', true), 'currency' => Arg::string('Divisa ISO, por defecto EUR.')]),
             $tool('update_wallet', 'Cambia el nombre o las reglas de una cartera.', [WalletController::class, 'update'], 'PATCH', [...$wallet, ...$walletFields], ['wallet' => 'uuid']),
+            $tool('close_wallet', 'Cierra una cartera: reparte su saldo (auto por las reglas de las demás, manual según allocations) o, en modo debt, lo pasa con su deuda a otra cartera; después la archiva si tiene movimientos o la elimina. Confirma con el usuario antes.', [WalletController::class, 'close'], 'POST', [
+                ...$wallet,
+                'mode' => Arg::string('Cómo repartir el saldo.', true, ['auto', 'manual', 'debt']),
+                'allocations' => Arg::list('Solo manual: lista de {wallet_id, amount_minor} que suma el saldo exacto.'),
+                'debt_assignee_wallet_id' => Arg::uuid('Solo debt: cartera que recibe saldo y deuda'),
+            ], ['wallet' => 'uuid'], true),
+            $tool('restore_wallet', 'Recupera una cartera archivada (sin su saldo antiguo).', [WalletController::class, 'update'], 'PATCH', $wallet, ['wallet' => 'uuid'], fixed: ['is_active' => true]),
+            $tool('withdraw_cash', 'Retirada en cajero: pasa el importe de una cartera de banco a la de Efectivo (se crea si no existe). No cuenta como gasto.', [WalletDebtController::class, 'cashWithdrawal'], 'POST', [
+                ...$wallet,
+                'amount_minor' => Arg::integer('Importe en céntimos.', true),
+                'concept' => Arg::string('Concepto, por ejemplo el cajero.', true),
+                'occurred_at' => Arg::string('Instante ISO 8601; por defecto ahora.'),
+            ], ['wallet' => 'uuid']),
             $tool('reconcile_wallet', 'Ajusta el saldo de una cartera con un movimiento de ajuste (positivo o negativo, en céntimos).', [WalletReconcileController::class, 'store'], 'POST', [
                 ...$wallet, 'delta_minor' => Arg::integer('Diferencia en céntimos, distinta de cero.', true),
             ], ['wallet' => 'uuid']),
@@ -225,10 +239,21 @@ class FlowtServer extends Server
                 'payment_day' => Arg::integer('Día de cobro.'),
                 'is_active' => Arg::boolean('Activa.'),
                 'wallet_id' => Arg::uuid('Cartera'),
+                'cancel_effective_date' => Arg::date('Baja efectiva desde esta fecha local; null la retira'),
             ], ['subscription' => 'uuid']),
+            $tool('cancel_subscription', 'Programa la baja de una suscripción en su próximo cobro (sigue activa hasta entonces) o la retira con undo = true.', [SubscriptionController::class, 'cancel'], 'POST', [
+                ...$subscription, 'undo' => Arg::boolean('Retirar la baja programada.'),
+            ], ['subscription' => 'uuid']),
+            $tool('delete_subscription', 'Elimina una suscripción ya; los movimientos vinculados la conservan en el historial. Confirma con el usuario antes.', [SubscriptionController::class, 'destroy'], 'DELETE', $subscription, ['subscription' => 'uuid'], true),
+            $tool('dismiss_duplicate', 'Marca dos movimientos como «no es duplicado» para que el aviso no vuelva a salir.', [DismissalController::class, 'duplicate'], 'POST', [
+                ...$transaction, 'other' => Arg::uuid('El otro movimiento', true),
+            ], ['transaction' => 'uuid', 'other' => 'uuid']),
+            $tool('dismiss_compensation_proposal', 'Descarta la propuesta de compensar un ingreso con un gasto para que no vuelva a salir.', [DismissalController::class, 'compensation'], 'POST', [
+                ...$transaction, 'expense' => Arg::uuid('Gasto propuesto', true),
+            ], ['transaction' => 'uuid', 'expense' => 'uuid']),
             $tool('approve_bank_email', 'Aprueba un correo pendiente de revisión y contabiliza sus movimientos (corregidos si hace falta).', [BankEmailController::class, 'approve'], 'POST', [
                 'email' => Arg::uuid('Correo', true),
-                'movements' => Arg::list('Lista de {kind, concept, amount_minor, currency, occurred_at, wallet_id?, category_id?}.', true),
+                'movements' => Arg::list('Lista de {kind, concept, amount_minor, currency, occurred_at, wallet_id?, category_id?, cash_withdrawal?}. cash_withdrawal = true (con kind expense) es una retirada en cajero.', true),
             ], ['email' => 'uuid']),
             $tool('discard_bank_email', 'Descarta un correo pendiente sin crear movimientos.', [BankEmailController::class, 'discard'], 'POST', ['email' => Arg::uuid('Correo', true)], ['email' => 'uuid'], true),
         ];

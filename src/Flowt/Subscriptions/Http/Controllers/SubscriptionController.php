@@ -98,6 +98,30 @@ class SubscriptionController
         return $model === null ? $this->notFound() : response()->json(['data' => SubscriptionResource::make($model, SubscriptionCalendar::today($user->id))]);
     }
 
+    #[OA\Post(path: '/api/v1/flowt/subscriptions/{subscription}/cancel', operationId: 'flowtSubscriptionCancel', summary: 'Programar la baja en el próximo cobro o retirarla', security: [['sessionCookie' => []]], tags: ['Flowt · Suscripciones'],
+        description: 'Como «Cancelar» en Flowt: sigue activa hasta su próximo cobro posterior a hoy, que ya no se produce (cancel_effective_date). Con undo = true retira la baja.',
+        parameters: [new OA\Parameter(name: 'subscription', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
+        requestBody: new OA\RequestBody(required: false, content: new OA\JsonContent(properties: [new OA\Property(property: 'undo', type: 'boolean', default: false)])),
+        responses: [new OA\Response(response: 200, description: 'Suscripción', content: new OA\JsonContent(ref: '#/components/schemas/FlowtSubscriptionResponse')), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin acceso a Flowt'), new OA\Response(response: 404, description: 'Suscripción no encontrada')])]
+    public function cancel(Request $request, string $subscription, UpdateSubscription $update): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $model = Subscription::query()->where('user_id', $user->id)->whereKey($subscription)->first();
+        if ($model === null) {
+            return $this->notFound();
+        }
+        $undo = $request->validate(['undo' => ['sometimes', 'boolean']])['undo'] ?? false;
+        $date = $undo ? null : SubscriptionMath::nextCharge($model, SubscriptionCalendar::today($user->id), false);
+        try {
+            $model = $update->execute($user, $model->id, ['cancel_effective_date' => $date]);
+        } catch (SubscriptionRejected $exception) {
+            return $this->rejected($exception);
+        }
+
+        return $model === null ? $this->notFound() : response()->json(['data' => SubscriptionResource::make($model, SubscriptionCalendar::today($user->id))]);
+    }
+
     #[OA\Delete(path: '/api/v1/flowt/subscriptions/{subscription}', operationId: 'flowtSubscriptionDestroy', summary: 'Eliminar lógicamente una suscripción y conservar los enlaces históricos', security: [['sessionCookie' => []]], tags: ['Flowt · Suscripciones'],
         parameters: [new OA\Parameter(name: 'subscription', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
         responses: [new OA\Response(response: 204, description: 'Suscripción eliminada'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin acceso a Flowt'), new OA\Response(response: 404, description: 'Suscripción no encontrada')])]
