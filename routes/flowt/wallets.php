@@ -11,6 +11,7 @@ Route::put('/wallets/order', [WalletController::class, 'order']);
 Route::get('/wallets/{wallet}', [WalletController::class, 'show'])->whereUuid('wallet');
 Route::patch('/wallets/{wallet}', [WalletController::class, 'update'])->whereUuid('wallet');
 Route::delete('/wallets/{wallet}', [WalletController::class, 'destroy'])->whereUuid('wallet');
+Route::post('/wallets/{wallet}/close', [WalletController::class, 'close'])->whereUuid('wallet');
 Route::post('/wallets/{wallet}/top-up', [WalletDebtController::class, 'topUp'])->whereUuid('wallet');
 Route::post('/wallets/{wallet}/reconcile', [WalletReconcileController::class, 'store'])->whereUuid('wallet');
 Route::post('/wallets/{wallet}/loan', [WalletDebtController::class, 'loan'])->whereUuid('wallet');

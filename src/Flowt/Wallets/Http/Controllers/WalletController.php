@@ -3,6 +3,8 @@
 namespace Flowt\Wallets\Http\Controllers;
 
 use Closure;
+use Flowt\Transactions\Http\TransactionResource;
+use Flowt\Wallets\Actions\CloseWallet;
 use Flowt\Wallets\Actions\CreateWallet;
 use Flowt\Wallets\Actions\DeleteWallet;
 use Flowt\Wallets\Actions\ReorderWallets;
@@ -116,6 +118,64 @@ class WalletController
             $delete->execute($user, $wallet);
 
             return response()->json(null, 204);
+        });
+    }
+
+    #[OA\Post(
+        path: '/api/v1/flowt/wallets/{wallet}/close', operationId: 'flowtWalletsClose',
+        summary: 'Eliminar una cartera repartiendo su saldo o pasando su deuda, en una sola operación',
+        description: 'auto reparte el saldo entre las demás activas (fijas, porcentajes y resto, sin topes ni devoluciones). manual lo reparte según allocations, que deben sumar el saldo exacto. debt (obligatorio si la cartera debe dinero) manda el saldo a debt_assignee_wallet_id y le pasa la deuda, con la cuota si no tenía deuda; si es la prestamista, la deuda se cancela. Después la cartera se archiva si tiene movimientos o se elimina si no. Todo o nada.',
+        tags: ['Flowt · Carteras'], security: [['sessionCookie' => []]],
+        parameters: [new OA\Parameter(name: 'wallet', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['mode'], properties: [
+            new OA\Property(property: 'mode', type: 'string', enum: ['auto', 'manual', 'debt']),
+            new OA\Property(property: 'allocations', type: 'array', description: 'Solo manual', items: new OA\Items(type: 'object', required: ['wallet_id', 'amount_minor'], properties: [
+                new OA\Property(property: 'wallet_id', type: 'string', format: 'uuid'),
+                new OA\Property(property: 'amount_minor', type: 'integer', format: 'int64', minimum: 0),
+            ])),
+            new OA\Property(property: 'debt_assignee_wallet_id', type: 'string', format: 'uuid', description: 'Solo debt'),
+        ])),
+        responses: [
+            new OA\Response(response: 200, description: 'Cartera archivada o eliminada', content: new OA\JsonContent(required: ['data'], properties: [
+                new OA\Property(property: 'data', type: 'object', required: ['wallet', 'archived', 'transaction'], properties: [
+                    new OA\Property(property: 'wallet', ref: '#/components/schemas/FlowtWallet'),
+                    new OA\Property(property: 'archived', type: 'boolean', description: 'true si se archivó; false si se eliminó por no tener movimientos'),
+                    new OA\Property(property: 'transaction', nullable: true, description: 'Traspaso del saldo, si lo hubo', allOf: [new OA\Schema(ref: '#/components/schemas/FlowtTransaction')]),
+                ]),
+            ])),
+            new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin acceso a Flowt'),
+            new OA\Response(response: 404, description: 'Cartera no encontrada'),
+            new OA\Response(response: 409, description: 'Otras carteras deben dinero a esta'),
+            new OA\Response(response: 422, description: 'Modo, reparto o cartera de la deuda inválidos', content: new OA\JsonContent(ref: '#/components/schemas/ValidationErrorResponse')),
+        ]
+    )]
+    public function close(Request $request, string $wallet, CloseWallet $close): JsonResponse
+    {
+        $integer = function (string $attribute, mixed $value, Closure $fail): void {
+            if (! is_int($value)) {
+                $fail('El campo debe ser un entero en unidades mínimas.');
+            }
+        };
+        /** @var array{mode: string, allocations?: list<array{wallet_id: string, amount_minor: int}>, debt_assignee_wallet_id?: string} $data */
+        $data = $request->validate([
+            'mode' => ['required', 'string', Rule::in(CloseWallet::MODES)],
+            'allocations' => [$request->input('mode') === 'manual' ? 'present' : 'missing', 'array', 'list', 'max:'.config('flowt.max_wallets')],
+            'allocations.*' => ['required', 'array:wallet_id,amount_minor'],
+            'allocations.*.wallet_id' => ['required', 'uuid', 'distinct:ignore_case'],
+            'allocations.*.amount_minor' => ['required', $integer, 'integer', 'min:0', 'max:'.config('flowt.max_amount_minor')],
+            'debt_assignee_wallet_id' => [$request->input('mode') === 'debt' ? 'required' : 'missing', 'uuid'],
+        ]);
+        /** @var User $user */
+        $user = $request->user();
+
+        return $this->respond(function () use ($user, $wallet, $data, $close): JsonResponse {
+            $result = $close->execute($user, $wallet, $data['mode'], $data['allocations'] ?? [], $data['debt_assignee_wallet_id'] ?? null);
+
+            return response()->json(['data' => [
+                'wallet' => $this->payload($result['wallet'], $this->balances->forWallet($user->id, $result['wallet']->id)),
+                'archived' => $result['archived'],
+                'transaction' => $result['transaction'] === null ? null : TransactionResource::make($result['transaction']),
+            ]]);
         });
     }
 

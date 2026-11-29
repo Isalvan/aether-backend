@@ -30,6 +30,10 @@ class RecordTransaction
                 $allocation = $this->allocate->income($userId, $data['amount_minor'], $data['occurred_at'], $data['category_id'] ?? null, $data['concept']);
                 $entries = $allocation->entries;
             }
+            if ($entries !== null && $data['kind'] === Transaction::KIND_TRANSFER) {
+                $entries = $this->allocate->transfer($userId, $entries);
+                $data['amount_minor'] = array_sum(array_filter(array_column($entries, 'amount_minor'), fn (int $amount): bool => $amount > 0));
+            }
             $data['entries'] = $entries ?? $this->allocate->expense($userId, $data['amount_minor']);
 
             $transaction = $this->post->execute($userId, $data);

@@ -5,6 +5,7 @@ namespace Flowt\Transactions\Actions;
 use Flowt\Categories\Models\Category;
 use Flowt\Transactions\Exceptions\InvalidDistribution;
 use Flowt\Transactions\Exceptions\NoWalletAvailable;
+use Flowt\Transactions\Exceptions\TransferOverflowToSource;
 use Flowt\Wallets\Models\Wallet;
 use Flowt\Wallets\WalletBalances;
 use Flowt\Wallets\WalletDebts;
@@ -189,6 +190,88 @@ class AllocateAutomatically
      *
      * @return Collection<int, Wallet>
      */
+    /**
+     * Traspaso a una cartera con tope en su objetivo, como cappedWalletCredit de Flowt: la destino recibe lo que le cabe
+     * y el excedente va a la cartera de resto (o la principal), también hasta su tope. Lo que no cabe en ninguna se queda
+     * en el origen, así que el importe del traspaso puede bajar. Sin tope, los asientos no cambian.
+     *
+     * @param  list<array{wallet_id: string, amount_minor: int, wallet_field: string}>  $entries  Salida del origen y entrada en la destino.
+     * @return list<array{wallet_id: string, amount_minor: int, wallet_field: string}>
+     */
+    public function transfer(string $userId, array $entries): array
+    {
+        if (count($entries) !== 2 || $entries[0]['amount_minor'] >= 0 || $entries[1]['amount_minor'] <= 0) {
+            return $entries;
+        }
+        [$from, $to] = $entries;
+        Wallet::query()->where('user_id', $userId)->orderBy('id')->lockForUpdate()->get();
+        $target = Wallet::query()->where('user_id', $userId)->whereKey($to['wallet_id'])->where('is_active', true)->first();
+        if ($target === null) {
+            return $entries;
+        }
+        $balances = $this->balances->forUser($userId);
+        $amount = $to['amount_minor'];
+        $room = $this->room($target, $balances[$target->id] ?? 0);
+        if ($room === null || $room >= $amount) {
+            return $entries;
+        }
+        /** @var array<string, int> $credits */
+        $credits = [$target->id => $room];
+        $overflow = $amount - $room;
+        $rest = $this->pick($this->candidates($userId), ['remainder', 'primary']);
+        if ($rest->id === strtolower($from['wallet_id'])) {
+            throw new TransferOverflowToSource;
+        }
+        $restRoom = $this->room($rest, WalletBalances::sum([$balances[$rest->id] ?? 0, $credits[$rest->id] ?? 0]));
+        $credits[$rest->id] = ($credits[$rest->id] ?? 0) + min($overflow, $restRoom ?? $overflow);
+        $credits = array_filter($credits, fn (int $credit): bool => $credit > 0);
+        $moved = array_sum($credits);
+        if ($moved === 0) {
+            throw new TransferOverflowToSource('La cartera destino y la de resto están llenas: no cabe nada del traspaso.');
+        }
+        $result = [['wallet_id' => $from['wallet_id'], 'amount_minor' => -$moved, 'wallet_field' => $from['wallet_field']]];
+        foreach ($credits as $walletId => $credit) {
+            $result[] = ['wallet_id' => $walletId, 'amount_minor' => $credit, 'wallet_field' => $to['wallet_field']];
+        }
+
+        return $result;
+    }
+
+    /**
+     * Reparto simple de Flowt (`distributeIncome` con plain): aportaciones fijas, porcentajes y resto, sin extras,
+     * topes ni devoluciones. Se usa al cerrar una cartera para repartir su saldo entre las demás.
+     *
+     * @return array<string, int> Importe por cartera.
+     */
+    public function plain(string $userId, int $amountMinor, string $excludeWalletId): array
+    {
+        $wallets = $this->candidates($userId)->reject(fn (Wallet $wallet): bool => $wallet->id === $excludeWalletId)->values();
+        if ($wallets->isEmpty()) {
+            throw new NoWalletAvailable;
+        }
+        $shares = [];
+        $remaining = $amountMinor;
+        foreach (['fixed', 'percentage'] as $kind) {
+            foreach ($wallets as $wallet) {
+                if ($remaining <= 0 || $wallet->allocation_type !== $kind) {
+                    continue;
+                }
+                $planned = $kind === 'fixed' ? (int) $wallet->fixed_allocation_minor : self::percentOf($amountMinor, (int) $wallet->allocation_basis_points);
+                $share = min(max($planned, 0), $remaining);
+                if ($share > 0) {
+                    $shares[$wallet->id] = ($shares[$wallet->id] ?? 0) + $share;
+                    $remaining -= $share;
+                }
+            }
+        }
+        if ($remaining > 0) {
+            $fallback = $this->pick($wallets, ['remainder', 'primary']);
+            $shares[$fallback->id] = ($shares[$fallback->id] ?? 0) + $remaining;
+        }
+
+        return $shares;
+    }
+
     private function candidates(string $userId): Collection
     {
         // Bloqueo en orden ascendente de id, el mismo que usa PostTransaction, para no provocar interbloqueos.

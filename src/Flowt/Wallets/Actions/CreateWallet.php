@@ -30,6 +30,9 @@ class CreateWallet
                 // Al final de las activas: una cartera archivada no deja huecos en el orden.
                 'user_id' => $user->id, 'sort_order' => $historicalImport ? ($attributes['sort_order'] ?? 0) : ($wallets->where('is_active', true)->max('sort_order') ?? -1) + 1,
             ]);
+            if (! $historicalImport) {
+                $this->mutation->takeOverUniqueRoles($wallet, $wallets);
+            }
             $this->mutation->validate($wallet, $wallets);
             $wallet->save();
             $this->audit->execute('flowt.wallet.created', $user, $wallet);
