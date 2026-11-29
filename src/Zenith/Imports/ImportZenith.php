@@ -10,7 +10,9 @@ use Platform\Applications\ApplicationAccess;
 use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Enums\UserStatus;
 use Platform\Identity\Models\User;
+use Platform\Realtime\Actions\NotifyChange;
 use Throwable;
+use Zenith\Achievements\Actions\SeenAchievements;
 use Zenith\BodyWeight\Models\BodyWeightEntry;
 use Zenith\Compliance\Actions\EvaluateAffectedWeeks;
 use Zenith\Compliance\Actions\SnapshotWeeklyTarget;
@@ -94,6 +96,9 @@ class ImportZenith
                 $versions = array_map(ExportReader::stable(...), $export['collections']['weekly_plan_versions']);
                 $this->plan->importVersions($context, $versions);
             }
+            if (is_array($export['collections']['achievements_seen'] ?? null)) {
+                $this->importSeen($context, $export['collections']['achievements_seen']);
+            }
             $this->prune($context);
             $this->bests->execute($user->id);
             $report->destinationTotals = [
@@ -123,6 +128,8 @@ class ImportZenith
             if ($dryRun) {
                 DB::rollBack();
             } else {
+                // Un único aviso de tiempo real para toda la importación: los dispositivos abiertos recargan.
+                app(NotifyChange::class)->execute($user->id, 'zenith', '*', 'imported');
                 DB::commit();
             }
 
@@ -133,6 +140,43 @@ class ImportZenith
             }
             throw $exception;
         }
+    }
+
+    /**
+     * Niveles ya celebrados: se guardan los válidos y se conserva el mayor nivel si ya había uno.
+     *
+     * @param  array<string, mixed>  $document
+     */
+    private function importSeen(ImportContext $context, array $document): void
+    {
+        $source = $document['seen'] ?? null;
+        if (! is_array($source) || ($source !== [] && array_is_list($source))) {
+            $context->report->issue('logros vistos no válidos', $context->ownerUid);
+
+            return;
+        }
+        $settings = UserSettings::query()->whereKey($context->user->id)->first() ?? new UserSettings;
+        $seen = $settings->achievements_seen ?? [];
+        foreach ($source as $code => $level) {
+            if (is_float($level) && floor($level) === $level) {
+                $level = (int) $level;
+            }
+            if (! is_string($code) || preg_match('/^[a-z0-9_-]{1,100}$/D', $code) !== 1 || ! is_int($level) || $level < 1 || $level > 1000) {
+                $context->report->issue('logro visto no válido', $context->ownerUid);
+
+                continue;
+            }
+            $seen[$code] = max($seen[$code] ?? 0, $level);
+        }
+        if (count($seen) > SeenAchievements::MAX_ENTRIES) {
+            $context->report->issue('demasiados logros vistos', $context->ownerUid);
+
+            return;
+        }
+        ksort($seen, SORT_STRING);
+        $settings->user_id = $context->user->id;
+        $settings->achievements_seen = $seen;
+        $settings->save();
     }
 
     /** @param array<string, mixed> $document */

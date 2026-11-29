@@ -43,6 +43,7 @@ class SettingsController
             'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'effort_scale' => ['sometimes', 'string', 'in:rpe,rir'],
             'internal_reminders_enabled' => ['sometimes', 'boolean'],
+            'rest_push_enabled' => ['sometimes', 'boolean'],
             'reminder_time' => ['sometimes', 'nullable', 'date_format:H:i'],
         ];
         foreach (['available_days', 'reminder_days'] as $field) {

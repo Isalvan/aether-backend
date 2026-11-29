@@ -88,3 +88,19 @@ it('imports a pending plan that already arrived as the active plan', function ()
     expect($active->weeks_count)->toBe(1)->and($active->routineWeeks()[0][5])->toBe(Routine::query()->sole()->id)
         ->and(TrainingSchedule::query()->where('kind', 'pending')->exists())->toBeFalse();
 });
+
+it('imports the rest timer push setting and the achievement levels already celebrated', function () {
+    $user = zenithUser();
+    $export = zenithImportExport(false);
+    $export['collections']['user_settings']['restPushEnabled'] = true;
+    $export['collections']['achievements_seen'] = ['id' => 'achievements', 'seen' => ['volumen' => 2, 'constancia' => 4.0, 'No válido' => 1, 'cardio' => 0]];
+    $report = runZenithImport($this, $user, $export, ['--weight-unit' => 'kg']);
+    expect(json_encode($report, JSON_UNESCAPED_UNICODE))->toContain('logro visto no válido');
+    loginZenith($this, $user);
+    $this->getJson('/api/v1/zenith/settings')->assertJsonPath('data.rest_push_enabled', true);
+    $this->getJson('/api/v1/zenith/achievements/seen')->assertExactJson(['data' => ['seen' => ['constancia' => 4, 'volumen' => 2]]]);
+    // Importing again never lowers a level the app has already celebrated.
+    $this->putJson('/api/v1/zenith/achievements/seen', ['seen' => ['constancia' => 6, 'volumen' => 2]])->assertOk();
+    runZenithImport($this, $user, $export, ['--weight-unit' => 'kg']);
+    $this->getJson('/api/v1/zenith/achievements/seen')->assertExactJson(['data' => ['seen' => ['constancia' => 6, 'volumen' => 2]]]);
+});

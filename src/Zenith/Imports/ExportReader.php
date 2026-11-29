@@ -73,6 +73,13 @@ class ExportReader
                 $seen[] = $version['id'];
             }
         }
+        // Opcional: users/{uid}/stats/achievements (niveles de logros ya celebrados).
+        if (array_key_exists('achievements_seen', $data['collections'])) {
+            $document = $data['collections']['achievements_seen'];
+            if ($document !== null && (! is_array($document) || ($document !== [] && array_is_list($document)))) {
+                throw new InvalidArgumentException('Documento único no válido.');
+            }
+        }
 
         return $data;
     }

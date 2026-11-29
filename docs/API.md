@@ -418,15 +418,17 @@ Aviso mínimo emitido por el backend a través del canal privado `users.{id}` cu
   }
   ```
 - **Campos de la carga útil**:
-  - `app`: aplicación propietaria del recurso (`"flowt"` o `"platform"`).
+  - `app`: aplicación propietaria del recurso (`"flowt"`, `"zenith"` o `"platform"`).
   - `resource`: recurso afectado.
     - En Flowt: `"transactions"`, `"wallets"`, `"banks"`, `"subscriptions"`, `"categories"`, `"settings"`.
+    - En Zenith: el primer segmento de la ruta tras `/api/v1/zenith/` con guiones bajos (`"workouts"`, `"routines"`, `"exercises"`, `"plan"`, `"plan_templates"`, `"body_weight"`, `"streak_protections"`, `"settings"`, `"achievements"`…). Se emite tras cada escritura correcta (`POST`, `PUT`, `PATCH`, `DELETE` con respuesta 2xx), con `action` `"created"` (POST), `"updated"` (PUT/PATCH) o `"deleted"`, e `ids` con el UUID de la ruta si lo hay (`/workouts/{id}/complete` → `[id]`; `/routines` → `[]`). Los efectos colaterales (racha, marcas, cumplimiento) no se avisan aparte: el cliente vuelve a leer lo que depende del recurso.
     - En Platform: `"notifications"`.
     - En importaciones completas: `"*"`.
   - `action`: mutación producida (`"created"`, `"updated"`, `"deleted"`, `"voided"`, `"imported"`).
   - `ids`: array de identificadores UUID de los recursos afectados (vacío `[]` cuando `resource: "*"`).
 - **Reglas de emisión y efectos colaterales**:
   - Un cambio en un movimiento (`resource: "transactions"`) emite también `wallets` con acción `"updated"` (para reflejar cambios de saldos) y, si el movimiento está asociado a un banco, emite además `banks` con acción `"updated"`.
+  - Una importación real de Zenith (`zenith:import` sin `--dry-run`) emite un único aviso `{"app": "zenith", "resource": "*", "action": "imported", "ids": []}`.
   - Una importación real de Flowt emite:
     ```json
     {
@@ -3006,7 +3008,8 @@ El rol de administrador (`admin`) no proporciona acceso implícito ni privilegio
   "effort_scale": "rpe",
   "internal_reminders_enabled": false,
   "reminder_time": null,
-  "reminder_days": null
+  "reminder_days": null,
+  "rest_push_enabled": false
 }
 ```
 
@@ -3169,7 +3172,8 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
         "effort_scale": "rpe",
         "internal_reminders_enabled": false,
         "reminder_time": null,
-        "reminder_days": null
+        "reminder_days": null,
+        "rest_push_enabled": false
       }
     }
     ```
@@ -3188,6 +3192,7 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
     - `description`: opcional, texto de hasta 2000 caracteres, o `null`.
     - `effort_scale`: opcional, `"rpe"` o `"rir"`.
     - `internal_reminders_enabled`: opcional, booleano.
+    - `rest_push_enabled`: opcional, booleano (aviso push al terminar el descanso durante un entreno; por defecto `false`).
     - `reminder_time`: opcional, hora `"HH:mm"`, o `null`.
     - `available_days`: opcional, array de enteros únicos entre 0 y 6 (0 domingo a 6 sábado), máximo 7 elementos, o `null`.
     - `reminder_days`: opcional, array de enteros únicos entre 0 y 6, máximo 7 elementos, o `null`.
@@ -3289,7 +3294,7 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
 ### Endpoints de rutinas (`/api/v1/zenith/routines`)
 
 - `GET /api/v1/zenith/routines`: lista resumida de rutinas del usuario autenticado ordenadas por nombre e id.
-  - Parámetros de consulta: `status` (`"active"` [por defecto], `"archived"`, `"all"`).
+  - Parámetros de consulta: `status` (`"active"` [por defecto], `"archived"`, `"all"`) e `include` (opcional, solo `"slots"`: devuelve los documentos completos, iguales a `GET /routines/{id}`, sin `slots_count` ni `sets_count`; otro valor responde HTTP 422).
   - Respuesta HTTP 200 OK:
     ```json
     {
@@ -4633,6 +4638,13 @@ Las definiciones y niveles residen en `config/zenith.php`:
 - `weekly_fire` (Fuego Semanal): métrica `weekly_streak_best` (mejor racha histórica de semanas consecutivas completadas), niveles `[4, 12, 24, 52]`.
 - `heavy_titan` (Titán del Hierro): métrica `max_weight_lifted_kg` (mayor peso individual levantado en cualquier serie de trabajo o fallo de fuerza), niveles `[40, 80, 120, 160, 200]`.
 - `iron_forge` (Forja de Hierro): métrica `completed_sets_total` (suma total de series principales completadas en sesiones de fuerza), niveles `[100, 500, 1000, 2500, 5000]`.
+
+#### Niveles ya celebrados (`/achievements/seen`)
+
+La aplicación calcula sus logros y guarda el nivel que ya ha celebrado de cada uno, para no repetir la celebración en otro dispositivo (equivale a `users/{uid}/stats/achievements.seen` de Firestore).
+
+- `GET /api/v1/zenith/achievements/seen`: devuelve `{"data": {"seen": {"constancia": 4, "volumen": 2}}}`. `seen` es `null` si nunca se ha guardado (la aplicación da entonces por visto todo el historial) y `{}` si se guardó vacío. No crea filas.
+- `PUT /api/v1/zenith/achievements/seen`: sustituye el mapa entero. Cuerpo `{"seen": {...}}`, obligatorio y objeto (puede ser `{}`), con hasta 500 entradas; cada clave cumple `^[a-z0-9_-]{1,100}$` y cada valor es un entero entre 1 y 1000. Responde HTTP 200 con el mapa guardado (claves ordenadas) o HTTP 422 con el error en `seen`.
 
 #### Relación entre `GET /achievements` y `POST /achievements/sync`
 

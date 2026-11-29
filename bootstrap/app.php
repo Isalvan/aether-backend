@@ -10,6 +10,7 @@ use Platform\Identity\Http\Middleware\EnsureAccountSessionIsValid;
 use Platform\Mcp\Http\Middleware\EnsureMcpAccess;
 use Platform\System\Http\Middleware\AssignCorrelationId;
 use Sentry\Laravel\Integration;
+use Zenith\Shared\Http\Middleware\NotifyZenithChanges;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -27,6 +28,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'account.session' => EnsureAccountSessionIsValid::class,
             'app.access' => EnsureApplicationAccess::class,
             'mcp.access' => EnsureMcpAccess::class,
+            'zenith.changes' => NotifyZenithChanges::class,
         ]);
         // Laravel adelanta la autenticación por prioridad; la sesión de cuenta debe evaluarse antes
         // para invalidar también las sesiones de cuentas eliminadas.

@@ -24,7 +24,7 @@ it('returns all migration defaults without inserting a row', function () {
         'weight_unit' => 'kg', 'distance_unit' => 'km',
         'available_days' => null, 'height_cm' => null, 'birth_date' => null, 'target_weight_kg' => null,
         'goal' => null, 'injuries' => null, 'description' => null, 'effort_scale' => 'rpe',
-        'internal_reminders_enabled' => false, 'reminder_time' => null, 'reminder_days' => null,
+        'internal_reminders_enabled' => false, 'reminder_time' => null, 'reminder_days' => null, 'rest_push_enabled' => false,
     ]]);
     expect(UserSettings::query()->count())->toBe(0);
 });

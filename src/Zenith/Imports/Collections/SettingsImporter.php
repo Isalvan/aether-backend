@@ -25,6 +25,7 @@ class SettingsImporter
             'availableDays' => ['available_days', ['array', 'list', 'max:7']],
             'notificationDays' => ['reminder_days', ['array', 'list', 'max:7']],
             'notificationEnabled' => ['internal_reminders_enabled', ['boolean']],
+            'restPushEnabled' => ['rest_push_enabled', ['boolean']],
             'notificationTime' => ['reminder_time', ['nullable', 'date_format:H:i']],
             'birthDate' => ['birth_date', ['nullable', 'date_format:Y-m-d', 'after_or_equal:1900-01-01', 'before:'.now($context->timezone)->toDateString()]],
             'goal' => ['goal', ['nullable', 'string', 'max:200']],
@@ -53,7 +54,7 @@ class SettingsImporter
                     continue;
                 }
             }
-            if ($source === 'notificationEnabled' && ! is_bool($value)) {
+            if (in_array($source, ['notificationEnabled', 'restPushEnabled'], true) && ! is_bool($value)) {
                 $context->report->issue('ajuste inválido: '.$source, $id, true);
 
                 continue;
