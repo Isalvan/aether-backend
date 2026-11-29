@@ -51,6 +51,9 @@ class ExportReader
         if (! ($objects->collections->settings ?? null) instanceof stdClass) {
             throw new InvalidArgumentException('settings debe ser un objeto.');
         }
+        if (property_exists($objects->collections, 'review_configuration') && ! $objects->collections->review_configuration instanceof stdClass) {
+            throw new InvalidArgumentException('review_configuration debe ser un objeto.');
+        }
 
         return $data;
     }

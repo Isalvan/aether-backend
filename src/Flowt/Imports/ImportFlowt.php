@@ -8,6 +8,7 @@ use Flowt\Imports\Collections\BankImporter;
 use Flowt\Imports\Collections\CategoryImporter;
 use Flowt\Imports\Collections\CompensationImporter;
 use Flowt\Imports\Collections\DebtImporter;
+use Flowt\Imports\Collections\ReviewDataImporter;
 use Flowt\Imports\Collections\SettingsImporter;
 use Flowt\Imports\Collections\SubscriptionImporter;
 use Flowt\Imports\Collections\TransactionImporter;
@@ -39,6 +40,7 @@ class ImportFlowt
         private TransactionImporter $transactions,
         private DebtImporter $debts,
         private CompensationImporter $compensations,
+        private ReviewDataImporter $reviewData,
         private Reconciler $reconciler,
         private SyncSubscriptionsWallet $sync,
         private VoidTransaction $void,
@@ -76,6 +78,7 @@ class ImportFlowt
                 $this->debts->execute($context);
                 $this->compensations->execute($context, $prune);
                 $this->missingCompensations($context, $prune);
+                $this->reviewData->execute($context);
                 $this->sync->execute($user->id);
                 $this->reconciler->execute($context, $adjust);
                 foreach (Transaction::query()->where('user_id', $user->id)->where('status', 'posted')->get() as $transaction) {

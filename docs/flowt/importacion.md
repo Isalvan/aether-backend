@@ -96,6 +96,21 @@ El fichero de exportación generado presenta la estructura validada por `ExportR
 
 ---
 
+### Revisión asistida, Renta y avisos descartados
+
+Tras los movimientos, el importador copia lo que la app Flowt guarda dentro de cada uno:
+
+| Firestore | Backend |
+| --- | --- |
+| `es_interno` | `is_internal` |
+| `categoria_sugerida`, `categoria_confianza` | `suggested_category_id`, `suggested_category_confidence` (`baja` si falta) |
+| `renta` (`no` incluido), `renta_sugerida`, `renta_revisada` | `tax_kind` (`none`), `suggested_tax_kind`, `tax_reviewed_at` (fecha de la exportación) |
+| `review_version`, `review_protected_fields`, `field_provenance` | Los mismos campos con nombres del backend (`concepto` → `concept`, `categoria` → `category_id`, `suscripcion_id` → `subscription_id`, `hucha_id` → `wallet_id`) |
+| `duplicados_descartados`, `compensaciones_descartadas` | `flowt_transaction_dismissals` (duplicados en las dos direcciones) |
+| `review_configuration.category_huchas` | Reglas categoría → cartera de la revisión |
+
+En un traspaso manda el documento del gasto. Estos datos solo se vuelven a aplicar cuando cambian en origen, así que una decisión tomada ya en el backend no se pisa al repetir la misma exportación. Los descartes solo se añaden. El historial, las preguntas y los trabajos de la revisión del Worker no se importan: la procedencia conserva si el campo lo decidió el usuario o la revisión automática, con `source_detail` `flowt_import`, pero no qué revisión fue, de modo que una revisión anterior a la migración no se puede revertir desde el backend. `review_configuration` es opcional en el fichero; si está, debe ser un objeto.
+
 ## 4. Ejecución del comando `flowt:import`
 
 El comando se invoca mediante Artisan dentro del contenedor `app` de Docker:
@@ -223,6 +238,9 @@ Muestra advertencias no bloqueantes o ajustes automáticos aplicados durante la 
 - **`sin_cartera_disponible`**: Se requiere asignar un movimiento a una cartera de respaldo pero la cuenta no tiene ninguna cartera activa disponible.
 - **`divisa_movimiento_incompatible`**: La divisa del movimiento no coincide con la divisa de las carteras afectadas.
 - **`reparto_sin_asientos`**: La transformación de un movimiento no produjo ningún asiento con importe distinto de cero.
+- **`renta_desconocida`**: `renta` o `renta_sugerida` no pertenece al catálogo de la Renta. Se importa sin esa marca.
+- **`descarte_referencia_inexistente`**: `duplicados_descartados` o `compensaciones_descartadas` apunta a un movimiento que no se importó. Se omite ese descarte.
+- **`regla_categoria_cartera_invalida`**: Una regla de `review_configuration.category_huchas` usa una categoría de gasto desconocida o una hucha inexistente o archivada. Se omite la regla.
 - **`reparto_fuera_de_rango`**: Uno de los importes resultantes del reparto supera el límite máximo permitido.
 - **`devolucion_deuda_invalida`**: Una devolución de deuda en el reparto de un ingreso indica carteras idénticas, importe no positivo o estructura incorrecta.
 - **`devolucion_sin_deuda_conciliable`**: El documento de la hucha deudora indica una deuda menor que cero o con una prestamista incompatible con la devolución histórica.
