@@ -20,6 +20,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'effort_scale', type: 'string', enum: ['rpe', 'rir'], default: 'rpe'),
         new OA\Property(property: 'internal_reminders_enabled', type: 'boolean', default: false),
         new OA\Property(property: 'reminder_time', type: 'string', nullable: true, pattern: '^(?:[01][0-9]|2[0-3]):[0-5][0-9]$'),
+        new OA\Property(property: 'rest_push_enabled', type: 'boolean', default: false, description: 'Aviso push al terminar el descanso durante un entreno'),
         new OA\Property(property: 'reminder_days', type: 'array', nullable: true, uniqueItems: true, items: new OA\Items(type: 'integer', minimum: 0, maximum: 6)),
     ],
 )]

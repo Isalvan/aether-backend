@@ -30,6 +30,14 @@ return [
         'other' => 'Otro',
     ],
 
+    // Notificaciones push (Web Push con VAPID). Deben ser las mismas claves que usaba el Worker original para que
+    // sigan valiendo las suscripciones de los dispositivos. Sin claves, el push queda desactivado.
+    'push' => [
+        'vapid_public_key' => env('ZENITH_VAPID_PUBLIC_KEY'),
+        'vapid_private_key' => env('ZENITH_VAPID_PRIVATE_KEY'),
+        'vapid_subject' => env('ZENITH_VAPID_SUBJECT'),
+    ],
+
     // Planificación.
     'max_schedule_weeks' => 12,
     'max_schedule_templates' => 50,

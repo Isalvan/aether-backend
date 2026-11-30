@@ -66,6 +66,8 @@ El script genera un único objeto JSON con la estructura:
 - Colecciones de documentos: `custom_exercises`, `routines`, `weekly_templates`, `workouts`, `weight_entries` (subcolección `weight_logs/{uid}/entries`) y `streak_protections` (subcolección `streak_protections/{uid}/entries`). Deben ser listas JSON de documentos, cada uno con un campo `id` de tipo cadena no vacía (máximo 512 caracteres) y único en su colección.
 - Opcional: `weekly_plan_versions` (subcolección `weekly_plans/{uid}/versions`, un documento por lunes de entrada en vigor). Si está, sustituye el historial del plan de la cuenta; las exportaciones anteriores, sin ella, lo dejan como está. Las rutinas que no se importaron conservan su id de Firestore en el historial.
 - Del plan se importan también las semanas de descarga (`weeks[i].deload`) y `pendingPlan`: si su `effectiveFrom` ya llegó se importa como plan vigente; si es futuro queda como cambio pendiente. Una exportación sin `pendingPlan` borra el pendiente de la cuenta.
+- Opcional: `achievements_seen` (documento `users/{uid}/stats/achievements`, objeto o `null`). Su mapa `seen` (logro → nivel ya celebrado) se fusiona con el de la cuenta conservando el mayor nivel; las entradas no válidas se ignoran con la incidencia `logro visto no válido`. De `user_settings` se importa también `restPushEnabled`.
+- Opcional: `push_devices` (subcolección `push_subscriptions/{uid}/devices`). Los dispositivos válidos se dan de alta con sus claves y siguen recibiendo avisos sin suscribirse otra vez (si las claves VAPID son las mismas). Un endpoint repetido se actualiza. Los dispositivos no válidos se ignoran con la incidencia `dispositivo push no válido`. Las claves nunca aparecen en el informe.
 - De los entrenos se importan `routineId` (si la rutina se importó), `routineName` y el id del documento como `client_id`. De los justificantes, el motivo `injury` y su `zone`.
 
 ## 4. Comando de importación en Aether
@@ -179,7 +181,7 @@ Relación exhaustiva de incidencias posibles en el código:
 
 #### Ajustes (`user_settings`)
 - `unidad de ajustes distinta de la unidad de importación`: el documento tiene `unit` (ej. `lb`) y el comando se ejecutó con `--weight-unit` opuesta (ej. `kg`).
-- `ajuste inválido: {campo}`: valor corrupto, tipo incorrecto o fallo de validación en el ajuste indicado (`unit`, `effortScale`, `availableDays`, `notificationDays`, `notificationEnabled`, `notificationTime`, `birthDate`, `goal`, `injuries`, `description`, `height`, `targetWeight`).
+- `ajuste inválido: {campo}`: valor corrupto, tipo incorrecto o fallo de validación en el ajuste indicado (`unit`, `effortScale`, `availableDays`, `notificationDays`, `notificationEnabled`, `restPushEnabled`, `notificationTime`, `birthDate`, `goal`, `injuries`, `description`, `height`, `targetWeight`).
 - `objetivo semanal acotado`: el valor `weeklyTarget` estaba fuera del rango 1–7 y se ajustó a los límites.
 
 #### Ejercicios y catálogo (`custom_exercises` y `exercise_snapshots`)

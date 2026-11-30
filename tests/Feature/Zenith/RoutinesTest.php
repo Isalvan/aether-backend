@@ -235,3 +235,16 @@ it('validates routine structure, required version and duplicate options and chil
     $body['slots'][0]['sets'][1]['id'] = $body['slots'][0]['sets'][0]['id'];
     $this->putJson('/api/v1/zenith/routines/'.$routine->id, $body)->assertUnprocessable()->assertJsonValidationErrors('slots.0.sets.0.id');
 });
+
+it('lists complete routine documents with include=slots', function () {
+    $user = zenithUser();
+    loginZenith($this, $user);
+    $first = $this->postJson('/api/v1/zenith/routines', [...zenithDocument(), 'name' => 'B rutina'])->assertCreated()->json('data');
+    $second = $this->postJson('/api/v1/zenith/routines', [...zenithDocument(), 'name' => 'A rutina'])->assertCreated()->json('data');
+    $list = $this->getJson('/api/v1/zenith/routines?include=slots')->assertOk()->json('data');
+    expect($list)->toEqual([
+        $this->getJson('/api/v1/zenith/routines/'.$second['id'])->json('data'),
+        $this->getJson('/api/v1/zenith/routines/'.$first['id'])->json('data'),
+    ])->and($list[0])->not->toHaveKey('slots_count');
+    $this->getJson('/api/v1/zenith/routines?include=sets')->assertUnprocessable()->assertJsonValidationErrors('include');
+});

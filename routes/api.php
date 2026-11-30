@@ -75,7 +75,7 @@ Route::prefix('v1/flowt')
 
 // Zenith: exige además tener la aplicación disponible y activada. Ser administrador no da acceso.
 Route::prefix('v1/zenith')
-    ->middleware(['web', 'account.session', 'auth:sanctum', 'app.access:zenith', 'throttle:session'])
+    ->middleware(['web', 'account.session', 'auth:sanctum', 'app.access:zenith', 'throttle:session', 'zenith.changes'])
     ->group(function () {
         require __DIR__.'/zenith/settings.php';
         require __DIR__.'/zenith/exercises.php';
@@ -87,6 +87,7 @@ Route::prefix('v1/zenith')
         require __DIR__.'/zenith/streak.php';
         require __DIR__.'/zenith/compliance.php';
         require __DIR__.'/zenith/achievements.php';
+        require __DIR__.'/zenith/push.php';
     });
 
 // Flujos de acceso sin sesión previa.

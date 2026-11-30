@@ -59,9 +59,13 @@ class ExportReader
             }
             $data['collections'][$collection] = $documents;
         }
-        // Opcional (exportaciones anteriores no la tienen): historial del plan, un documento por lunes de entrada en vigor.
-        if (array_key_exists('weekly_plan_versions', $data['collections'])) {
-            $versions = $data['collections']['weekly_plan_versions'];
+        // Opcionales (las exportaciones anteriores no las tienen): historial del plan (un documento por lunes de entrada
+        // en vigor) y dispositivos con notificaciones push.
+        foreach (['weekly_plan_versions', 'push_devices'] as $optional) {
+            if (! array_key_exists($optional, $data['collections'])) {
+                continue;
+            }
+            $versions = $data['collections'][$optional];
             if (! is_array($versions) || ! array_is_list($versions)) {
                 throw new InvalidArgumentException('Las colecciones deben ser listas de documentos.');
             }
@@ -71,6 +75,13 @@ class ExportReader
                     throw new InvalidArgumentException('Identificador de documento ausente, duplicado o no válido.');
                 }
                 $seen[] = $version['id'];
+            }
+        }
+        // Opcional: users/{uid}/stats/achievements (niveles de logros ya celebrados).
+        if (array_key_exists('achievements_seen', $data['collections'])) {
+            $document = $data['collections']['achievements_seen'];
+            if ($document !== null && (! is_array($document) || ($document !== [] && array_is_list($document)))) {
+                throw new InvalidArgumentException('Documento único no válido.');
             }
         }
 

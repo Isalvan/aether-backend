@@ -4,6 +4,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Zenith\Planning\Models\PlanVersion;
 use Zenith\Planning\Models\TrainingSchedule;
+use Zenith\Push\Models\PushSubscription;
 use Zenith\Routines\Models\Routine;
 use Zenith\Streak\Models\StreakProtection;
 use Zenith\Workouts\Models\Workout;
@@ -87,4 +88,39 @@ it('imports a pending plan that already arrived as the active plan', function ()
     $active = TrainingSchedule::query()->where('kind', 'active')->with('days.routine')->sole();
     expect($active->weeks_count)->toBe(1)->and($active->routineWeeks()[0][5])->toBe(Routine::query()->sole()->id)
         ->and(TrainingSchedule::query()->where('kind', 'pending')->exists())->toBeFalse();
+});
+
+it('imports the rest timer push setting and the achievement levels already celebrated', function () {
+    $user = zenithUser();
+    $export = zenithImportExport(false);
+    $export['collections']['user_settings']['restPushEnabled'] = true;
+    $export['collections']['achievements_seen'] = ['id' => 'achievements', 'seen' => ['volumen' => 2, 'constancia' => 4.0, 'No válido' => 1, 'cardio' => 0]];
+    $report = runZenithImport($this, $user, $export, ['--weight-unit' => 'kg']);
+    expect(json_encode($report, JSON_UNESCAPED_UNICODE))->toContain('logro visto no válido');
+    loginZenith($this, $user);
+    $this->getJson('/api/v1/zenith/settings')->assertJsonPath('data.rest_push_enabled', true);
+    $this->getJson('/api/v1/zenith/achievements/seen')->assertExactJson(['data' => ['seen' => ['constancia' => 4, 'volumen' => 2]]]);
+    // Importing again never lowers a level the app has already celebrated.
+    $this->putJson('/api/v1/zenith/achievements/seen', ['seen' => ['constancia' => 6, 'volumen' => 2]])->assertOk();
+    runZenithImport($this, $user, $export, ['--weight-unit' => 'kg']);
+    $this->getJson('/api/v1/zenith/achievements/seen')->assertExactJson(['data' => ['seen' => ['constancia' => 6, 'volumen' => 2]]]);
+});
+
+it('imports the push devices so they keep working without subscribing again', function () {
+    $user = zenithUser();
+    $export = zenithImportExport(false);
+    $keys = ['p256dh' => 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', 'auth' => 'BTBZMqHH6r4Tts7J_aSIgg'];
+    $export['collections']['push_devices'] = [
+        ['id' => 'device-a', 'endpoint' => 'https://push.example.net/send/a', 'keys' => $keys, 'userAgent' => 'Navegador sintético'],
+        ['id' => 'device-b', 'endpoint' => 'http://push.example.net/send/b', 'keys' => $keys],
+        ['id' => 'device-c', 'endpoint' => 'https://push.example.net/send/c', 'keys' => ['p256dh' => 'AAAA', 'auth' => $keys['auth']]],
+    ];
+    $report = runZenithImport($this, $user, $export, ['--weight-unit' => 'kg']);
+    expect(json_encode($report, JSON_UNESCAPED_UNICODE))->toContain('dispositivo push no válido')->not->toContain('BTBZMqHH6r4Tts7J_aSIgg');
+    $device = PushSubscription::query()->sole();
+    expect($device->user_id)->toBe($user->id)->and($device->endpoint)->toBe('https://push.example.net/send/a')
+        ->and($device->user_agent)->toBe('Navegador sintético')->and($device->auth)->toBe($keys['auth']);
+    // Importing again does not duplicate it.
+    runZenithImport($this, $user, $export, ['--weight-unit' => 'kg']);
+    expect(PushSubscription::query()->count())->toBe(1);
 });

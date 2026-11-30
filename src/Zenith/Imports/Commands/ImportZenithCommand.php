@@ -4,6 +4,7 @@ namespace Zenith\Imports\Commands;
 
 use Illuminate\Console\Command;
 use InvalidArgumentException;
+use Platform\Realtime\Actions\NotifyChange;
 use RuntimeException;
 use Throwable;
 use Zenith\Imports\ExportReader;
@@ -55,6 +56,8 @@ class ImportZenithCommand extends Command
                         }
                     }
                 });
+            // Como flowt:import: cuando se llama desde código no se dispara CommandFinished.
+            app(NotifyChange::class)->flush();
             $this->render($report);
 
             return $report->omissions > 0 ? 2 : 0;

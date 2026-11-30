@@ -10,7 +10,9 @@ use Platform\Applications\ApplicationAccess;
 use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Enums\UserStatus;
 use Platform\Identity\Models\User;
+use Platform\Realtime\Actions\NotifyChange;
 use Throwable;
+use Zenith\Achievements\Actions\SeenAchievements;
 use Zenith\BodyWeight\Models\BodyWeightEntry;
 use Zenith\Compliance\Actions\EvaluateAffectedWeeks;
 use Zenith\Compliance\Actions\SnapshotWeeklyTarget;
@@ -27,6 +29,9 @@ use Zenith\Imports\Models\ImportMapping;
 use Zenith\Imports\Models\ImportRun;
 use Zenith\PersonalBests\Actions\RebuildPersonalBests;
 use Zenith\Planning\Models\TrainingSchedule;
+use Zenith\Push\Actions\PushSubscriptions;
+use Zenith\Push\Models\PushSubscription;
+use Zenith\Push\WebPush;
 use Zenith\Routines\Models\Routine;
 use Zenith\Settings\Models\UserSettings;
 use Zenith\Streak\Models\StreakProtection;
@@ -94,6 +99,12 @@ class ImportZenith
                 $versions = array_map(ExportReader::stable(...), $export['collections']['weekly_plan_versions']);
                 $this->plan->importVersions($context, $versions);
             }
+            if (is_array($export['collections']['push_devices'] ?? null)) {
+                $this->importPushDevices($context, $export['collections']['push_devices']);
+            }
+            if (is_array($export['collections']['achievements_seen'] ?? null)) {
+                $this->importSeen($context, $export['collections']['achievements_seen']);
+            }
             $this->prune($context);
             $this->bests->execute($user->id);
             $report->destinationTotals = [
@@ -124,6 +135,8 @@ class ImportZenith
                 DB::rollBack();
             } else {
                 DB::commit();
+                // Un único aviso de tiempo real para toda la importación: los dispositivos abiertos recargan.
+                app(NotifyChange::class)->execute($user->id, 'zenith', '*', 'imported');
             }
 
             return $report;
@@ -133,6 +146,95 @@ class ImportZenith
             }
             throw $exception;
         }
+    }
+
+    /**
+     * Dispositivos con notificaciones. Si el mismo endpoint ya existe se actualizan sus claves; nunca se registran.
+     *
+     * @param  array<int, mixed>  $devices
+     */
+    private function importPushDevices(ImportContext $context, array $devices): void
+    {
+        foreach ($devices as $device) {
+            if (! is_array($device) || ! self::validPushDevice($device['endpoint'] ?? null, $device['keys'] ?? null)) {
+                $context->report->issue('dispositivo push no válido', $context->ownerUid);
+
+                continue;
+            }
+            /** @var string $endpoint */
+            $endpoint = $device['endpoint'];
+            /** @var array{p256dh: string, auth: string} $keys */
+            $keys = $device['keys'];
+            $hash = PushSubscription::hash($endpoint);
+            $subscription = PushSubscription::query()->where('endpoint_hash', $hash)->first();
+            if ($subscription === null && PushSubscription::query()->where('user_id', $context->user->id)->count() >= PushSubscriptions::MAX_DEVICES) {
+                $context->report->issue('demasiados dispositivos push', $context->ownerUid);
+
+                continue;
+            }
+            $subscription ??= new PushSubscription;
+            $subscription->user_id = $context->user->id;
+            $subscription->endpoint = $endpoint;
+            $subscription->endpoint_hash = $hash;
+            $subscription->p256dh = $keys['p256dh'];
+            $subscription->auth = $keys['auth'];
+            $agent = $device['userAgent'] ?? null;
+            $subscription->user_agent = is_string($agent) ? mb_substr($agent, 0, 300) : $subscription->user_agent;
+            $subscription->save();
+        }
+    }
+
+    private static function validPushDevice(mixed $endpoint, mixed $keys): bool
+    {
+        if (! is_string($endpoint) || ! str_starts_with($endpoint, 'https://') || strlen($endpoint) > 2000 || filter_var($endpoint, FILTER_VALIDATE_URL) === false
+            || ! is_array($keys) || ! is_string($keys['p256dh'] ?? null) || ! is_string($keys['auth'] ?? null)
+            || preg_match('/^[A-Za-z0-9_-]{16,50}$/D', $keys['auth']) !== 1) {
+            return false;
+        }
+        try {
+            WebPush::point($keys['p256dh']);
+        } catch (InvalidArgumentException) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Niveles ya celebrados: se guardan los válidos y se conserva el mayor nivel si ya había uno.
+     *
+     * @param  array<string, mixed>  $document
+     */
+    private function importSeen(ImportContext $context, array $document): void
+    {
+        $source = $document['seen'] ?? null;
+        if (! is_array($source) || ($source !== [] && array_is_list($source))) {
+            $context->report->issue('logros vistos no válidos', $context->ownerUid);
+
+            return;
+        }
+        $settings = UserSettings::query()->whereKey($context->user->id)->first() ?? new UserSettings;
+        $seen = $settings->achievements_seen ?? [];
+        foreach ($source as $code => $level) {
+            if (is_float($level) && floor($level) === $level) {
+                $level = (int) $level;
+            }
+            if (! is_string($code) || preg_match('/^[a-z0-9_-]{1,100}$/D', $code) !== 1 || ! is_int($level) || $level < 1 || $level > 1000) {
+                $context->report->issue('logro visto no válido', $context->ownerUid);
+
+                continue;
+            }
+            $seen[$code] = max($seen[$code] ?? 0, $level);
+        }
+        if (count($seen) > SeenAchievements::MAX_ENTRIES) {
+            $context->report->issue('demasiados logros vistos', $context->ownerUid);
+
+            return;
+        }
+        ksort($seen, SORT_STRING);
+        $settings->user_id = $context->user->id;
+        $settings->achievements_seen = $seen;
+        $settings->save();
     }
 
     /** @param array<string, mixed> $document */

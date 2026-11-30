@@ -25,6 +25,8 @@ use Platform\Notifications\Commands\PruneNotificationsCommand;
 use Platform\System\Http\Controllers\HealthCheckController;
 use Zenith\Compliance\Commands\EvaluateComplianceCommand;
 use Zenith\Imports\Commands\ImportZenithCommand;
+use Zenith\Push\Commands\SendPushRemindersCommand;
+use Zenith\Push\Commands\SendRestAlarmsCommand;
 use Zenith\Reminders\Commands\SendTrainingRemindersCommand;
 
 class PlatformServiceProvider extends ServiceProvider
@@ -57,6 +59,8 @@ class PlatformServiceProvider extends ServiceProvider
                 PublishOutboxCommand::class,
                 SetupEventsCommand::class,
                 SendTrainingRemindersCommand::class,
+                SendPushRemindersCommand::class,
+                SendRestAlarmsCommand::class,
                 ImportFlowtCommand::class,
                 ImportPenaltyHistoryCommand::class,
                 SyncSubscriptionWalletsCommand::class,

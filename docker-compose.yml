@@ -196,6 +196,29 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  # Avisos push de fin de descanso de Zenith: revisa cada medio segundo las alarmas vencidas.
+  push-alarms:
+    image: aether-backend-app
+    container_name: aether_backend_push_alarms
+    restart: unless-stopped
+    working_dir: /var/www/html
+    command: ["php", "artisan", "zenith:push:rest-alarms"]
+    stop_signal: SIGTERM
+    stop_grace_period: 15s
+    environment:
+      SERVICE_NAME: push-alarms
+      APP_ENV: local
+    volumes:
+      - .:/var/www/html
+      - aether_vendor:/var/www/html/vendor
+    networks:
+      - aether_network
+    depends_on:
+      app:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+
   # Servidor de websockets (Laravel Reverb): avisos en tiempo real al frontend.
   reverb:
     image: aether-backend-app

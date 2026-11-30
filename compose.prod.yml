@@ -191,6 +191,25 @@ services:
       - "no-new-privileges:true"
     logging: *default-logging
 
+  # Avisos push de fin de descanso de Zenith (envía a los servicios push del navegador).
+  push-alarms:
+    image: ${AETHER_IMAGE:-aether-backend}:${AETHER_VERSION:-latest}
+    restart: unless-stopped
+    command: ["php", "artisan", "zenith:push:rest-alarms"]
+    stop_signal: SIGTERM
+    stop_grace_period: 15s
+    env_file:
+      - ${AETHER_ENV_FILE:-.env.production}
+    networks:
+      - internal
+      - egress
+    depends_on:
+      postgres:
+        condition: service_healthy
+    security_opt:
+      - "no-new-privileges:true"
+    logging: *default-logging
+
   # Websockets (Laravel Reverb). Caddy publica /app/* hacia aquí; la aplicación le
   # publica los eventos por la red interna (REVERB_HOST=reverb, puerto 8080).
   reverb:

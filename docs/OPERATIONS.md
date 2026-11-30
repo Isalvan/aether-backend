@@ -14,6 +14,7 @@ La infraestructura de producción se compone de 11 servicios orquestados en `com
 | `consumers` | `${AETHER_IMAGE:-aether-backend}:${AETHER_VERSION:-latest}` | `internal`, `egress` | Ninguno | `app_storage:/var/www/html/storage/app` | Worker continuo de consumo de eventos de integración (`php artisan aether:events:consume`). |
 | `scheduler` | `${AETHER_IMAGE:-aether-backend}:${AETHER_VERSION:-latest}` | `internal`, `egress` | Ninguno | `app_storage:/var/www/html/storage/app` | Programador de tareas de Laravel (`php artisan schedule:work`), ejecuta purgas de eventos y notificaciones y la sincronización periódica de suscripciones de Flowt. |
 | `mail-listener` | `${AETHER_IMAGE:-aether-backend}:${AETHER_VERSION:-latest}` | `internal`, `egress` | Ninguno | `app_storage:/var/www/html/storage/app` | Lector de avisos de Gmail por Pub/Sub pull (`php artisan flowt:mail:listen`). Sin suscripción configurada espera y queda el sondeo del `scheduler`. Gracia de parada de 10 minutos para terminar el correo en curso. |
+| `push-alarms` | `${AETHER_IMAGE:-aether-backend}:${AETHER_VERSION:-latest}` | `internal`, `egress` | Ninguno | Ninguno | Avisos push de fin de descanso de Zenith (`php artisan zenith:push:rest-alarms`): revisa cada medio segundo las alarmas vencidas y las envía a los servicios push de los navegadores. Necesita las claves `ZENITH_VAPID_*`; sin ellas no envía nada. |
 | `reverb` | `${AETHER_IMAGE:-aether-backend}:${AETHER_VERSION:-latest}` | `internal` | Ninguno | Ninguno | Servidor de websockets Laravel Reverb en el puerto interno 8080. Caddy le envía `/app/*` (conexión del navegador); la aplicación le publica eventos por la red interna. |
 | `postgres` | `postgres:15.10-alpine` | `internal` | Ninguno | `postgres_data:/var/lib/postgresql/data` | Base de datos relacional principal (PostgreSQL 15.10). |
 | `redis` | `redis:7.4-alpine` | `internal` | Ninguno | `redis_data:/data` | Almacén en memoria con persistencia AOF para sesiones y caché (`--requirepass`). |
@@ -24,7 +25,7 @@ La infraestructura de producción se compone de 11 servicios orquestados en `com
 
 1. **`edge`** (driver `bridge`): Red puente pública. Conecta exclusivamente el proxy Caddy con el exterior a través de los puertos publicados en el host.
 2. **`internal`** (driver `bridge`, `internal: true`): Red puente aislada y sin salida a Internet. No publica puertos en el host ni permite tráfico saliente. Conecta todos los servicios de datos (`postgres`, `redis`, `rabbitmq`), el servicio `backup`, el servidor FastCGI `app` y Caddy. Garantiza que los almacenes de persistencia no sean accesibles desde Internet ni desde la red doméstica.
-3. **`egress`** (driver `bridge`): Red puente con acceso saliente a Internet. Conecta `app`, `outbox`, `consumers`, `scheduler` y `mail-listener` para posibilitar llamadas salientes hacia servicios externos (envío a Sentry, retorno de OAuth con Google), sin publicar ningún puerto hacia el host.
+3. **`egress`** (driver `bridge`): Red puente con acceso saliente a Internet. Conecta `app`, `outbox`, `consumers`, `scheduler`, `mail-listener` y `push-alarms` para posibilitar llamadas salientes hacia servicios externos (envío a Sentry, retorno de OAuth con Google), sin publicar ningún puerto hacia el host.
 
 ### Volúmenes y seguridad de contenedores
 

@@ -17,6 +17,8 @@ Schedule::command('flowt:subscriptions:sync')->everyFifteenMinutes()->withoutOve
 Schedule::command('zenith:compliance:evaluate')->hourly()->withoutOverlapping();
 // Recordatorios a la hora local de cada cuenta: cada cuarto de hora cubre todos los husos.
 Schedule::command('zenith:reminders:send')->everyFifteenMinutes()->withoutOverlapping();
+// Recordatorio push (como el Worker original): ventana de 10 minutos tras la hora elegida.
+Schedule::command('zenith:push:reminders')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('flowt:mail:sync')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('flowt:mail:prune')->dailyAt('03:20')->withoutOverlapping();
 Schedule::command('flowt:mail:watch-renew')->dailyAt('03:30')->withoutOverlapping();
