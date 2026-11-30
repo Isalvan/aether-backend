@@ -2,6 +2,8 @@
 
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
+use Platform\Realtime\Events\ResourceChanged;
 use Zenith\Exercises\Models\Exercise;
 
 uses(RefreshDatabase::class);
@@ -49,4 +51,14 @@ it('no duplica un cardio repetido con el mismo client_id', function () {
     $body = ['activity_type' => 'running', 'started_at' => '2026-11-19T18:00:00Z', 'duration_seconds' => 1800, 'client_id' => 'cardio-1'];
     $first = mcpJson(mcpTool($this->write, 'log_cardio', $body, 'zenith'))['data'];
     expect(mcpJson(mcpTool($this->write, 'log_cardio', $body, 'zenith'))['data']['id'])->toBe($first['id']);
+});
+
+it('avisa en tiempo real a la aplicación abierta cuando una herramienta escribe, no al leer ni si falla', function () {
+    Event::fake([ResourceChanged::class]);
+    mcpJson(mcpTool($this->write, 'get_plan', [], 'zenith'));
+    expect(mcpTool($this->write, 'put_streak_protection', ['date' => '2026-11-18', 'reason' => 'sick', 'zone' => 'Rodilla'], 'zenith')->json('result.isError'))->toBeTrue();
+    Event::assertNotDispatched(ResourceChanged::class);
+    mcpJson(mcpTool($this->write, 'update_weekly_plan', ['weeks_count' => 1, 'weeks' => [[]]], 'zenith'));
+    Event::assertDispatched(ResourceChanged::class, fn (ResourceChanged $event): bool => $event->app === 'zenith' && $event->resource === '*'
+        && $event->broadcastOn()[0]->name === 'private-users.'.$this->user->id);
 });
