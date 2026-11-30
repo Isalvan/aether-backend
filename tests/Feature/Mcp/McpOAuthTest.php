@@ -100,7 +100,7 @@ it('conecta por OAuth con PKCE, usa el token en el MCP, renueva y se desconecta'
     [$client, $tokens] = oauthConnect($user);
     expect($tokens['token_type'])->toBe('Bearer')->and($tokens['scope'])->toBe('flowt:read flowt:write')->and($tokens['expires_in'])->toBe(3600);
     $names = collect(mcpCall($tokens['access_token'], 'tools/list')->assertOk()->json('result.tools'))->pluck('name');
-    expect($names)->toContain('create_transaction');
+    expect($names)->toContain('create_movement');
     // El token es solo de Flowt y no sirve en el resto de la API.
     mcpCall($tokens['access_token'], 'tools/list', [], 'zenith')->assertForbidden();
 

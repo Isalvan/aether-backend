@@ -4,33 +4,20 @@ Flowt y Zenith tienen cada uno un servidor MCP para que un asistente (Claude Cod
 
 | Aplicación | URL | Herramientas |
 | --- | --- | --- |
-| Flowt | `http://localhost:8000/mcp/flowt` | Carteras (traspasos, préstamos, subsanar y saldar deuda, cerrar y recuperar, retirada de efectivo), categorías, movimientos y resumen histórico, compensaciones y avisos descartados, bancos y saldo estimado, tickets y reparto, suscripciones (con baja programada), Renta, ajustes, correos del banco y revisión asistida |
+| Flowt | `http://localhost:8000/mcp/flowt` | Las 46 herramientas del Worker MCP de Flowt, con su contrato exacto: movimientos, huchas, suscripciones, categorías, Renta, correos pendientes e historial, y revisión programada |
 | Zenith | `http://localhost:8000/mcp/zenith` | Ajustes, plan semanal y plantillas, entrenamientos (empezar, editar, terminar, cancelar), cardio, rutinas, ejercicios propios, marcas, racha, cumplimiento semanal y peso |
 
-Las herramientas reutilizan los controladores de la API. Una herramienta puede fijar argumentos (por ejemplo `transfer_between_wallets` envía siempre `kind = transfer`), marcarse como de lectura aunque el endpoint sea `POST` (`split_receipt` solo calcula) o adaptar los argumentos antes de llamar a la API (el plan semanal se envía como listas de 7 días y se convierte en el objeto con claves 0 a 6 que espera el endpoint).
+Las herramientas reutilizan los controladores de la API. En Zenith una herramienta puede fijar argumentos, marcarse como de lectura aunque el endpoint sea `POST` o adaptar los argumentos antes de llamar a la API (el plan semanal se envía como listas de 7 días y se convierte en el objeto con claves 0 a 6 que espera el endpoint).
 
 Los cambios hechos por MCP llegan en directo a la aplicación abierta, como con Firestore: Flowt avisa desde sus acciones y, en Zenith, cada herramienta de escritura que termina bien emite `resource.changed` con recurso `*` (las lecturas y los errores no avisan).
 
-## Revisión asistida de Flowt
+## Flowt: el contrato del Worker
 
-Las mismas herramientas que la revisión programada del Worker de Flowt, con nombres del backend:
+`/mcp/flowt` publica exactamente el contrato del Worker antiguo (`flowt/mcp-worker`): las mismas 46 herramientas, con el mismo nombre, descripción, `inputSchema` (argumentos en español, importes en euros, `additionalProperties: false`), anotaciones e instrucciones del servidor. Los contratos están copiados tal cual en `resources/mcp/flowt-worker-tools.json`; si el Worker cambia, se vuelve a copiar ese fichero.
 
-| Worker | Backend |
-| --- | --- |
-| list_pending_reviews | list_pending_reviews |
-| get_movement_context | get_review_context |
-| get_finance_configuration | get_review_configuration |
-| search_related_movements | search_related_transactions |
-| preview_review / apply_review | preview_review / apply_review (`proposal` con `category_id`, `new_subscription.amount_minor` y `evidence_transaction_ids`) |
-| get_review_history / revert_review | get_review_history / revert_review |
-| record_question / resolve_question / list_review_questions | record_review_question / resolve_review_question / list_review_questions |
-| defer_review | defer_review |
-| update_movement | edit_transaction |
-| set_category_hucha | set_category_wallet |
+Cada herramienta (`Platform\Mcp\Worker\FlowtWorkerTools`) traduce sus argumentos a una o varias llamadas a la API (`Platform\Mcp\Tools\InternalApi`, que usa el mismo controlador, validación y filtrado por propietario que el frontend) y devuelve la respuesta con la forma del Worker (`Platform\Mcp\Worker\FlowtShapes`, el equivalente de `mappers.ts` del frontend): `importe` en euros, `tipo` gasto/ingreso/traspaso con las dos patas `:out`/`:in`, `categoria` con el código de sistema, huchas y suscripciones con sus campos en español. Repetir una escritura con el mismo `operation_id` devuelve el mismo resultado sin volver a aplicarla durante 7 días.
 
-Otras equivalencias: delete_movement es void_transaction (los movimientos se anulan), convert_movement es correct_transaction, archive_hucha es close_wallet, cover_hucha_shortfall es top_up_wallet, revert_hucha_debt es settle_wallet_debt y create_cash_withdrawal es withdraw_cash.
-
-Los rechazos de la revisión llevan `reason`: `version_conflict`, `configuration_conflict`, `operation_conflict`, `manual_field`, `review_closed` y `revert_conflict` responden 409; una propuesta inválida, 422.
+Diferencias de fondo que no cambian el contrato: `delete_movement` anula el movimiento (desaparece de las listas, como antes), `convert_movement` lo corrige con uno nuevo y `get_movement_context` solo existe para movimientos con revisión programada, como en el Worker. Los rechazos de la revisión llevan el mensaje de la API (`version_conflict`, `configuration_conflict`, `operation_conflict`, `manual_field`, `review_closed`, `revert_conflict`).
 
 ## Zenith frente al Worker
 
