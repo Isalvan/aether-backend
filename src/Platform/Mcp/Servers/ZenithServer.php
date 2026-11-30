@@ -4,6 +4,7 @@ namespace Platform\Mcp\Servers;
 
 use Closure;
 use Laravel\Mcp\Server;
+use Platform\Mcp\Prompts\DesignMesocyclePrompt;
 use Platform\Mcp\Tools\ApiTool;
 use Platform\Mcp\Tools\Arg;
 use Platform\Mcp\Tools\EditWorkoutTool;
@@ -40,6 +41,7 @@ class ZenithServer extends Server
     protected function boot(): void
     {
         $this->tools = self::tools();
+        $this->prompts = [new DesignMesocyclePrompt];
     }
 
     /** @return list<ApiTool> */
@@ -145,6 +147,7 @@ class ZenithServer extends Server
                 'notes' => Arg::string('Notas del fusionado; por defecto las de los dos.'),
                 'delete_originals' => Arg::boolean('Borrar los dos originales (por defecto no).'),
             ], destructive: true),
+            $tool('delete_workout', 'Borra un entrenamiento (fuerza o cardio). Confirma antes con el usuario; pide get_workout primero si quieres poder recrearlo.', [WorkoutController::class, 'destroy'], 'DELETE', $workout, ['workout' => 'uuid'], true),
             $tool('complete_workout', 'Termina la sesión en curso.', [WorkoutController::class, 'complete'], 'POST', [
                 ...$workout,
                 'version' => Arg::integer('Versión leída con get_workout.', true),
@@ -170,12 +173,14 @@ class ZenithServer extends Server
                 'name' => Arg::string('Nombre.'), 'muscle_code' => Arg::string('Músculo principal.'),
                 'equipment_code' => Arg::string('Material.'), 'is_active' => Arg::boolean('Activo.'), 'rest' => $rest,
             ], ['exercise' => 'uuid']),
+            $tool('delete_exercise', 'Borra un ejercicio propio. Si alguna rutina lo usa, se archiva en vez de borrarse; los entrenamientos conservan su copia. Confirma antes con el usuario.', [ExerciseController::class, 'destroy'], 'DELETE', $exercise, ['exercise' => 'uuid'], true),
             $tool('create_routine', 'Crea una rutina.', [RoutineController::class, 'store'], 'POST', $routineFields),
             $tool('update_routine', 'Sustituye una rutina por el documento completo (nombre, notas y huecos). Pide antes get_routine.', [RoutineController::class, 'replace'], 'PUT', [...$routine, ...$routineFields], ['routine' => 'uuid']),
             $tool('set_routine_active', 'Archiva (is_active = false) o recupera una rutina.', [RoutineController::class, 'archive'], 'PATCH', [
                 ...$routine, 'is_active' => Arg::boolean('Activa.', true),
             ], ['routine' => 'uuid']),
             $tool('duplicate_routine', 'Duplica una rutina.', [RoutineController::class, 'duplicate'], 'POST', $routine, ['routine' => 'uuid']),
+            $tool('delete_routine', 'Borra una rutina. Confirma antes con el usuario.', [RoutineController::class, 'destroy'], 'DELETE', $routine, ['routine' => 'uuid'], true),
             $tool('update_weekly_plan', 'Sustituye el plan semanal vigente. Pide antes get_plan.', [PlanController::class, 'replace'], 'PUT', [
                 ...$schedule,
                 'start_date' => Arg::date('Fecha en que empieza la semana 1 del ciclo'),
@@ -195,6 +200,7 @@ class ZenithServer extends Server
             $tool('apply_plan_template', 'Aplica una plantilla como plan semanal vigente.', [PlanTemplateController::class, 'apply'], 'POST', [
                 ...$template, 'start_date' => Arg::date('Fecha desde la que empieza; por defecto hoy'),
             ], ['template' => 'uuid']),
+            $tool('delete_plan_template', 'Borra una plantilla de plan semanal sin tocar el plan vigente. Confirma antes con el usuario.', [PlanTemplateController::class, 'destroy'], 'DELETE', $template, ['template' => 'uuid'], true),
             $tool('put_body_weight', 'Guarda el peso de un día (sustituye el que hubiera).', [BodyWeightController::class, 'put'], 'PUT', [
                 ...$date, 'weight_kg' => Arg::number('Peso en kg.', true), 'note' => Arg::string('Nota.'),
             ], ['date' => 'date']),
