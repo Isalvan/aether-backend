@@ -3,6 +3,8 @@
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Zenith\Settings\Models\UserSettings;
 
+require_once __DIR__.'/Fixtures.php';
+
 uses(RefreshDatabase::class);
 
 it('starts uninitialized, replaces the whole map and keeps it per account', function () {

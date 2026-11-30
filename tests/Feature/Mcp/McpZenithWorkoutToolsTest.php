@@ -73,3 +73,33 @@ it('aplica operaciones sin tocar el documento si una falla', function () {
     $result = WorkoutOperations::apply($workout, [['op' => 'replace_exercise', 'exercise_index' => 0, 'exercise_id' => 'y']]);
     expect($result[0])->not->toHaveKey('id')->and($result[0]['exercise_id'])->toBe('y')->and($result[0]['sets'][0])->not->toHaveKey('id');
 });
+
+it('borra entrenamientos, rutinas, ejercicios propios y plantillas como el Worker', function () {
+    $user = zenithUser();
+    $read = mcpToken($user, 'zenith');
+    $write = mcpToken($user, 'zenith', true);
+    expect(collect(mcpCall($read, 'tools/list', application: 'zenith')->json('result.tools'))->pluck('name'))
+        ->not->toContain('delete_workout', 'delete_routine', 'delete_exercise', 'delete_plan_template');
+
+    $bench = Exercise::query()->where('system_key', 'bench-press')->sole()->id;
+    $workout = mcpJson(mcpTool($write, 'log_workout', mcpStrength($bench, [['weight_kg' => 50, 'reps' => 10]], '2026-10-12T10:00:00Z', '2026-10-12T10:30:00Z'), 'zenith'))['data'];
+    expect(mcpTool($write, 'delete_workout', ['workout' => $workout['id']], 'zenith')->json('result.isError'))->toBeFalse()
+        ->and(Workout::query()->whereKey($workout['id'])->exists())->toBeFalse();
+
+    $exercise = mcpJson(mcpTool($write, 'create_exercise', ['name' => 'Press raro', 'muscle_code' => Exercise::query()->whereNotNull('system_key')->value('muscle_code'), 'equipment_code' => Exercise::query()->whereNotNull('system_key')->value('equipment_code')], 'zenith'))['data'];
+    expect(mcpTool($write, 'delete_exercise', ['exercise' => $exercise['id']], 'zenith')->json('result.isError'))->toBeFalse();
+
+    $routine = mcpJson(mcpTool($write, 'create_routine', ['name' => 'Empuje', 'slots' => [['options' => [$bench], 'sets' => [['set_type' => 'R']]]]], 'zenith'))['data'];
+    expect(mcpTool($write, 'delete_routine', ['routine' => $routine['id']], 'zenith')->json('result.isError'))->toBeFalse();
+
+    $template = mcpJson(mcpTool($write, 'create_plan_template', ['name' => 'Base', 'weeks_count' => 1, 'weeks' => [[null, null, null, null, null, null, null]]], 'zenith'))['data'];
+    expect(mcpTool($write, 'delete_plan_template', ['template' => $template['id']], 'zenith')->json('result.isError'))->toBeFalse();
+});
+
+it('ofrece el prompt disenar_mesociclo del Worker', function () {
+    $token = mcpToken(zenithUser(), 'zenith');
+    expect(collect(mcpCall($token, 'prompts/list', application: 'zenith')->assertOk()->json('result.prompts'))->pluck('name'))->toContain('disenar_mesociclo');
+    $prompt = mcpCall($token, 'prompts/get', ['name' => 'disenar_mesociclo'], 'zenith')->assertOk();
+    expect($prompt->json('result.messages.0.role'))->toBe('user')
+        ->and($prompt->json('result.messages.0.content.text'))->toContain('update_weekly_plan');
+});

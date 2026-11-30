@@ -32,6 +32,10 @@ Otras equivalencias: delete_movement es void_transaction (los movimientos se anu
 
 Los rechazos de la revisión llevan `reason`: `version_conflict`, `configuration_conflict`, `operation_conflict`, `manual_field`, `review_closed` y `revert_conflict` responden 409; una propuesta inválida, 422.
 
+## Zenith frente al Worker
+
+Equivalencias con el MCP del Worker de Zenith: get_user_profile es get_settings, get_weekly_plan es get_plan, get_routines es list_routines, get_exercise_catalog es list_exercises, get_fitness_history es list_workouts, get_weight_history es list_body_weight, get_streak_protections es list_streak_protections, get_muscle_volume es get_stats_summary (por músculo y por semana), find_sets es exercise_history, create_custom_exercise/update_custom_exercise/delete_custom_exercise son create_exercise/update_exercise/delete_exercise, save_weekly_template/apply_weekly_template/delete_weekly_template son create_plan_template/apply_plan_template/delete_plan_template, y delete_routine y delete_workout se llaman igual. El prompt `disenar_mesociclo` existe con los nombres del backend.
+
 ## Crear un token
 
 Cada token es de una sola aplicación, caduca en 90 días como mucho y por defecto solo permite consultar.
