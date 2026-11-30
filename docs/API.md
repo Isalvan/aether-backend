@@ -4024,6 +4024,7 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
     - `routine_id`: UUID opcional nullable.
     - `routine_name`: texto opcional (hasta 200); por defecto, el nombre de la rutina de `routine_id`. Se conserva aunque la rutina cambie de nombre o se borre.
     - `client_id`: opcional, de 1 a 128 caracteres `[A-Za-z0-9_-]`. Si la cuenta ya tiene una sesión con ese valor, responde HTTP 200 con ella sin crear otra (reintentos de la cola sin conexión). La importación de Firestore lo rellena con el id del documento original.
+    - `replaces`: lista opcional de hasta 10 UUID de entrenamientos que este sustituye (la fusión de la aplicación, que elige ella misma cada serie). Se borran en la misma transacción, con sus marcas y cumplimiento recalculados; si alguno no existe (HTTP 404) o está en curso (HTTP 409), no se guarda nada. Con un `client_id` repetido se devuelve la sesión ya registrada sin borrar nada.
     - No se envía `version` (se inicializa en versión 1).
   - Aplica `CleanCompletedWorkout`, exige al menos una serie principal completada (HTTP 422), recalcula marcas personales y audita `zenith.workout.logged`.
   - Ejemplo de petición:

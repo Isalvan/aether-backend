@@ -11,7 +11,7 @@ use Zenith\Workouts\Models\Workout;
 
 class LogWorkout
 {
-    public function __construct(private CreateWorkoutHeader $header, private SaveWorkoutDocument $save, private CleanCompletedWorkout $clean, private RebuildPersonalBests $rebuild, private RecordAuditEntry $audit, private EvaluateAffectedWeeks $compliance) {}
+    public function __construct(private CreateWorkoutHeader $header, private SaveWorkoutDocument $save, private CleanCompletedWorkout $clean, private RebuildPersonalBests $rebuild, private RecordAuditEntry $audit, private EvaluateAffectedWeeks $compliance, private DeleteWorkout $delete) {}
 
     /** @param array<string, mixed> $data */
     public function execute(User $user, array $data): Workout
@@ -28,6 +28,10 @@ class LogWorkout
             $this->rebuild->execute($user->id, $workout->exercises->whereNotNull('exercise_id')->pluck('exercise_id')->all());
             $this->audit->execute('zenith.workout.logged', $user, $workout);
             $this->compliance->execute($user->id, $workout->local_date->toDateString());
+            // Fusión: si un sustituido no existe o está en curso, se revierte todo.
+            foreach ($data['replaces'] ?? [] as $replaced) {
+                $this->delete->execute($user, strtolower((string) $replaced));
+            }
 
             return $workout;
         });

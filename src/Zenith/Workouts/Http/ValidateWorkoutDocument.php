@@ -64,6 +64,9 @@ class ValidateWorkoutDocument
             $rules['completed_at'] = self::timestamp(true);
             $rules['routine_id'] = ['sometimes', 'nullable', 'uuid'];
             $rules['client_id'] = self::clientId();
+            // Fusión de la aplicación: los entrenos sustituidos se borran en la misma transacción.
+            $rules['replaces'] = ['sometimes', 'array', 'list', 'max:10'];
+            $rules['replaces.*'] = ['required', 'uuid', 'distinct:ignore_case'];
         }
         $data = $request->validate($rules, [...Validation::messages(), 'date' => 'El campo :attribute debe ser una fecha-hora ISO 8601 válida.']);
         $data['exercises'] ??= [];
