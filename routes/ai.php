@@ -1,6 +1,6 @@
 <?php
 
-// Servidores MCP de Flowt y Zenith. Solo aceptan tokens personales de su aplicación
+// Servidores MCP de Flowt y Zenith. Solo aceptan tokens de su aplicación, personales o emitidos por OAuth
 // (Platform\Mcp); la cookie de sesión del frontend no sirve aquí y estos tokens no sirven
 // en el resto de la API (ver PlatformServiceProvider).
 

@@ -19,6 +19,13 @@ return [
         // Minutos de validez de un restablecimiento de contraseña emitido por un administrador.
         'password_reset_ttl_minutes' => (int) env('AETHER_PASSWORD_RESET_TTL_MINUTES', 60),
     ],
+    'mcp' => [
+        // Pantalla de consentimiento OAuth de cada aplicación; /oauth/authorize lleva allí con la misma petición.
+        'consent_urls' => [
+            'flowt' => env('AETHER_MCP_FLOWT_CONSENT_URL'),
+            'zenith' => env('AETHER_MCP_ZENITH_CONSENT_URL'),
+        ],
+    ],
     'console' => [
         'enabled' => (bool) env('AETHER_DEV_CONSOLE', false),
     ],
