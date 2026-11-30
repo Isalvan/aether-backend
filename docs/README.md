@@ -1,6 +1,6 @@
 # Mapa de documentación
 
-Para retomar: leer [estado](../STATUS.md) y [plan](../PLAN.md). La Fase 0 (poner orden) está completada y verificada localmente. La siguiente fase es la **Fase 1 — Entrar y salir** (contrato OpenAPI, recorrido desde Swagger UI y revocación de sesiones para cuentas deshabilitadas o eliminadas).
+Para retomar: leer [estado](../STATUS.md) y [plan](../PLAN.md). Las fases 0 a 9 están integradas en `main` y el backend está en paridad con Flowt y ZenithFit (MCP incluido). Lo siguiente es probarlo en el equipo del propietario con servicios reales, pasar los frontends al backend e importar los datos de Firebase.
 
 | Documento | Responsabilidad |
 | --- | --- |
