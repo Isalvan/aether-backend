@@ -168,7 +168,7 @@ class ZenithWorkerTools
                     'levelDates' => $item['level_dates'], 'progressPct' => round($item['ratio'] * 100, 1)], self::data($response));
                 $meta = $response['meta'] ?? [];
                 $tree = array_map(fn (array $node): array => ['id' => $node['id'], 'name' => $node['name'], 'unlocked' => $node['unlocked'],
-                    'pending' => array_values(array_column(array_filter($node['requirements'], fn (array $r): bool => ! $r['met']), 'text'))], $meta['tree']['nodes'] ?? []);
+                    'pending' => array_column(array_filter($node['requirements'], fn (array $r): bool => ! $r['met']), 'text')], $meta['tree']['nodes'] ?? []);
 
                 return self::status('Logros calculados desde el historial, con el mismo catálogo y cálculo que la pantalla de la app.', ['source' => 'zenith/achievements', 'available' => true,
                     'unlockedIds' => array_column(array_filter($progress, fn (array $p): bool => $p['unlocked']), 'id'), 'summary' => $meta['summary'] ?? null,

@@ -621,15 +621,6 @@ class AchievementEngine
         $deep = 0;
         $value = 0.0;
         $timeline = [];
-        $scoreOf = function () use (&$maxDepth, &$deep, $depths): float {
-            $level = count(array_filter($depths, fn (int $d): bool => $maxDepth >= $d));
-            if ($level >= 3) {
-                return $deep >= 10 ? 4.0 : 3 + min(0.999, $deep / 10);
-            }
-            $previous = $level > 0 ? $depths[$level - 1] : 0;
-
-            return $level + max(0, min(0.999, ($maxDepth - $previous) / ($depths[$level] - $previous)));
-        };
         // Orden cronológico estable (ambos vienen ya ordenados por entreno)
         usort($merged, fn (array $a, array $b): int => strcmp($a['date'], $b['date']));
         foreach ($merged as $event) {
@@ -638,7 +629,7 @@ class AchievementEngine
             } else {
                 $deep++;
             }
-            $score = $scoreOf();
+            $score = self::dropsetScore($maxDepth, $deep, $depths);
             if ($score > $value) {
                 $value = $score;
                 $timeline[] = ['date' => $event['date'], 'value' => $value];
@@ -650,6 +641,18 @@ class AchievementEngine
             : ['current' => $deep, 'target' => $level >= 4 ? null : 10, 'unit' => 'series', 'label' => 'Series con 3+ drops'];
 
         return ['value' => $value, 'timeline' => $timeline, 'progress' => $progress];
+    }
+
+    /** @param list<int> $depths */
+    private static function dropsetScore(int|float $maxDepth, int $deep, array $depths): float
+    {
+        $level = count(array_filter($depths, fn (int $d): bool => $maxDepth >= $d));
+        if ($level >= 3) {
+            return $deep >= 10 ? 4.0 : 3 + min(0.999, $deep / 10);
+        }
+        $previous = $level > 0 ? $depths[$level - 1] : 0;
+
+        return $level + max(0, min(0.999, ($maxDepth - $previous) / ($depths[$level] - $previous)));
     }
 
     /** Báscula: racha máxima de días consecutivos con pesaje. */
