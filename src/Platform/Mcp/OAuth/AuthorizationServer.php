@@ -473,7 +473,9 @@ class AuthorizationServer
             return false;
         }
 
-        return in_array($a['host'] ?? '', self::LOOPBACK, true) && ($a['host'] ?? '') === ($b['host'] ?? '')
+        $host = $a['host'] ?? '';
+
+        return $host === ($b['host'] ?? '') && in_array($host, self::LOOPBACK, true)
             && ($a['path'] ?? '') === ($b['path'] ?? '') && ($a['query'] ?? '') === ($b['query'] ?? '');
     }
 
