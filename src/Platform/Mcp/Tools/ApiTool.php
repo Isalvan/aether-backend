@@ -14,6 +14,7 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
 use Platform\Identity\Models\User;
 use Platform\Mcp\McpScopes;
+use Platform\Realtime\Actions\NotifyChange;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
@@ -121,6 +122,11 @@ class ApiTool extends Tool
             return Response::error($this->errorText($exception->getMessage(), $exception->errors()));
         } catch (HttpExceptionInterface $exception) {
             return Response::error($exception->getMessage() !== '' ? $exception->getMessage() : 'La operación no está permitida.');
+        }
+        // Zenith avisa de sus cambios con un middleware de sus rutas, que aquí no se ejecuta. Como hacía Firestore,
+        // la aplicación abierta se refresca en cuanto una herramienta escribe. Flowt ya avisa desde sus acciones.
+        if ($this->application === 'zenith' && $this->writes() && $response instanceof SymfonyResponse && $response->isSuccessful()) {
+            app(NotifyChange::class)->execute($user->id, 'zenith', '*', 'updated');
         }
 
         return $this->toResponse($response);

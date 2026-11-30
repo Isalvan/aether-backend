@@ -9,6 +9,8 @@ Flowt y Zenith tienen cada uno un servidor MCP para que un asistente (Claude Cod
 
 Las herramientas reutilizan los controladores de la API. Una herramienta puede fijar argumentos (por ejemplo `transfer_between_wallets` envía siempre `kind = transfer`), marcarse como de lectura aunque el endpoint sea `POST` (`split_receipt` solo calcula) o adaptar los argumentos antes de llamar a la API (el plan semanal se envía como listas de 7 días y se convierte en el objeto con claves 0 a 6 que espera el endpoint).
 
+Los cambios hechos por MCP llegan en directo a la aplicación abierta, como con Firestore: Flowt avisa desde sus acciones y, en Zenith, cada herramienta de escritura que termina bien emite `resource.changed` con recurso `*` (las lecturas y los errores no avisan).
+
 ## Revisión asistida de Flowt
 
 Las mismas herramientas que la revisión programada del Worker de Flowt, con nombres del backend:

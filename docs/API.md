@@ -37,11 +37,12 @@ Aplican middleware `web` y `throttle:auth` (10 peticiones por minuto por IP).
 
 - `GET /api/v1/auth/google/redirect`: inicia el flujo OAuth guardando la intención en la sesión y redirigiendo a la pantalla de consentimiento de Google.
   - Parámetros de consulta (query string):
-    - `intent`: cadena opcional (`login` [por defecto], `register`, `link`).
+    - `intent`: cadena opcional (`login` [por defecto], `register`, `link`, `reauth`).
+    - `return`: URL de vuelta opcional. Solo se usa si coincide exactamente con una de `AETHER_GOOGLE_RETURN_URLS` (`config('platform.auth.google_return_urls')`); si no, se ignora y se vuelve a `google_return_url`. Así cada frontend (consola, Flowt, Zenith) recibe su propio retorno sin abrir una redirección arbitraria.
     - Ya no acepta `invitation_token` en la consulta; si se envía dicho parámetro en la query string, responde HTTP 422 Unprocessable Entity.
   - Comportamiento:
     - Si Google no está configurado (`client_id` vacío o no definido), redirige inmediatamente a `config('platform.auth.google_return_url')` con `?google=error&code=not_configured` sin llamar al proveedor.
-    - Si `intent=link`: exige una sesión activa de un usuario autenticado. Sin sesión, redirige a la URL de retorno con `?google=error&code=unauthenticated`.
+    - Si `intent=link` o `intent=reauth`: exige una sesión activa de un usuario autenticado. Sin sesión, redirige a la URL de retorno con `?google=error&code=unauthenticated`.
     - Si `intent=register`: requiere que el token de invitación haya sido guardado previamente en la sesión mediante `POST /api/v1/auth/google/invitation`. Sin token guardado en sesión, vuelve redirigiendo a la URL de retorno con `?google=error&code=not_allowed` sin enviar al usuario a Google.
     - Guarda en la sesión la intención (`intent`) y redirige (HTTP 302) a Google con el parámetro `state` (protección CSRF) y los scopes OpenID Connect: `openid email profile`.
   - Respuesta: HTTP 302 Found (redirección a Google o a la URL de retorno ante error previo).
@@ -65,9 +66,20 @@ Aplican middleware `web` y `throttle:auth` (10 peticiones por minuto por IP).
       - `intent=link`:
         - Con sesión iniciada: vincula la identidad a la cuenta actual registrando `linked_at` y `provider_email`, audita `identity.google.linked` (actor y objetivo = usuario, sin correo ni `sub` en metadatos) y redirige con `?google=ok&action=linked`. No exige que los correos coincidan.
         - Si la identidad de Google ya pertenece a otra cuenta o la cuenta actual ya tiene otra identidad de Google vinculada: redirige con `?google=error&code=already_linked`.
-    - Siempre termina en una redirección (HTTP 302) a `config('platform.auth.google_return_url')` (por defecto `/console`) añadiendo los parámetros en query string. **Nunca devuelve datos del usuario ni tokens en la URL.**
+      - `intent=reauth`:
+        - Con sesión iniciada: comprueba que el `sub` de Google es la identidad vinculada a la cuenta de la sesión. No inicia sesión ni vincula nada. Guarda en la sesión la hora de la confirmación, audita `identity.google.reauthenticated` y redirige con `?google=ok&action=reauthenticated`.
+        - Durante los 5 minutos siguientes, y una sola vez, permite operaciones sensibles sin el secreto actual: hoy, `DELETE /api/v1/flowt/settings/pin` sin `current_pin` (restablecer el PIN olvidado).
+        - Si la cuenta de Google no es la vinculada (o no hay ninguna vinculada): redirige con `?google=error&code=reauth_mismatch`.
+    - Siempre termina en una redirección (HTTP 302) a `config('platform.auth.google_return_url')` (por defecto `/console`), o a la URL permitida pedida con `return`, añadiendo los parámetros en query string. **Nunca devuelve datos del usuario ni tokens en la URL.**
   - Respuesta: HTTP 302 Found.
   - Errores: HTTP 429.
+
+- `POST /api/v1/auth/google/id-token`: acceso con Google desde las apps nativas (Google no permite su pantalla de acceso dentro de un WebView; la app pide un ID token al sistema con Credential Manager).
+  - Cuerpo JSON: `id_token` (obligatorio, hasta 4096 caracteres) e `intent` (`login` [por defecto] o `reauth`).
+  - Comprueba el token en `https://oauth2.googleapis.com/tokeninfo` (firma, caducidad y emisor) y exige que `aud` sea `GOOGLE_CLIENT_ID` o uno de `GOOGLE_ID_TOKEN_AUDIENCES` (p. ej. el cliente web del proyecto de Firebase con el que firma la app Android de Flowt).
+  - `intent=login`: mismas reglas que el callback con `login` (identidad vinculada a una cuenta activa; nunca por coincidencia de correo). Rota la sesión y responde `200 {"action":"login"}`.
+  - `intent=reauth`: exige sesión; confirma que el Google es el vinculado a esa cuenta y habilita lo mismo que la reautenticación por redirección (5 minutos, un uso). Responde `200 {"action":"reauthenticated"}`.
+  - Errores: `{"message", "code"}` con 422 (`provider_error`, `email_not_verified`, `not_allowed`, `reauth_mismatch`), 401 (`unauthenticated`, reauth sin sesión), 503 (`not_configured`), además de 419 y 429.
 
 #### Tabla de valores de retorno de Google callback
 
@@ -78,11 +90,13 @@ La redirección final desde el callback siempre apunta a `config('platform.auth.
 | Éxito | `?google=ok&action=login` | Inicio de sesión exitoso con una identidad de Google vinculada a una cuenta activa. |
 | Éxito | `?google=ok&action=registered` | Registro exitoso de una nueva cuenta mediante Google consumiendo una invitación válida. |
 | Éxito | `?google=ok&action=linked` | Vinculación exitosa de la identidad de Google a la cuenta del usuario autenticado. |
+| Éxito | `?google=ok&action=reauthenticated` | El titular de la sesión ha vuelto a entrar con su Google vinculado (`intent=reauth`). |
 | Error | `?google=error&code=not_configured` | Google OAuth no está configurado en el servidor (`GOOGLE_CLIENT_ID` vacío o ausente). |
 | Error | `?google=error&code=unauthenticated` | Se intentó vincular Google (`intent=link`) sin una sesión activa previa. |
 | Error | `?google=error&code=email_not_verified` | El correo devuelto por Google no está marcado como verificado (`email_verified = false`). |
 | Error | `?google=error&code=not_allowed` | Acceso o registro no permitido (código uniforme contra enumeración): en `login`, identidad no vinculada o cuenta asociada no activa; en `register`, invitación no válida o correo ya en uso. |
 | Error | `?google=error&code=already_linked` | En `intent=link`, la identidad de Google ya pertenece a otra cuenta o la cuenta actual ya tiene una identidad de Google vinculada. |
+| Error | `?google=error&code=reauth_mismatch` | En `intent=reauth`, la cuenta de Google no es la vinculada a la cuenta de la sesión. |
 | Error | `?google=error&code=provider_error` | Error de comunicación con Google, parámetro `state` inválido o ausente (fallo CSRF), o usuario que canceló el consentimiento. |
 
 #### Identidades de la cuenta (`/api/v1/account/identities`)
@@ -362,6 +376,15 @@ Endpoints que gestionan la bandeja de notificaciones internas del usuario autent
   - Comportamiento: Elimina físicamente la notificación de la base de datos. Si pertenece a otro usuario, no existe o ha expirado, responde HTTP 404 Not Found.
   - Respuesta HTTP 204 No Content.
   - Errores: HTTP 401, HTTP 404, HTTP 419, HTTP 429.
+
+#### Avisos push a móviles (`/api/v1/account/push-devices`)
+
+Aplican middleware `web`, `account.session`, `auth:sanctum` y `throttle:session`.
+
+- `PUT /api/v1/account/push-devices`: registra o renueva el token FCM del móvil. Cuerpo: `application` (clave del catálogo, p. ej. `flowt`), `token` (20 a 4096 caracteres), `platform` (`android` [por defecto], `ios`, `web`). Un token que estaba en otra cuenta pasa a la de la sesión. El token se guarda cifrado y se busca por su SHA-256; nunca se devuelve. 204.
+- `DELETE /api/v1/account/push-devices`: cuerpo `token`. Lo borra de la cuenta de la sesión (al cerrar sesión en el móvil). Idempotente, 204.
+- Envío: `Platform\Notifications\Actions\SendPush` por FCM HTTP v1 con la cuenta de servicio de `FCM_CREDENTIALS` (ruta al JSON del proyecto de Firebase de las apps). Sin credenciales no envía nada. Los tokens que FCM da por muertos (`UNREGISTERED`, 404, token no válido) se borran; un fallo nunca interrumpe a quien envía. En la pantalla de bloqueo el aviso sale sin texto (`visibility=PRIVATE`).
+- Flowt avisa de los movimientos que lee del banco (no de las aprobaciones manuales ni de los reintegros en cajero) con el mismo texto que la app Android recibía: «Gasto de 12,34 €» y el concepto, o «N movimientos nuevos» y la lista; canal `movimientos`, `data.tipo = movimientos`.
 
 ### Tiempo real y WebSockets (`/broadcasting/auth`)
 
@@ -2529,11 +2552,12 @@ Elimina el PIN de privacidad configurado en la cuenta.
 
 - **Middleware**: `throttle:sensitive` (6 peticiones por minuto por cuenta).
 - **Cuerpo JSON**:
-  - `current_pin`: cadena numérica obligatoria de 4 a 8 dígitos (`^[0-9]{4,8}$`).
+  - `current_pin`: cadena numérica de 4 a 8 dígitos (`^[0-9]{4,8}$`). Obligatoria salvo en los 5 minutos siguientes a `intent=reauth` con Google.
 - **Comportamiento**:
   - Exige verificar `current_pin` bajo la misma política de bloqueo por 5 fallos (HTTP 423).
+  - Sin `current_pin`: solo se acepta si la sesión acaba de volver a entrar con Google (`GET /api/v1/auth/google/redirect?intent=reauth`); esa confirmación se consume en esta petición. Es el «restablecer el PIN con Google» de Flowt.
   - Si es correcto, elimina el PIN (`privacy_pin_hash = null`, `pin_locked_until = null`, `failed_pin_attempts = 0`).
-  - Audita `flowt.settings.pin_removed`.
+  - Audita `flowt.settings.pin_removed` con `method` = `pin` o `google_reauth`.
 - **Ejemplo de solicitud**:
   ```json
   {
@@ -2544,7 +2568,7 @@ Elimina el PIN de privacidad configurado en la cuenta.
 - **Errores**:
   - HTTP 401: Sin sesión activa.
   - HTTP 409: No hay un PIN configurado.
-  - HTTP 422: `current_pin` incorrecto.
+  - HTTP 422: `current_pin` incorrecto, o falta sin una reautenticación con Google reciente.
   - HTTP 423: PIN temporalmente bloqueado.
   - HTTP 429: Límite de peticiones excedido.
 

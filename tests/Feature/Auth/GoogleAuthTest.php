@@ -501,3 +501,51 @@ it('rejects incomplete or invalid verified Google profiles without creating iden
     ['', 'google@example.test'],
     ['google-subject-test', 'invalid-email'],
 ]);
+
+it('confirms reauthentication only for the Google identity linked to the session account', function (string $kind) {
+    $user = UserFactory::new()->create();
+    if ($kind !== 'unlinked') {
+        googleAuthIdentity($user, $kind === 'other-subject' ? 'another-subject' : 'google-subject-test');
+    }
+    mockGoogleAuthProfile(googleAuthProfile());
+    Auth::forgetGuards();
+
+    $response = $this->actingAs($user, 'web')->withSession([
+        'session_version' => $user->session_version,
+        'google' => ['intent' => 'reauth', 'link_user_id' => $user->id],
+    ])->get('/api/v1/auth/google/callback');
+
+    if ($kind === 'linked') {
+        $response->assertRedirect('/console?google=ok&action=reauthenticated')->assertSessionHas('auth.google_reauthenticated_at');
+        expect(AuditEntry::sole()->action)->toBe('identity.google.reauthenticated');
+    } else {
+        $response->assertRedirect('/console?google=error&code=reauth_mismatch')->assertSessionMissing('auth.google_reauthenticated_at');
+        expect(AuditEntry::query()->count())->toBe(0);
+    }
+    expect($user->identities()->count())->toBe($kind === 'unlinked' ? 0 : 1);
+})->with(['linked', 'other-subject', 'unlinked']);
+
+it('requires an account session to start reauthentication', function () {
+    Socialite::shouldReceive('driver')->never();
+    $this->get('/api/v1/auth/google/redirect?intent=reauth')->assertRedirect('/console?google=error&code=unauthenticated');
+});
+
+it('returns to an allowed frontend URL and ignores any other requested destination', function (string $requested, string $expected) {
+    config(['platform.auth.google_return_urls' => ['http://localhost:5173/', ' https://zenith.example.test/app ', '']]);
+    $provider = Mockery::mock(GoogleProvider::class);
+    $provider->shouldReceive('scopes')->once()->andReturnSelf();
+    $provider->shouldReceive('redirect')->once()->andReturn(redirect()->away('https://accounts.google.com/o/oauth2/auth?state=s'));
+    $provider->shouldReceive('user')->once()->andReturn(googleAuthProfile());
+    Socialite::shouldReceive('driver')->with('google')->twice()->andReturn($provider);
+    googleAuthIdentity(UserFactory::new()->create());
+
+    $this->get('/api/v1/auth/google/redirect?return='.urlencode($requested))->assertRedirect('https://accounts.google.com/o/oauth2/auth?state=s');
+    $response = $this->get('/api/v1/auth/google/callback');
+    $response->assertRedirect($expected.'?google=ok&action=login');
+    expect($response->headers->get('Location'))->not->toContain('evil');
+})->with([
+    'flowt' => ['http://localhost:5173/', 'http://localhost:5173/'],
+    'trimmed entry' => ['https://zenith.example.test/app', 'https://zenith.example.test/app'],
+    'not allowed' => ['https://evil.example.test/', '/console'],
+    'prefix of allowed' => ['http://localhost:5173/evil', '/console'],
+]);

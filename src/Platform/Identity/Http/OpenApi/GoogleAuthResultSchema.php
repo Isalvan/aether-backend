@@ -12,8 +12,8 @@ use OpenApi\Attributes as OA;
     required: ['google'],
     properties: [
         new OA\Property(property: 'google', type: 'string', enum: ['ok', 'error']),
-        new OA\Property(property: 'action', type: 'string', enum: ['login', 'registered', 'linked'], description: 'Solo en caso de éxito'),
-        new OA\Property(property: 'code', type: 'string', enum: ['unauthenticated', 'not_configured', 'not_allowed', 'email_not_verified', 'already_linked', 'provider_error'], description: 'Solo en caso de error'),
+        new OA\Property(property: 'action', type: 'string', enum: ['login', 'registered', 'linked', 'reauthenticated'], description: 'Solo en caso de éxito'),
+        new OA\Property(property: 'code', type: 'string', enum: ['unauthenticated', 'not_configured', 'not_allowed', 'email_not_verified', 'already_linked', 'reauth_mismatch', 'provider_error'], description: 'Solo en caso de error'),
     ],
 )]
 class GoogleAuthResultSchema {}
