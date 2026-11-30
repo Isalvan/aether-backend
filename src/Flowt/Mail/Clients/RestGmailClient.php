@@ -6,6 +6,7 @@ use Carbon\CarbonImmutable;
 use Flowt\Mail\Contracts\GmailClient;
 use Flowt\Mail\GmailMessage;
 use Flowt\Mail\Models\MailConnection;
+use Flowt\Mail\SanitizeBankEmail;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -213,7 +214,8 @@ class RestGmailClient implements GmailClient
         $html = [];
         $this->collectBody($payload, $plain, $html);
 
-        return $plain !== [] ? implode("\n", $plain) : html_entity_decode(strip_tags(implode("\n", $html)), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        // Como el lector de Flowt: el texto plano si lo hay; si no, el texto visible del HTML separado por espacios.
+        return $plain !== [] ? implode("\n", $plain) : SanitizeBankEmail::htmlToText(implode("\n", $html));
     }
 
     /** @param array<string, mixed> $part

@@ -79,7 +79,7 @@ Para cada cuenta con conexión `active` y ajustes con `enabled = true`:
 | `processing` | Reclamado por el trabajador actual con un `processing_token` único y `processing_started_at`; incrementa `attempts`. |
 | `processed` | Movimientos contabilizados en `flowt_transactions` (`source = 'email'`) y vinculados en `flowt_mail_movements` y `transaction_ids`. |
 | `needs_review` | Correo leído cuyos movimientos propuestos requieren confirmación manual antes de contabilizarse. |
-| `failed` | Fallo técnico al leer el mensaje en Gmail, al consultar Gemini sin resultado de respaldo o al escribir los movimientos. |
+| `failed` | Fallo técnico al leer el mensaje en Gmail o al escribir los movimientos (un fallo de Gemini va a revisión, como en Flowt). |
 | `discarded` | Correo descartado explícitamente por el usuario; no genera movimientos ni vuelve a procesarse. |
 
 ### 4.3. Lectura, verificación DMARC y tapado de datos sensibles
@@ -90,34 +90,27 @@ Cuando `ProcessBankEmail` reclama un correo:
    - Prefiere partes `text/plain` sobre `text/html` (en HTML elimina `<style>` y `<script>`, convierte saltos de bloque en saltos de línea, elimina etiquetas y decodifica entidades).
    - Convierte la codificación a UTF-8 y recorta el cuerpo a 100.000 caracteres, el remitente a 500 y el asunto a 1.000.
 2. **Autenticidad DMARC (`authenticated`)**: inspecciona únicamente la **primera** cabecera `Authentication-Results` del mensaje (la que añade el servidor receptor de Google, que empieza por `mx.google.com;`, ignorando cabeceras previas que el remitente pudiera haber falsificado). Marca `authenticated = true` solo si contiene `dmarc=pass` y `header.from=<dominio_del_remitente>`.
-3. **Tapado de datos sensibles (`SanitizeBankEmail`)**: antes de enviar el texto (`asunto + "\n" + cuerpo`) a Gemini o al analizador de respaldo:
-   - Oculta códigos IBAN reemplazándolos por `[IBAN OCULTO]`.
-   - Oculta secuencias de 13 a 19 dígitos compatibles con tarjetas bancarias reemplazándolas por `[TARJETA OCULTA]`.
-   - Oculta documentos españoles DNI y NIE reemplazándolos por `[DOCUMENTO OCULTO]`.
-   - Recorta el texto resultante a un máximo de **2.000 caracteres**.
-4. **Extracción con Gemini y respaldo (`GeminiBankEmailParser` y `RegexBankEmailParser`)**:
-   - Envía el texto saneado a `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent` usando la cabecera `x-goog-api-key` con la clave del usuario, `temperature: 0` y un esquema JSON estricto (`responseSchema`). El prompt de sistema instruye al modelo para tratar el campo `correo_no_confiable` exclusivamente como datos y no seguir instrucciones contenidas en él.
-   - Si Gemini lanza una excepción o devuelve una lista vacía, se ejecuta `RegexBankEmailParser`, que busca importes en euros (`€` o `EUR`) en el texto saneado y genera propuestas con `confidence: 25`.
-   - Si Gemini lanzó una excepción técnica y el respaldo por expresiones regulares tampoco encontró ningún importe, el intento termina en error (`status = 'failed'`).
-   - En `extracted_movements` se guardan únicamente las claves permitidas: `kind`, `amount`, `currency`, `date`, `description`, `confidence`, `category_id` y `cash_withdrawal`.
+3. **Limpieza y tapado (`SanitizeBankEmail::clean`)**, idéntico a `clean_body` y `sanitize_body_for_ai` del lector de Flowt (`tracker-backend/ai_parser.py`): texto visible del cuerpo (sin asunto), solo el bloque entre «Hola, …:» y «Atentamente» si existe, cuentas como `[CUENTA_REDACTADA]`, tarjetas (también enmascaradas, `****1234`) como `[TARJETA_REDACTADA]`, DNI/NIE como `[ID_REDACTADO]` y como mucho **2.000 caracteres**.
+4. **Extracción con Gemini (`GeminiBankEmailParser`)**: la misma petición que Flowt. La instrucción de sistema, el catálogo de categorías y el de la Renta están copiados tal cual de `tracker-backend/prompts` en `resources/flowt/mail` (`FlowtMailPrompt` añade las secciones de categorías y Renta igual que `category_instruction()` y `renta_instruction()`), con el esquema en español (`tipo`, `importe`, `moneda`, `fecha`, `descripcion`, `confianza` alta/media/baja, `es_retirada_efectivo`, `categoria_sugerida`, `categoria_confianza`, `renta_tipo`) y el mismo mensaje con `<email_date>` (fecha del correo en RFC 2822, en la zona del usuario) y `<email_content>`. `temperature: 0`. Regla de producto de Flowt: si el texto menciona Trade Republic, todo es gasto.
+   - La respuesta se traduce al formato interno: `alta`/`media`/`baja` = 100/70/40; la categoría sugerida (un código del catálogo de Flowt) pasa a la categoría del sistema con ese código si es de la misma dirección y no es `sin_categorizar`; `renta_tipo` pasa a su `TaxKind` (`ninguno` = `none`).
+   - Si Gemini falla, `RegexBankEmailParser` propone datos con `confidence: 25` para facilitar la revisión; nunca se contabilizan solos.
+   - En `extracted_movements` se guardan únicamente las claves permitidas y acotadas.
 
 ### 4.4. Cuándo se contabiliza automáticamente y cuándo pasa a revisión
 
-Un correo se contabiliza automáticamente (`status = 'processed'`) solo si supera **todas** las validaciones de `ProcessBankEmail`, `ValidateMailMovements` y `PostMailMovements`:
+Igual que el bucle de `tracker-backend/main.py`. Primero, el correo pertenece a la cuenta de Gmail conectada, su remitente figura en `settings->senders`, tiene cuerpo, no es anterior a `read_from_at` y ha superado la verificación DMARC. Después:
 
-- El correo pertenece a la cuenta de Gmail actualmente conectada, su remitente figura en `settings->senders`, tiene cuerpo (`body !== null`), su fecha `received_at` no es anterior a `read_from_at` y ha superado la verificación DMARC (`authenticated === true`).
-- Los movimientos provienen de Gemini (si actuó `RegexBankEmailParser`, el correo va siempre a `needs_review` con `"Extraído sin IA; requiere revisión."`).
-- Se ha extraído entre 1 y 20 movimientos.
-- Cada movimiento tiene:
-  - `kind` igual a `income` o `expense`.
-  - `currency` igual a `EUR` (en mayúsculas).
-  - `amount` numérico positivo menor de `100.000,00 €` (`1 <= amount_minor < 10_000_000` céntimos), y los dígitos del importe aparecen literalmente en el texto saneado del correo (evita importes inventados por la IA).
-  - `date` en ISO 8601, entre `1900-01-01` y como mucho un día en el futuro: `AAAA-MM-DD` (inicio de ese día en la zona horaria del usuario) o, si el correo indica la hora, `AAAA-MM-DDTHH:MM:SS` con desfase UTC obligatorio (`Z` o `±HH:MM`), que se guarda como ese instante. Una hora sin desfase o una fecha inexistente va a revisión. Igual que la app Flowt desde su PR #144.
-  - `confidence` entero mayor o igual que `max(90, confidence_threshold)`.
-- Ni el texto saneado del correo ni las descripciones contienen términos de operaciones no consolidadas o internas: `recarga`, `pendiente`, `fallido`/`fallida`, `rechazado`/`rechazada`, `anulado`/`anulada`, `traspaso interno` o `transferencia interna`.
+- Si no se extrae nada (ni con Gemini ni con el respaldo): `needs_review` con «Fallo total en extracción automática.».
+- Más de 10 movimientos: `needs_review` con «Excede máximo de movimientos por correo.».
+- Cada movimiento se valida **por separado** (`ValidateMailMovements::branch`, como `validate_parsed_data`) y se descarta si:
+  - `kind` no es `income`/`expense`, la divisa no es `EUR`, la descripción pasa de 100 caracteres o la confianza no es válida.
+  - El importe no es un número mayor que 0 y menor que 100.000, o sus dígitos (como `str(float)` de Python, sin `.0`) no aparecen seguidos entre los dígitos del texto enviado a la IA.
+  - La fecha queda a más de 7 días de la del correo. Se admite ISO con hora (sin desfase cuenta como UTC), `AAAA-MM-DD` (inicio del día local) o `DD/MM/AAAA`; lo que no se entiende toma la fecha del correo.
+  - La confianza es menor que `max(90, confidence_threshold)`: solo la `alta` se apunta sola (`MIN_CONFIDENCE=alta` de Flowt).
+- Los movimientos válidos se contabilizan. Si se descartó alguno, el correo queda además en `needs_review` («Extracción parcial: …») para que el usuario apunte a mano lo que falte; al aprobarlo se conservan los ya apuntados. Si se descartaron todos: «Movimiento descartado por baja confianza o datos inválidos.».
 - La conexión de Gmail y los ajustes no se han desconectado ni desactivado mientras corría la IA, y el usuario dispone de una cartera principal (`wallet_type = 'primary'`) activa en `EUR`.
 
-Si cualquiera de estas condiciones no se cumple, el correo no crea movimientos contables y queda en `status = 'needs_review'` con el motivo explicativo en `error_reason` y las propuestas guardadas en `extracted_movements`.
+Si alguna de las comprobaciones del correo no se cumple, el correo no crea movimientos contables y queda en `status = 'needs_review'` con el motivo explicativo en `error_reason` y las propuestas guardadas en `extracted_movements`.
 
 Cuando el correo sí es claro y se contabiliza automáticamente:
 - **Ingresos (`income`)**: se registran mediante `PostTransaction` sin asientos manuales, aplicando el reparto automático configurado en las carteras del usuario.
@@ -159,7 +152,7 @@ La tarea programada `flowt:mail:prune` se ejecuta diariamente a las `03:20` (`ro
 
 ## 7. Errores y reintentos
 
-- **Hasta 3 intentos automáticos**: cuando falla la lectura de Gmail, la llamada a Gemini (sin que el respaldo encuentre importes) o la contabilización, el correo pasa a `status = 'failed'` y conserva el contador `attempts`. En las siguientes ejecuciones de `flowt:mail:sync`, los correos en `failed` con `attempts < 3` se vuelven a intentar automáticamente.
+- **Hasta 3 intentos automáticos**: cuando falla la lectura de Gmail o la contabilización, el correo pasa a `status = 'failed'` y conserva el contador `attempts`. En las siguientes ejecuciones de `flowt:mail:sync`, los correos en `failed` con `attempts < 3` se vuelven a intentar automáticamente.
 - **Recuperación de bloqueos huérfanos**: si un trabajador muere mientras un correo está en `processing`, pasados 10 minutos (`processing_started_at < now()->subMinutes(10)`) la siguiente sincronización lo recupera (si `attempts < 3`) o lo marca definitivamente como `failed` con el motivo `"Se interrumpió el último intento."` (si ya había consumido los 3 intentos).
 - **Mensajes de error acotados**: el campo `error_reason` solo almacena mensajes genéricos según la etapa en la que se produjo el fallo (`"No se pudo leer el correo de Gmail."`, `"No se pudo analizar el correo con la IA."`, `"No se pudieron registrar los movimientos del correo."`, `"Se interrumpió el último intento."`) o el motivo de validación por el que requiere revisión. Nunca se guardan ni exponen trazas internas, respuestas crudas de Google/Gemini ni claves.
 - **Reintento manual (`POST /api/v1/flowt/mail/emails/{email}/retry`)**: disponible únicamente para correos con `status = 'failed'` (en otro estado responde HTTP 409). Reinicia `status = 'pending'`, `attempts = 0`, `error_reason = null`, `processing_token = null` y `processing_started_at = null`, otorgando hasta 3 nuevos intentos en la siguiente sincronización.

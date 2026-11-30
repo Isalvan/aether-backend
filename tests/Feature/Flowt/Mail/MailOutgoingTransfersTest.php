@@ -64,7 +64,7 @@ it('pide a Gemini apuntar los Bizum y transferencias salientes aunque no digan p
     Http::assertSent(function (ClientRequest $request): bool {
         $prompt = $request['systemInstruction']['parts'][0]['text'];
 
-        return str_contains($prompt, 'digan o no para qué') && str_contains($prompt, 'Bizum a Juan')
-            && ! str_contains($prompt, 'necesita concepto explícito');
+        return str_contains($prompt, 'with or without a stated purpose') && str_contains($prompt, 'Bizum a Juan')
+            && str_contains($prompt, 'use sin_categorizar and baja');
     });
 });

@@ -19,13 +19,18 @@ use Platform\Accounts\Models\UserPreference;
 use Platform\Applications\ApplicationAccess;
 use Platform\Identity\Models\User;
 use Platform\Realtime\Actions\NotifyChange;
-use RuntimeException;
 use Throwable;
 
 class ProcessBankEmail
 {
     /** Fragmento del remitente => asuntos (en minúsculas) de avisos que duplican el aviso de cargo. */
     private const DUPLICATE_NOTICE_SUBJECTS = ['unicaja' => ['transferencia realizada']];
+
+    /** Como en Flowt: un correo con más movimientos va entero a revisión. */
+    private const MAX_MOVEMENTS = 10;
+
+    /** Confianza «alta»: Flowt solo contabiliza solo lo que la IA da por seguro (MIN_CONFIDENCE=alta). */
+    private const MIN_CONFIDENCE = 90;
 
     public function __construct(
         private GmailClient $gmail,
@@ -110,43 +115,50 @@ class ProcessBankEmail
                 throw new MailReviewRequired('El remitente no tiene autenticación DMARC alineada verificada por Gmail.');
             }
             $stage = 'parse';
-            $text = $this->sanitize->execute($email->subject."\n".($email->body ?? ''));
-            $date = $email->received_at?->copy()->setTimezone(UserPreference::forUser($email->user_id)->timezone)->toDateString() ?? now()->toDateString();
-            $categories = Category::query()->visibleTo($email->user_id)->get()->map(fn (Category $category): array => [
-                'id' => $category->id, 'label' => $category->label, 'kind' => $category->kind,
-            ])->all();
-            $parserFailed = false;
+            // Como el lector de Flowt: solo el cuerpo limpio (sin asunto) y la fecha del correo en RFC 2822.
+            $text = $this->sanitize->clean($email->body ?? '');
+            $timezone = UserPreference::forUser($email->user_id)->timezone;
+            $emailDate = ($email->received_at ?? now())->toImmutable()->setTimezone($timezone);
+            $categories = Category::query()->whereNull('user_id')->whereNotNull('code')->pluck('id', 'code')->all();
             try {
-                $raw = $this->parser->parse($text, $date, $settings->gemini_api_key ?? '', $settings->model, $categories);
-            } catch (Throwable $exception) {
-                $parserFailed = true;
-                $raw = [];
-            }
-            $usedFallback = $raw === [];
-            if ($usedFallback) {
-                $raw = $this->fallback->parse($text, $date);
-            }
-            if ($raw === [] && $parserFailed) {
-                throw new RuntimeException('No fue posible extraer el movimiento ni con IA ni con el respaldo.');
+                $raw = $this->parser->parse($text, $emailDate->toRfc2822String(), $settings->gemini_api_key ?? '', $settings->model, $categories);
+                $usedFallback = false;
+            } catch (Throwable) {
+                // Si falla Gemini, el respaldo por expresiones regulares (confianza baja: nunca se contabiliza solo).
+                $raw = $this->fallback->parse(SanitizeBankEmail::htmlToText($email->body ?? ''), $emailDate->toDateString());
+                $usedFallback = true;
             }
             // Guardar únicamente campos admitidos y acotados; nunca contenido arbitrario ni texto libre sin límite.
             $raw = array_map(fn (array $movement): array => array_intersect_key($movement, array_flip(['kind', 'amount', 'currency', 'date', 'description', 'confidence', 'category_id', 'category_confidence', 'cash_withdrawal', 'tax_kind'])), $raw);
             BankEmail::query()->whereKey($email->id)->where('processing_token', $lease)->update([
                 'extracted_movements' => json_encode($this->boundExtraction($raw), JSON_THROW_ON_ERROR),
             ]);
-            $movements = $this->validate->execute($email, $raw);
-            // Una respuesta confiada no debe saltarse exclusiones expresas del producto.
-            if (preg_match('/recarga|pendiente|fallid[oa]|rechazad[oa]|anulad[oa]|traspaso interno|transferencia interna/iu', $text) === 1) {
-                throw new MailReviewRequired('El aviso menciona una operación excluida o sin confirmar.');
+            if ($raw === []) {
+                throw new MailReviewRequired('Fallo total en extracción automática.');
             }
-            if ($usedFallback) {
-                throw new MailReviewRequired('Se utilizó el respaldo por expresiones regulares, de confianza baja. Confirma los datos.');
+            if (count($raw) > self::MAX_MOVEMENTS) {
+                throw new MailReviewRequired('Excede máximo de movimientos por correo.');
             }
-            if (collect($movements)->contains(fn (array $movement): bool => $movement['confidence'] < max(90, $settings->confidence_threshold))) {
-                throw new MailReviewRequired('La extracción requiere revisión por confianza insuficiente.');
+            // Cada movimiento se valida por separado: uno inválido, de confianza baja o con fecha lejana se
+            // descarta y el correo vuelve a revisión, pero los demás se contabilizan (como en Flowt).
+            $threshold = max(self::MIN_CONFIDENCE, $settings->confidence_threshold);
+            $movements = [];
+            foreach ($raw as $index => $movement) {
+                $valid = $this->validate->branch($movement, $text, $emailDate, $timezone);
+                if ($valid !== null && $valid['confidence'] >= $threshold) {
+                    $movements[$index] = $valid;
+                }
             }
+            if ($movements === []) {
+                throw new MailReviewRequired($usedFallback
+                    ? 'Fallo en la IA: el respaldo por expresiones regulares es de confianza baja. Confirma los datos.'
+                    : 'Movimiento descartado por baja confianza o datos inválidos.');
+            }
+            $partial = count($movements) < count($raw)
+                ? 'Extracción parcial: algún movimiento del correo era inválido o de baja confianza y no se ha apuntado. Revisa el correo.'
+                : null;
             $stage = 'post';
-            DB::transaction(function () use ($email, $lease, $movements, $address): void {
+            DB::transaction(function () use ($email, $lease, $movements, $address, $partial): void {
                 $current = BankEmail::query()->whereKey($email->id)->lockForUpdate()->firstOrFail();
                 if ($current->status !== 'processing' || $current->processing_token !== $lease) {
                     return;
@@ -163,10 +175,10 @@ class ProcessBankEmail
                     throw new MailReviewRequired('La cuenta Gmail ha cambiado durante el procesado.');
                 }
                 if (! in_array($address, array_map('strtolower', $currentSettings->senders), true)
-                    || collect($movements)->contains(fn (array $movement): bool => $movement['confidence'] < max(90, $currentSettings->confidence_threshold))) {
+                    || collect($movements)->contains(fn (array $movement): bool => $movement['confidence'] < max(self::MIN_CONFIDENCE, $currentSettings->confidence_threshold))) {
                     throw new MailReviewRequired('Los ajustes han cambiado; revisa el movimiento antes de contabilizar.');
                 }
-                $this->post->execute($current, $movements);
+                $this->post->execute($current, $movements, partialReason: $partial);
             });
         } catch (MailReviewRequired $exception) {
             $this->finish($email, $lease, 'needs_review', $exception->getMessage());
@@ -189,7 +201,7 @@ class ProcessBankEmail
     {
         return array_map(fn (array $movement): array => [
             'kind' => is_string($movement['kind'] ?? null) ? mb_substr(trim($movement['kind']), 0, 16) : null,
-            'amount' => is_string($movement['amount'] ?? null) ? mb_substr(trim($movement['amount']), 0, 16) : null,
+            'amount' => is_string($movement['amount'] ?? null) || is_int($movement['amount'] ?? null) || is_float($movement['amount'] ?? null) ? mb_substr(trim((string) $movement['amount']), 0, 24) : null,
             'currency' => is_string($movement['currency'] ?? null) ? mb_substr(trim($movement['currency']), 0, 3) : null,
             'date' => is_string($movement['date'] ?? null) ? mb_substr(trim($movement['date']), 0, 32) : null,
             'description' => is_string($movement['description'] ?? null)
@@ -199,6 +211,7 @@ class ProcessBankEmail
             'category_id' => is_string($movement['category_id'] ?? null) ? mb_substr(trim($movement['category_id']), 0, 36) : null,
             'category_confidence' => is_string($movement['category_confidence'] ?? null) ? mb_substr(trim($movement['category_confidence']), 0, 8) : null,
             'cash_withdrawal' => ($movement['cash_withdrawal'] ?? false) === true,
+            'tax_kind' => is_string($movement['tax_kind'] ?? null) ? mb_substr($movement['tax_kind'], 0, 32) : null,
         ], array_slice($raw, 0, 20));
     }
 

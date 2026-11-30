@@ -84,14 +84,35 @@ it('lee MIME anidado y valida DMARC alineado con el remitente', function () {
 });
 
 it('solicita JSON por esquema a Gemini con la clave en cabecera y no en la URL', function () {
-    Http::fake(['generativelanguage.googleapis.com/*' => Http::response(['candidates' => [['content' => ['parts' => [['text' => json_encode([mailExtraction()])]]]]]])]);
-    $movements = app(GeminiBankEmailParser::class)->parse('Texto ficticio', now()->toDateString(), 'clave-sintetica', 'gemini-3.5-flash', []);
-    expect($movements[0]['amount'])->toBe('12.50');
+    Http::fake(['generativelanguage.googleapis.com/*' => Http::response(['candidates' => [['content' => ['parts' => [['text' => json_encode([[
+        'tipo' => 'gasto', 'importe' => 12.5, 'moneda' => 'EUR', 'fecha' => '2026-11-23', 'descripcion' => 'Comercio', 'confianza' => 'alta',
+        'es_retirada_efectivo' => false, 'categoria_sugerida' => 'alimentacion', 'categoria_confianza' => 'media', 'renta_tipo' => 'ninguno',
+    ]])]]]]]])]);
+    $movements = app(GeminiBankEmailParser::class)->parse('Texto ficticio', 'Mon, 23 Nov 2026 10:00:00 +0100', 'clave-sintetica', 'models/gemini-3.5-flash', ['alimentacion' => '0198d1c2-0000-7000-8000-000000000001']);
+    expect($movements[0])->toMatchArray(['kind' => 'expense', 'amount' => '12.5', 'confidence' => 100, 'date' => '2026-11-23',
+        'category_id' => '0198d1c2-0000-7000-8000-000000000001', 'category_confidence' => 'media', 'tax_kind' => 'none', 'cash_withdrawal' => false]);
     Http::assertSent(fn (ClientRequest $request): bool => $request->hasHeader('x-goog-api-key', 'clave-sintetica')
         && ! str_contains($request->url(), 'clave-sintetica')
+        && str_contains($request->url(), 'models/gemini-3.5-flash:generateContent')
         && $request['generationConfig']['responseMimeType'] === 'application/json'
         && $request['generationConfig']['responseSchema']['type'] === 'ARRAY'
-        && str_contains($request['systemInstruction']['parts'][0]['text'], 'NO CONFIABLE'));
+        && str_starts_with($request['systemInstruction']['parts'][0]['text'], "You are Flowt's bank transaction extraction engine.")
+        && str_contains($request['contents'][0]['parts'][0]['text'], '<email_date>Mon, 23 Nov 2026 10:00:00 +0100</email_date>'));
+});
+
+it('traduce la respuesta de Gemini como Flowt: confianza, categorías de la dirección contraria, Renta y Trade Republic', function () {
+    $categories = ['alimentacion' => '0198d1c2-0000-7000-8000-000000000001', 'nomina' => '0198d1c2-0000-7000-8000-000000000002'];
+    $item = ['tipo' => 'ingreso', 'importe' => 100, 'fecha' => '2026-11-23', 'descripcion' => 'X', 'confianza' => 'media', 'categoria_sugerida' => 'alimentacion', 'renta_tipo' => 'intereses'];
+    expect(GeminiBankEmailParser::movement($item, $categories))->toMatchArray(['kind' => 'income', 'amount' => '100.0', 'confidence' => 70, 'category_id' => null, 'tax_kind' => 'interest'])
+        ->and(GeminiBankEmailParser::movement(['confianza' => 'baja', 'categoria_sugerida' => 'sin_categorizar'] + $item, $categories)['confidence'])->toBe(40)
+        ->and(GeminiBankEmailParser::movement($item, $categories, tradeRepublic: true)['kind'])->toBe('expense')
+        ->and(GeminiBankEmailParser::movement(['tipo' => 'ingreso', 'categoria_sugerida' => 'nomina'] + $item, $categories)['category_id'])->toBe('0198d1c2-0000-7000-8000-000000000002')
+        ->and(GeminiBankEmailParser::movement(array_diff_key($item, ['renta_tipo' => 1]), $categories))->not->toHaveKey('tax_kind');
+});
+
+it('aplica la regla de Trade Republic sobre el texto enviado', function () {
+    Http::fake(['generativelanguage.googleapis.com/*' => Http::response(['candidates' => [['content' => ['parts' => [['text' => json_encode([['tipo' => 'ingreso', 'importe' => 5, 'confianza' => 'alta']])]]]]]])]);
+    expect(app(GeminiBankEmailParser::class)->parse('Aviso de Trade Republic: 5,00 €', 'Mon, 23 Nov 2026 10:00:00 +0100', 'k', 'gemini-3.5-flash', [])[0]['kind'])->toBe('expense');
 });
 
 it('no propaga cuerpos de error de proveedores en las excepciones', function () {
