@@ -196,6 +196,6 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 
 ## Reanudar
 
-**Siguiente: entrega 9.4 (avisos previos, recordatorios de entrenamiento e importación de `penalty_audit_logs`) y, después, los servidores MCP de Flowt y Zenith.**
+**Siguiente: probar el backend en el equipo del propietario con Gmail, Gemini y Pub/Sub reales; después, pasar los frontends de Flowt y Zenith al backend e importar los datos de Firebase.**
 
-Las fases 0 a 8, las entregas 9.1 a 9.3 y la 7.5 (correos bancarios) están integradas en `main`; no hay PR abiertos. El backend se ejecuta de momento en el equipo del propietario: el VPS se contrata cuando todo funcione en local. Antes de usar los correos bancarios con un Gmail real faltan los pasos del propietario en Google Cloud ([docs/flowt/correos-bancarios.md](docs/flowt/correos-bancarios.md)). La importación de los datos reales desde Firebase se hace completa y al final, y después se retira el worker antiguo de multas.
+Las fases 0 a 9 están integradas en `main` (hasta la PR #93): Flowt y Zenith en paridad con las apps actuales, revisión asistida, tickets, Renta, multas, notificaciones push y servidores MCP con los contratos de los Workers y OAuth. El VPS se contrata cuando todo funcione en local. La importación de los datos reales se hace completa y al final, y después se retira el worker antiguo de multas.
