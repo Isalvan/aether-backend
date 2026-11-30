@@ -129,7 +129,7 @@ class ProcessBankEmail
                 $usedFallback = true;
             }
             // Guardar únicamente campos admitidos y acotados; nunca contenido arbitrario ni texto libre sin límite.
-            $raw = array_values(array_map(fn (mixed $movement): array => is_array($movement) ? array_intersect_key($movement, array_flip(['kind', 'amount', 'currency', 'date', 'description', 'confidence', 'category_id', 'category_confidence', 'cash_withdrawal', 'tax_kind'])) : [], $raw));
+            $raw = array_map(fn (array $movement): array => array_intersect_key($movement, array_flip(['kind', 'amount', 'currency', 'date', 'description', 'confidence', 'category_id', 'category_confidence', 'cash_withdrawal', 'tax_kind'])), $raw);
             BankEmail::query()->whereKey($email->id)->where('processing_token', $lease)->update([
                 'extracted_movements' => json_encode($this->boundExtraction($raw), JSON_THROW_ON_ERROR),
             ]);
