@@ -6,9 +6,11 @@ use Closure;
 use Illuminate\Support\Str;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
+use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Tool;
 use Platform\Identity\Models\User;
 use Platform\Mcp\McpScopes;
+use Platform\Realtime\Actions\NotifyChange;
 
 /**
  * Herramienta MCP con un contrato publicado tal cual (nombre, descripción, inputSchema y anotaciones), como
@@ -71,7 +73,7 @@ class ContractTool extends Tool
         ];
     }
 
-    public function handle(Request $request): Response
+    public function handle(Request $request): Response|ResponseFactory
     {
         $user = $request->user();
         if (! $user instanceof User) {
@@ -94,6 +96,14 @@ class ContractTool extends Tool
             $result = ($this->handler)($arguments, new InternalApi($user));
         } catch (ToolFailure $exception) {
             return Response::error($exception->getMessage());
+        }
+        // Zenith no avisa desde sus acciones: como la app, la pantalla abierta se refresca al escribir por MCP.
+        if ($this->application === 'zenith' && $this->writes) {
+            app(NotifyChange::class)->execute($user->id, 'zenith', '*', 'updated');
+        }
+
+        if ($result instanceof ToolResult) {
+            return (new ResponseFactory(Response::text($result->text)))->withStructuredContent($result->structured);
         }
 
         return is_string($result) ? Response::text($result) : Response::json($result);

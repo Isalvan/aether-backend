@@ -27,7 +27,8 @@ class SaveCardioWorkout
                 return $existing;
             }
             $data['completed_at'] = Carbon::parse($data['started_at'])->utc()->addSeconds($data['duration_seconds'])->toISOString();
-            $data['name'] = 'Cardio: '.config('zenith.cardio_activities.'.$data['activity_type']);
+            // Sin nombre (la app), el del tipo de actividad; el MCP conserva el que le den, como el Worker.
+            $data['name'] = isset($data['name']) && trim($data['name']) !== '' ? trim($data['name']) : 'Cardio: '.config('zenith.cardio_activities.'.$data['activity_type']);
             $previousDate = null;
             if ($id === null) {
                 $workout = $this->header->execute($user->id, $data, true, 'cardio');

@@ -83,10 +83,10 @@ it('deshabilitar la cuenta revoca sus tokens', function () {
 it('el servidor de Zenith registra pesos y consulta entrenamientos', function () {
     $user = zenithUser();
     $token = mcpToken($user, 'zenith', true);
-    $result = mcpTool($token, 'put_body_weight', ['date' => '2026-10-12', 'weight_kg' => 80.5], 'zenith');
+    $result = mcpTool($token, 'log_weight', ['date' => '2026-10-12', 'weight' => 80.5], 'zenith');
     expect($result->json('result.isError'))->toBeFalse()
         ->and(BodyWeightEntry::query()->where('user_id', $user->id)->count())->toBe(1)
-        ->and(mcpJson(mcpTool($token, 'list_workouts', [], 'zenith')))->toHaveKey('data');
+        ->and(mcpTool($token, 'get_fitness_history', [], 'zenith')->json('result.structuredContent'))->toHaveKey('workouts');
     mcpCall($token, 'tools/list')->assertForbidden();
 });
 

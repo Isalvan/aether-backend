@@ -16,6 +16,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'steps', type: 'integer', nullable: true, minimum: 0, maximum: 2147483647),
         new OA\Property(property: 'started_at', type: 'string', format: 'date-time'),
         new OA\Property(property: 'notes', type: 'string', nullable: true, maxLength: 5000),
+        new OA\Property(property: 'name', type: 'string', nullable: true, maxLength: 200, description: 'Sin él, «Cardio: <actividad>».'),
         new OA\Property(property: 'version', type: 'integer', minimum: 1),
     ],
 )]

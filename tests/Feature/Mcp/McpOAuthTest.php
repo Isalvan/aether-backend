@@ -145,7 +145,7 @@ it('respeta la conexión de solo lectura, el acceso a la aplicación y la revoca
     $user = zenithUser();
     [$client, $tokens] = oauthConnect($user, 'zenith', false);
     expect($tokens['scope'])->toBe('zenith:read');
-    expect(mcpTool($tokens['access_token'], 'update_weekly_plan', ['weeks_count' => 1, 'weeks' => [[]]], 'zenith')->json('error'))->not->toBeNull();
+    expect(mcpTool($tokens['access_token'], 'update_weekly_plan', ['weeksCount' => 1], 'zenith')->json('error'))->not->toBeNull();
     mcpCall($tokens['access_token'], 'tools/list', [], 'zenith')->assertOk();
     Auth::forgetGuards();
     $this->post('/oauth/revoke', ['client_id' => $client, 'token' => $tokens['access_token']])->assertOk();

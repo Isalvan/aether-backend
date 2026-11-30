@@ -143,19 +143,19 @@ it('no deja ver ni tocar revisiones ajenas', function () {
     $this->getJson('/api/v1/flowt/reviews/pending')->assertOk()->assertJsonPath('data.items', []);
 });
 
-it('expone la revisión por MCP', function () {
+it('expone la revisión por MCP con el contrato del Worker', function () {
     $expense = reviewExpense($this);
     $read = mcpToken($this->owner);
     $write = mcpToken($this->owner, write: true);
-    expect(mcpJson(mcpTool($read, 'list_pending_reviews'))['data']['items'][0]['transaction']['id'])->toBe($expense->id);
-    $context = mcpJson(mcpTool($read, 'get_review_context', ['transaction' => $expense->id]))['data'];
-    $revision = mcpJson(mcpTool($read, 'get_review_configuration'))['data']['configuration']['revision'];
-    $proposal = ['expected_version' => $context['version'], 'configuration_revision' => $revision, 'operation_id' => 'mcp-1', 'reason' => 'Supermercado', 'category_id' => $this->category->id];
-    expect(mcpJson(mcpTool($read, 'preview_review', ['transaction' => $expense->id, 'proposal' => $proposal]))['data']['changes']['category_id'])->toBe($this->category->id)
-        ->and(mcpTool($read, 'apply_review', ['transaction' => $expense->id, 'proposal' => $proposal])->json('error'))->not->toBeNull();
-    $review = mcpJson(mcpTool($write, 'apply_review', ['transaction' => $expense->id, 'proposal' => $proposal]))['data'];
-    expect(mcpJson(mcpTool($read, 'get_review_history'))['data']['items'][0]['id'])->toBe($review['review_id']);
-    expect(mcpJson(mcpTool($write, 'revert_review', ['review' => $review['review_id']]))['data']['reverted'])->toBeTrue();
-    expect(mcpJson(mcpTool($write, 'set_category_wallet', ['category' => $this->category->id, 'wallet_id' => $this->food->id]))['data']['revision'])->toBe(1);
-    expect(mcpJson(mcpTool($write, 'edit_transaction', ['transaction' => $expense->id, 'name' => 'Mercadona']))['data']['changes']['concept'])->toBe('Mercadona');
+    expect(mcpJson(mcpTool($read, 'list_pending_reviews'))['items'][0]['transaction']['id'])->toBe($expense->id);
+    $context = mcpJson(mcpTool($read, 'get_movement_context', ['movement_id' => $expense->id]));
+    $revision = mcpJson(mcpTool($read, 'get_finance_configuration'))['configuration']['revision'];
+    $proposal = ['expected_version' => $context['version'], 'configuration_revision' => $revision, 'operation_id' => 'mcp-1', 'reason' => 'Supermercado', 'category' => 'alimentacion'];
+    expect(mcpJson(mcpTool($read, 'preview_review', ['movement_id' => $expense->id, 'proposal' => $proposal]))['changes']['category_id'])->toBe($this->category->id)
+        ->and(mcpTool($read, 'apply_review', ['movement_id' => $expense->id, 'proposal' => $proposal])->json('error'))->not->toBeNull();
+    $review = mcpJson(mcpTool($write, 'apply_review', ['movement_id' => $expense->id, 'proposal' => $proposal]));
+    expect(mcpJson(mcpTool($read, 'get_review_history'))['items'][0]['id'])->toBe($review['review_id']);
+    expect(mcpJson(mcpTool($write, 'revert_review', ['review_id' => $review['review_id']]))['reverted'])->toBeTrue();
+    expect(mcpJson(mcpTool($write, 'set_category_hucha', ['category' => 'alimentacion', 'hucha_id' => $this->food->id]))['configuration']['revision'])->toBe(1);
+    expect(mcpJson(mcpTool($write, 'update_movement', ['movement_id' => $expense->id, 'name' => 'Mercadona']))['movement']['concepto'])->toBe('Mercadona');
 });

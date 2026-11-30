@@ -5,9 +5,7 @@ Flowt y Zenith tienen cada uno un servidor MCP para que un asistente (Claude Cod
 | Aplicación | URL | Herramientas |
 | --- | --- | --- |
 | Flowt | `http://localhost:8000/mcp/flowt` | Las 46 herramientas del Worker MCP de Flowt, con su contrato exacto: movimientos, huchas, suscripciones, categorías, Renta, correos pendientes e historial, y revisión programada |
-| Zenith | `http://localhost:8000/mcp/zenith` | Ajustes, plan semanal y plantillas, entrenamientos (empezar, editar, terminar, cancelar), cardio, rutinas, ejercicios propios, marcas, racha, cumplimiento semanal y peso |
-
-Las herramientas reutilizan los controladores de la API. En Zenith una herramienta puede fijar argumentos, marcarse como de lectura aunque el endpoint sea `POST` o adaptar los argumentos antes de llamar a la API (el plan semanal se envía como listas de 7 días y se convierte en el objeto con claves 0 a 6 que espera el endpoint).
+| Zenith | `http://localhost:8000/mcp/zenith` | Las 32 herramientas y el prompt `disenar_mesociclo` del Worker MCP de Zenith, con su contrato exacto: entrenos (registrar, editar por operaciones, fusionar, borrar), rutinas, ejercicios propios, plan semanal y plantillas, perfil, peso, racha, récords, logros y análisis |
 
 Los cambios hechos por MCP llegan en directo a la aplicación abierta, como con Firestore: Flowt avisa desde sus acciones y, en Zenith, cada herramienta de escritura que termina bien emite `resource.changed` con recurso `*` (las lecturas y los errores no avisan).
 
@@ -19,9 +17,13 @@ Cada herramienta (`Platform\Mcp\Worker\FlowtWorkerTools`) traduce sus argumentos
 
 Diferencias de fondo que no cambian el contrato: `delete_movement` anula el movimiento (desaparece de las listas, como antes), `convert_movement` lo corrige con uno nuevo y `get_movement_context` solo existe para movimientos con revisión programada, como en el Worker. Los rechazos de la revisión llevan el mensaje de la API (`version_conflict`, `configuration_conflict`, `operation_conflict`, `manual_field`, `review_closed`, `revert_conflict`).
 
-## Zenith frente al Worker
+## Zenith: el contrato del Worker
 
-Equivalencias con el MCP del Worker de Zenith: get_user_profile es get_settings, get_weekly_plan es get_plan, get_routines es list_routines, get_exercise_catalog es list_exercises, get_fitness_history es list_workouts, get_weight_history es list_body_weight, get_streak_protections es list_streak_protections, get_muscle_volume es get_stats_summary (por músculo y por semana), find_sets es exercise_history, create_custom_exercise/update_custom_exercise/delete_custom_exercise son create_exercise/update_exercise/delete_exercise, save_weekly_template/apply_weekly_template/delete_weekly_template son create_plan_template/apply_plan_template/delete_plan_template, y delete_routine y delete_workout se llaman igual. El prompt `disenar_mesociclo` existe con los nombres del backend.
+`/mcp/zenith` publica exactamente el contrato del Worker antiguo (`zenith-fit/src/mcp`): las mismas 32 herramientas (copiadas en `resources/mcp/zenith-worker-tools.json`) y el prompt `disenar_mesociclo` con su texto. Los argumentos son los de la app (camelCase y forma de Firestore: `exerciseId` es la clave del sistema como `bench-press`, `exerciseDocId` el ejercicio propio, `expectedUpdatedAt` la versión leída) y cada respuesta lleva el mismo texto (Markdown en las lecturas, con `<user_data>`) y `structuredContent` con la forma que ve la app.
+
+`Platform\Mcp\Worker\ZenithWorkerTools` traduce cada herramienta a la API con las mismas reglas que el frontend (`src/data/api/mappers.js`, portado en `ZenithShapes`): las horas `HH:mm` van en la zona horaria de la cuenta, los ejercicios que no existen se crean como propios antes de guardar y `requestId` evita duplicados durante 30 días. Las escrituras avisan en directo a la app abierta (`resource.changed` con recurso `*`).
+
+Diferencias de fondo que no cambian el contrato: los récords, el volumen por músculo y `find_sets` se calculan sobre los entrenos terminados del backend; `get_achievements` lee los logros que calcula el backend; `merge_workouts` usa la fusión del backend (misma propuesta: mayor volumen por serie, empate para A) y después ajusta fecha y horas a la elección.
 
 ## Crear un token
 
