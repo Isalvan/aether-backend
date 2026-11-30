@@ -74,8 +74,10 @@ Cada entrega con su PR, apiladas, y probable desde la consola y la API.
 | Importes con decimales | Unidades menores enteras | Convención de dinero del backend |
 | `Europe/Madrid` fijo | Zona horaria del usuario en Platform | Misma regla de día local que el resto del backend |
 | Día del entrenamiento por `date` | `local_date` del entrenamiento | Igual que la racha de Zenith en el backend |
-| Configuración global del worker | Regla por usuario, desactivada por defecto | Varios usuarios; nada se cobra sin activarlo |
+| Configuración global del worker | Regla por usuario, desactivada por defecto | Varios usuarios; nada se cobra sin activarlo. Al migrar, `automation:penalties:import-history … --activate` la activa con las mismas huchas e importe de la última multa del worker importada en Flowt |
 | Evaluación y cobro en un solo proceso | Eventos entre Zenith, Automation y Flowt | Arquitectura de `PROJECT.md` |
+
+Iguales que el worker (2026-11-30): el concepto de cada multa es `Multa ZenithFit: Entrenamiento no realizado (AAAA-MM-DD)` con el día del plan multado (los últimos días programados sin cubrir, como al asignar los entrenamientos libres primero a los días más antiguos), y un reembolso anulado desaparece de las listas de Flowt y devuelve el saldo, como el borrado de antes.
 
 ## 5. Decisiones del propietario (2026-10-14)
 

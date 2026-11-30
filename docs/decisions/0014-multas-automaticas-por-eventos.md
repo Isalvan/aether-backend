@@ -55,7 +55,7 @@ Al integrar esta funcionalidad en el backend unificado (`aether-backend`), el di
 ## Consecuencias
 
 - **Autonomía de módulos**: Zenith desconoce la existencia del dinero y de las carteras. Flowt desconoce los calendarios deportivos. Automation contiene exclusivamente la política de integración.
-- **Trazabilidad contable estricta**: Los cobros y reembolsos respetan el libro contable de Flowt: cada multa genera un traspaso con concepto identificador claro (`Multa Zenith: entrenamiento no realizado (semana del DD/MM/AAAA, n.º X)`); las devoluciones anulan el movimiento sin borrar asientos históricos.
+- **Trazabilidad contable estricta**: Los cobros y reembolsos respetan el libro contable de Flowt: cada multa genera un traspaso con concepto identificador claro igual al del worker antiguo (`Multa ZenithFit: Entrenamiento no realizado (AAAA-MM-DD)`, con el día del plan incumplido que Zenith envía en `missed_dates`); las devoluciones anulan el movimiento sin borrar asientos históricos.
 - **Idempotencia transaccional**: El procesamiento de eventos en todos los consumidores utiliza la deduplicación por `consumed_messages` y las restricciones relacionales de unicidad `UNIQUE (user_id, week_start, unit)` en `automation_penalties` y `UNIQUE (penalty_id)` en `flowt_penalty_transactions`, impidiendo duplicidades ante reentregas del broker.
 - **Comportamiento determinista**: El orden descendente de reembolso (anulando primero la unidad más alta) asegura coherencia en la reducción progresiva del déficit.
 

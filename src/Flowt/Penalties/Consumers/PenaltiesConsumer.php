@@ -24,7 +24,7 @@ class PenaltiesConsumer implements EventConsumer
         if ($envelope->name === 'automation.penalty.requested') {
             $rules += ['week_start' => 'required|date_format:Y-m-d|after_or_equal:1900-01-01', 'unit' => 'required|integer|between:1,7',
                 'amount_minor' => 'required|integer|between:1,100000', 'currency' => 'required|string|regex:/^[A-Z]{3}$/D',
-                'source_wallet_id' => 'required|uuid', 'target_wallet_id' => 'required|uuid'];
+                'source_wallet_id' => 'required|uuid', 'target_wallet_id' => 'required|uuid', 'missed_date' => 'sometimes|nullable|date_format:Y-m-d'];
         }
         if ($envelope->version !== 1 || $envelope->producer !== 'automation' || Validator::make($data, $rules)->fails()
             || ($envelope->userId !== null && $envelope->userId !== $data['user_id'])) {

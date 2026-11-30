@@ -117,7 +117,8 @@ it('publica un evento mínimo por transición y repetir la evaluación no lo dup
     expect($first->id)->toBe($second->id)->and(WeeklyCompliance::query()->count())->toBe(1)->and(WeeklyTarget::query()->count())->toBe(1);
     $event = OutboxMessage::query()->sole();
     expect($event->payload)->toEqual(['user_id' => $user->id, 'week_start' => '2026-10-12', 'shortfall' => 4,
-        'previous_shortfall' => 0, 'goal' => 4, 'effective_target' => 4, 'training_days' => 0]);
+        'previous_shortfall' => 0, 'goal' => 4, 'effective_target' => 4, 'training_days' => 0,
+        'missed_dates' => ['2026-10-12', '2026-10-13', '2026-10-14', '2026-10-18']]);
     expect($event->producer)->toBe('zenith')->and($event->aggregate_id)->toBe($first->id)->and($event->event_version)->toBe(1)
         ->and($second->evaluated_at->gt($first->evaluated_at))->toBeTrue();
 });
@@ -146,4 +147,13 @@ it('aísla entrenamientos justificantes objetivos estados y eventos por cuenta',
         ->toMatchArray(['goal' => 4, 'training_days' => 0, 'protected_days' => 0, 'shortfall' => 4]);
     expect(app(EvaluateWeek::class)->execute($b->id, '2026-10-12')->shortfall)->toBe(0);
     expect(OutboxMessage::query()->sole()->user_id)->toBe($a->id)->and(WeeklyTarget::query()->count())->toBe(2);
+});
+
+it('nombra como el worker antiguo los últimos días del plan sin cubrir, uno por unidad de déficit', function () {
+    $user = zenithUser();
+    complianceGoal($user, 4);
+    // Un entrenamiento libre el jueves cubre el primer día programado; se multan los últimos.
+    complianceWorkout($user, '2026-10-15');
+    app(EvaluateWeek::class)->execute($user->id, '2026-10-12');
+    expect(OutboxMessage::query()->sole()->payload['missed_dates'])->toBe(['2026-10-13', '2026-10-14', '2026-10-18']);
 });

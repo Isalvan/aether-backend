@@ -38,7 +38,7 @@ it('un déficit de cero a dos pide y contabiliza un traspaso por unidad sin comp
         ->and(Notification::query()->where('type', 'automation.penalty.posted')->count())->toBe(2);
     foreach (Penalty::query()->orderBy('unit')->get() as $penalty) {
         $transaction = Transaction::query()->findOrFail($penalty->transaction_id);
-        expect($transaction->concept)->toBe('Multa Zenith: entrenamiento no realizado (semana del 12/10/2026, n.º '.$penalty->unit.')')
+        expect($transaction->concept)->toBe('Multa ZenithFit: Entrenamiento no realizado (semana del 12/10/2026, n.º '.$penalty->unit.')')
             ->and($transaction->source)->toBe('automation')->and($transaction->kind)->toBe('transfer')
             ->and($transaction->currency)->toBe('EUR')->and($transaction->amount_minor)->toBe(1000)
             ->and($transaction->entries()->where('wallet_id', $this->rule->source_wallet_id)->sole()->amount_minor)->toBe(-1000)
@@ -220,4 +220,14 @@ it('la resolución recibida antes de la declaración impide cobrar unidades ya r
     automationShortfall($this->user, 2, 0);
     automationDrain();
     expect(Penalty::query()->where('status', Penalty::SKIPPED)->count())->toBe(2)->and(Transaction::query()->count())->toBe(0);
+});
+
+it('usa el concepto del worker antiguo con el día del plan incumplido', function () {
+    app(ZenithComplianceConsumer::class)->handle(automationEnvelope('zenith.compliance.shortfall_declared', $this->user->id, [
+        'week_start' => '2026-10-12', 'shortfall' => 2, 'previous_shortfall' => 0, 'missed_dates' => ['2026-10-13', '2026-10-15'],
+    ]));
+    automationDrain();
+    expect(Transaction::query()->orderBy('concept')->pluck('concept')->all())->toBe([
+        'Multa ZenithFit: Entrenamiento no realizado (2026-10-13)', 'Multa ZenithFit: Entrenamiento no realizado (2026-10-15)',
+    ]);
 });
