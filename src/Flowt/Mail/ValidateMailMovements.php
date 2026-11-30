@@ -3,138 +3,138 @@
 namespace Flowt\Mail;
 
 use Carbon\CarbonImmutable;
-use Flowt\Mail\Exceptions\MailReviewRequired;
-use Flowt\Mail\Models\BankEmail;
 use Flowt\Transactions\TaxKind;
-use Illuminate\Support\Facades\Validator;
-use Platform\Accounts\Models\UserPreference;
+use Illuminate\Support\Str;
+use Throwable;
 
+/**
+ * Valida cada movimiento extraído por separado, como validate_parsed_data y el bucle de main.py en Flowt:
+ * uno inválido se descarta sin tumbar a los demás.
+ */
 class ValidateMailMovements
 {
-    /** AAAA-MM-DD, o con hora y desfase obligatorio (Z o ±HH:MM), como pide el prompt. */
-    private const DATE_PATTERN = '/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d))?$/D';
-
-    public function __construct(private SanitizeBankEmail $sanitize) {}
+    /** Máximo de días entre la fecha del movimiento y la del correo. */
+    public const MAX_DAYS_FROM_EMAIL = 7;
 
     /**
-     * @param  array<array-key, array<string, mixed>>  $movements
-     * @return list<array{kind: string, amount_minor: int, currency: string, concept: string, occurred_at: string, confidence: int, category_id: string|null, category_confidence: string, cash_withdrawal: bool, suggested_tax_kind: string|null, tax_reviewed: bool}>
-     */
-    public function execute(BankEmail $email, array $movements): array
-    {
-        if ($movements === [] || count($movements) > 20 || ! array_is_list($movements)) {
-            throw new MailReviewRequired('No se identificaron entre uno y veinte movimientos confirmados.');
-        }
-        $timezone = UserPreference::forUser($email->user_id)->timezone;
-        $body = $this->sanitize->execute($email->body ?? '');
-        $valid = [];
-        $seen = [];
-        foreach ($movements as $movement) {
-            $validator = Validator::make($movement, [
-                'kind' => ['required', 'string', 'in:income,expense'],
-                'amount' => ['required', 'string', 'regex:/^(?:0|[1-9]\d{0,4})\.\d{2}$/D'],
-                'currency' => ['required', 'string', 'in:EUR'],
-                'description' => ['required', 'string', 'max:100', 'not_regex:/[\p{Cc}\p{Cf}]/u'],
-                'date' => ['required', 'string', 'regex:'.self::DATE_PATTERN, 'after_or_equal:1900-01-01'],
-                'confidence' => ['required', 'integer', 'min:0', 'max:100'],
-                'category_id' => ['sometimes', 'nullable', 'uuid'],
-                'cash_withdrawal' => ['sometimes', 'boolean'],
-            ]);
-            // Una sugerencia de categoría inválida no invalida el movimiento.
-            if (isset($movement['category_id']) && (! is_string($movement['category_id'])
-                || ! Validator::make(['id' => $movement['category_id']], ['id' => 'uuid'])->passes())) {
-                $movement['category_id'] = null;
-                $validator->setData($movement);
-            }
-            if ($validator->fails() || ! is_int($movement['confidence'] ?? null)) {
-                throw new MailReviewRequired('La extracción contiene datos incompletos o inválidos.');
-            }
-            $cashWithdrawal = ($movement['cash_withdrawal'] ?? false) === true;
-            // Un reintegro sale de la cuenta: solo puede llegar como expense, y con un booleano JSON estricto.
-            if ((isset($movement['cash_withdrawal']) && ! is_bool($movement['cash_withdrawal'])) || ($cashWithdrawal && $movement['kind'] !== 'expense')) {
-                throw new MailReviewRequired('La extracción contiene datos incompletos o inválidos.');
-            }
-            $amount = (int) str_replace('.', '', $movement['amount']);
-            if ($amount < 1 || $amount >= 10_000_000 || ! $this->amountIsPresent($amount, $body)) {
-                throw new MailReviewRequired('El importe no es válido o no está respaldado por el cuerpo del correo.');
-            }
-            $date = self::occurredAt($movement['date'], $timezone);
-            if ($date === null || $date->greaterThan(CarbonImmutable::now($timezone)->addDay())) {
-                throw new MailReviewRequired('La fecha de la operación no es válida.');
-            }
-            $concept = trim($movement['description']);
-            $signature = ($cashWithdrawal ? 'cash' : $movement['kind']).'|'.$amount.'|'.$movement['date'].'|'.mb_strtolower($concept);
-            if (isset($seen[$signature])) {
-                throw new MailReviewRequired('La extracción contiene movimientos duplicados.');
-            }
-            $seen[$signature] = true;
-            $valid[] = [
-                'kind' => $movement['kind'], 'amount_minor' => $amount, 'currency' => $movement['currency'],
-                'concept' => $concept, 'occurred_at' => $date->utc()->toISOString(),
-                'confidence' => $movement['confidence'], 'category_id' => $cashWithdrawal ? null : ($movement['category_id'] ?? null),
-                // Como en Flowt, una confianza de categoría ausente o inválida cuenta como baja.
-                'category_confidence' => in_array($movement['category_confidence'] ?? null, ['alta', 'media', 'baja'], true) ? $movement['category_confidence'] : 'baja',
-                'cash_withdrawal' => $cashWithdrawal,
-                // Una propuesta de Renta inválida no invalida el movimiento; sin respuesta, queda para la revisión del histórico.
-                'suggested_tax_kind' => $cashWithdrawal ? null : TaxKind::tryFrom(is_string($movement['tax_kind'] ?? null) ? $movement['tax_kind'] : '')?->value,
-                'tax_reviewed' => ! $cashWithdrawal && is_string($movement['tax_kind'] ?? null),
-            ];
-        }
-
-        return $valid;
-    }
-
-    /**
-     * Una fecha sola es el inicio de ese día en la zona del usuario; con hora, el instante indicado por su desfase.
-     * Devuelve null si la fecha u hora no existen (31 de febrero, 25:00).
-     */
-    public static function occurredAt(string $value, string $timezone): ?CarbonImmutable
-    {
-        if (preg_match(self::DATE_PATTERN, $value, $parts) !== 1 || ! checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])) {
-            return null;
-        }
-        if (! isset($parts[4])) {
-            return CarbonImmutable::createFromFormat('!Y-m-d', $value, $timezone) ?: null;
-        }
-        if ((int) $parts[4] > 23 || (int) $parts[5] > 59 || (int) ($parts[6] ?? 0) > 59) {
-            return null;
-        }
-
-        return CarbonImmutable::parse($value);
-    }
-
-    private function amountIsPresent(int $minor, string $body): bool
-    {
-        return in_array($minor, $this->extractAmounts($body), true);
-    }
-
-    /**
-     * Extrae todas las cantidades completas del cuerpo y las normaliza a unidades menores enteras.
+     * Devuelve el movimiento listo para contabilizar, o null si Flowt lo descartaría (datos inválidos o fecha
+     * a más de siete días del correo). La confianza se comprueba aparte, con el umbral de la cuenta.
      *
-     * @return list<int>
+     * @param  array<string, mixed>  $movement
+     * @param  string  $body  el aviso ya limpio, el mismo texto que recibió la IA
+     * @return array{kind: string, amount_minor: int, currency: string, concept: string, occurred_at: string, confidence: int, category_id: string|null, category_confidence: string, cash_withdrawal: bool, suggested_tax_kind: string|null, tax_reviewed: bool}|null
      */
-    private function extractAmounts(string $body): array
+    public function branch(array $movement, string $body, CarbonImmutable $emailDate, string $timezone): ?array
     {
-        $pattern = '/(?<![\d.,]|\d[\x20\x{00A0}\x{202F}])(?:[1-9]\d{0,2}(?:[.\x20\x{00A0}\x{202F}]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?!\d|[.,]\d|[\x20\x{00A0}\x{202F}]\d{3}(?!\d))/u';
-        if (preg_match_all($pattern, $body, $matches) < 1) {
-            return [];
+        $kind = $movement['kind'] ?? null;
+        $confidence = $movement['confidence'] ?? null;
+        $concept = $movement['description'] ?? '';
+        $cashWithdrawal = ($movement['cash_withdrawal'] ?? false) === true;
+        if (! in_array($kind, ['expense', 'income'], true) || ! is_int($confidence) || $confidence < 0 || $confidence > 100
+            || ($movement['currency'] ?? 'EUR') !== 'EUR' || ! array_key_exists('date', $movement)
+            || ! is_string($concept) || mb_strlen($concept) > 100) {
+            return null;
         }
-        $amounts = [];
-        foreach ($matches[0] as $raw) {
-            if (preg_match('/^(.*)[.,](\d{1,2})$/uD', $raw, $parts) === 1) {
-                $whole = $parts[1];
-                $fraction = str_pad($parts[2], 2, '0');
-            } else {
-                $whole = $raw;
-                $fraction = '00';
-            }
-            $digits = ltrim((string) preg_replace('/\D+/u', '', $whole), '0');
-            if (strlen($digits) > 9) {
-                continue;
-            }
-            $amounts[] = ((int) ($digits === '' ? '0' : $digits)) * 100 + (int) $fraction;
+        $amount = self::amount($movement['amount'] ?? null);
+        if ($amount === null || ! self::digitsInBody($amount, $body)) {
+            return null;
         }
+        $date = self::movementDate($movement['date'], $emailDate, $timezone);
+        if ($date === null) {
+            return null;
+        }
+        $concept = trim((string) preg_replace('/[\p{Cc}\p{Cf}]+/u', ' ', $concept));
+        $categoryId = $movement['category_id'] ?? null;
+        $taxKind = $movement['tax_kind'] ?? null;
 
-        return $amounts;
+        return [
+            // Un reintegro pasa a Efectivo: sale de la cuenta aunque la IA lo marque como ingreso.
+            'kind' => $cashWithdrawal ? 'expense' : $kind,
+            'amount_minor' => (int) round($amount * 100),
+            'currency' => 'EUR',
+            'concept' => $concept === '' ? 'Sin concepto' : $concept,
+            'occurred_at' => $date->utc()->toISOString(),
+            'confidence' => $confidence,
+            'category_id' => ! $cashWithdrawal && is_string($categoryId) && Str::isUuid($categoryId) ? $categoryId : null,
+            // Como en Flowt, una confianza de categoría ausente o inválida cuenta como baja.
+            'category_confidence' => in_array($movement['category_confidence'] ?? null, ['alta', 'media', 'baja'], true) ? $movement['category_confidence'] : 'baja',
+            'cash_withdrawal' => $cashWithdrawal,
+            // Una propuesta de Renta inválida no invalida el movimiento; sin respuesta, queda para la revisión del histórico.
+            'suggested_tax_kind' => $cashWithdrawal ? null : TaxKind::tryFrom(is_string($taxKind) ? $taxKind : '')?->value,
+            'tax_reviewed' => ! $cashWithdrawal && is_string($taxKind),
+        ];
+    }
+
+    /** float(importe) de Flowt: un número o una cadena numérica, mayor que 0 y menor que 100.000. */
+    private static function amount(mixed $value): ?float
+    {
+        if (is_string($value)) {
+            $value = trim($value);
+            if (! is_numeric($value)) {
+                return null;
+            }
+        } elseif (! is_int($value) && ! is_float($value)) {
+            return null;
+        }
+        $amount = (float) $value;
+
+        return $amount > 0 && $amount < 100000 ? $amount : null;
+    }
+
+    /** Los dígitos del importe (como str(float) de Python, sin «.0») deben aparecer seguidos en los del cuerpo. */
+    private static function digitsInBody(float $amount, string $body): bool
+    {
+        $text = (string) json_encode($amount, JSON_PRESERVE_ZERO_FRACTION);
+        if (str_ends_with($text, '.0')) {
+            $text = substr($text, 0, -2);
+        }
+        $digits = (string) preg_replace('/\D/', '', $text);
+
+        return $digits === '' || str_contains((string) preg_replace('/\D/u', '', $body), $digits);
+    }
+
+    /**
+     * La fecha del movimiento como la normaliza main.py: ISO con hora, AAAA-MM-DD o DD/MM/AAAA; si no se
+     * entiende, la del correo. Null si queda a más de siete días de la fecha del correo.
+     */
+    public static function movementDate(mixed $value, CarbonImmutable $emailDate, string $timezone): ?CarbonImmutable
+    {
+        $date = is_string($value) ? self::parseDate($value, $timezone) : null;
+        $date ??= $emailDate;
+        // timedelta.days de Python redondea hacia abajo.
+        $days = (int) floor(($date->getTimestamp() - $emailDate->getTimestamp()) / 86400);
+
+        return abs($days) > self::MAX_DAYS_FROM_EMAIL ? null : $date;
+    }
+
+    private static function parseDate(string $value, string $timezone): ?CarbonImmutable
+    {
+        try {
+            if (str_contains($value, 'T')) {
+                // datetime.fromisoformat: sin desfase cuenta como UTC.
+                if (preg_match('/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?$/D', $value, $parts) !== 1
+                    || ! checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])
+                    || (int) $parts[4] > 23 || (int) $parts[5] > 59 || (int) ($parts[6] ?? 0) > 59) {
+                    return null;
+                }
+
+                return CarbonImmutable::parse($value, 'UTC');
+            }
+            $separator = str_contains($value, '-') ? '-' : (str_contains($value, '/') ? '/' : null);
+            $parts = $separator === null ? [] : explode($separator, $value);
+            if (count($parts) !== 3 || preg_grep('/^\s*\+?\d+\s*$/', $parts) !== $parts) {
+                return null;
+            }
+            [$a, $b, $c] = array_map(fn (string $part): int => (int) trim($part), $parts);
+            // AAAA-MM-DD, o DD/MM/AAAA y DD/MM/AA como escriben los bancos españoles.
+            [$year, $month, $day] = $separator === '-' ? [$a, $b, $c] : [$c < 100 ? $c + 2000 : $c, $b, $a];
+            if ($year < 1 || ! checkdate($month, $day, $year)) {
+                return null;
+            }
+
+            return CarbonImmutable::create($year, $month, $day, 0, 0, 0, $timezone) ?: null;
+        } catch (Throwable) {
+            return null;
+        }
     }
 }

@@ -1,0 +1,12 @@
+[
+  { "id": "intereses", "label": "Intereses de cuentas", "apartado": "Rendimientos del capital mobiliario", "tipo": "ingreso", "ia": "interest paid on bank accounts, savings or deposits (for example Trade Republic or Revolut interest)" },
+  { "id": "dividendos", "label": "Dividendos", "apartado": "Rendimientos del capital mobiliario", "tipo": "ingreso", "ia": "dividends or fund distributions received" },
+  { "id": "venta_inversion", "label": "Venta de acciones, fondos o cripto", "apartado": "Ganancias y pérdidas patrimoniales", "tipo": "ambos", "ia": "money received from selling shares, ETFs, funds or crypto" },
+  { "id": "compra_inversion", "label": "Compra de acciones, fondos o cripto", "apartado": "Ganancias y pérdidas patrimoniales (precio de compra)", "tipo": "ambos", "ia": "purchases of shares, ETFs, funds or crypto, including savings plans; needed later to compute gains" },
+  { "id": "pension", "label": "Aportación a plan de pensiones", "apartado": "Reducciones de la base imponible", "tipo": "gasto", "ia": "contributions to a pension plan (plan de pensiones, PPA, EPSV)" },
+  { "id": "donativo", "label": "Donativo a ONG o fundación", "apartado": "Deducción por donativos", "tipo": "gasto", "ia": "donations or membership fees to NGOs, foundations or charities" },
+  { "id": "sindicato", "label": "Cuota sindical", "apartado": "Gastos deducibles del trabajo", "tipo": "gasto", "ia": "trade union fees" },
+  { "id": "colegio", "label": "Cuota de colegio profesional", "apartado": "Gastos deducibles del trabajo", "tipo": "gasto", "ia": "mandatory professional association fees (colegio profesional)" },
+  { "id": "alquiler", "label": "Alquiler de tu vivienda", "apartado": "Deducciones autonómicas", "tipo": "gasto", "ia": "rent paid for the user's own home" },
+  { "id": "otro", "label": "Otro dato para la Renta", "apartado": "Otros", "tipo": "ambos", "ia": "other clearly tax-relevant items: public grants or benefits, unemployment benefit, prizes, rental income received, energy-efficiency home works, electric vehicle or charger purchases" }
+]

@@ -25,9 +25,13 @@ class PostMailMovements
     /**
      * El consumidor bloquea el correo y abre la transacción que contiene libro, recibos y estado.
      *
-     * @param  list<array<string, mixed>>  $movements
+     * Las claves de $movements son el número del movimiento dentro del correo (el recibo que evita duplicarlo).
+     * Con $partialReason se apuntan los válidos y el correo queda en revisión por los que se descartaron, como
+     * la extracción parcial de Flowt; al aprobarlo a mano solo se añaden los que el usuario confirme.
+     *
+     * @param  array<int, array<string, mixed>>  $movements
      */
-    public function execute(BankEmail $email, array $movements, bool $manual = false): void
+    public function execute(BankEmail $email, array $movements, bool $manual = false, ?string $partialReason = null): void
     {
         if (! $manual) {
             $signatures = array_map(
@@ -40,6 +44,13 @@ class PostMailMovements
         }
         $ids = [];
         $posted = [];
+        if ($manual) {
+            // Lo ya apuntado de una extracción parcial se conserva; lo aprobado a mano va detrás.
+            $previous = MailMovement::query()->where('bank_email_id', $email->id)->orderBy('movement_index')->get();
+            $ids = $previous->pluck('transaction_id')->all();
+            $offset = $previous->isEmpty() ? 0 : (int) $previous->max('movement_index') + 1;
+            $movements = array_combine(array_map(fn (int $index): int => $index + $offset, array_keys($movements)), $movements);
+        }
         foreach ($movements as $index => $movement) {
             $receipt = MailMovement::query()->where('bank_email_id', $email->id)->where('movement_index', $index)->first();
             if ($receipt !== null) {
@@ -105,11 +116,12 @@ class PostMailMovements
             $userId = $email->user_id;
             DB::afterCommit(fn () => app(NotifyNewMailMovements::class)->execute($userId, $posted));
         }
+        $status = $partialReason === null ? 'processed' : 'needs_review';
         $email->update([
-            'status' => 'processed', 'transaction_ids' => $ids, 'processed_at' => now()->utc(),
-            'error_reason' => null, 'processing_token' => null, 'processing_started_at' => null,
+            'status' => $status, 'transaction_ids' => $ids, 'processed_at' => now()->utc(),
+            'error_reason' => $partialReason, 'processing_token' => null, 'processing_started_at' => null,
         ]);
-        $this->notify->execute($email->user_id, 'flowt', 'bank_emails', 'processed', [$email->id]);
+        $this->notify->execute($email->user_id, 'flowt', 'bank_emails', $status, [$email->id]);
         // Lo que procesa el lector pasa a la revisión asistida; lo que aprueba el usuario a mano ya está revisado.
         if (! $manual) {
             app(ReviewService::class)->open($email, $ids);

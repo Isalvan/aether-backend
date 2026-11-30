@@ -35,29 +35,34 @@ it('interpreta una fecha sola como el inicio del día local', function () {
     expect(Transaction::query()->sole()->occurred_at->toISOString())->toBe($day->startOfDay()->utc()->toISOString());
 });
 
-it('manda a revisión fechas no ISO, sin desfase o imposibles', function (string $date) {
-    $this->parser->movements = [mailExtraction(['date' => $date])];
+it('lee como Flowt las fechas españolas, la hora sin desfase en UTC y lo que no entiende como la fecha del correo', function (Closure $date, Closure $expected) {
+    $this->parser->movements = [mailExtraction(['date' => $date()])];
     $this->artisan('flowt:mail:sync')->assertSuccessful();
-    expect(BankEmail::query()->sole()->status)->toBe('needs_review')->and(Transaction::query()->count())->toBe(0);
+    expect(BankEmail::query()->sole()->status)->toBe('processed')
+        ->and(Transaction::query()->sole()->occurred_at->toISOString())->toBe($expected()->utc()->toISOString());
 })->with([
-    'española' => ['23/11/2026'], 'hora sin desfase' => ['2026-11-23T14:05:00'],
-    'hora imposible' => ['2026-11-23T25:00:00+01:00'], 'día imposible' => ['2026-02-30T10:00:00Z'],
-    'texto' => ['23 de noviembre de 2026'],
+    'española' => [fn () => now('Europe/Madrid')->subDay()->format('d/m/Y'), fn () => CarbonImmutable::now('Europe/Madrid')->subDay()->startOfDay()],
+    'hora sin desfase' => [fn () => now('UTC')->subHour()->format('Y-m-d\TH:i:s'), fn () => CarbonImmutable::now('UTC')->subHour()->startOfSecond()],
+    'hora imposible' => [fn () => now()->format('Y-m-d').'T25:00:00+01:00', fn () => BankEmail::query()->sole()->received_at],
+    'texto' => [fn () => '23 de noviembre', fn () => BankEmail::query()->sole()->received_at],
 ]);
 
-it('manda a revisión una fecha ISO con hora más de un día en el futuro', function () {
-    $this->parser->movements = [mailExtraction(['date' => CarbonImmutable::now('UTC')->addDays(3)->format('Y-m-d\TH:i:sP')])];
+it('descarta a revisión un movimiento a más de siete días de la fecha del correo', function (int $days) {
+    $this->parser->movements = [mailExtraction(['date' => CarbonImmutable::now('UTC')->addDays($days)->format('Y-m-d\TH:i:sP')])];
     $this->artisan('flowt:mail:sync')->assertSuccessful();
-    expect(BankEmail::query()->sole()->status)->toBe('needs_review');
-});
+    expect(BankEmail::query()->sole()->status)->toBe('needs_review')->and(Transaction::query()->count())->toBe(0);
+})->with(['futuro' => [9], 'pasado' => [-9]]);
 
 it('calcula el instante de cada forma admitida', function (string $value, ?string $expected) {
-    expect(ValidateMailMovements::occurredAt($value, 'Europe/Madrid')?->utc()->toISOString())->toBe($expected);
+    $email = CarbonImmutable::parse('2026-11-23T12:00:00Z');
+    expect(ValidateMailMovements::movementDate($value, $email, 'Europe/Madrid')?->utc()->toISOString())->toBe($expected);
 })->with([
     'día' => ['2026-11-23', '2026-11-22T23:00:00.000000Z'],
     'desfase' => ['2026-11-23T14:05:00+01:00', '2026-11-23T13:05:00.000000Z'],
-    'zulu sin segundos' => ['2026-07-01T08:30Z', '2026-07-01T08:30:00.000000Z'],
-    'mes imposible' => ['2026-13-01', null],
+    'zulu sin segundos' => ['2026-11-23T08:30Z', '2026-11-23T08:30:00.000000Z'],
+    'barras' => ['20/11/26', '2026-11-19T23:00:00.000000Z'],
+    'mes imposible' => ['2026-13-01', '2026-11-23T12:00:00.000000Z'],
+    'lejana' => ['2026-10-01', null],
 ]);
 
 it('lee en el respaldo la fecha española con el día antes que el mes', function (string $text, string $expected) {

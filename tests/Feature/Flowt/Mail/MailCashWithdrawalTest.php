@@ -58,13 +58,15 @@ it('no usa la cartera de Efectivo de otra cuenta', function () {
         ->and(app(WalletBalances::class)->forWallet($other->id, $foreign->id))->toBe(0);
 });
 
-it('manda a revisión un reintegro marcado como ingreso o con un booleano no estricto', function (array $changes) {
+it('trata como Flowt un reintegro marcado como ingreso y no como reintegro un booleano no estricto', function (array $changes, bool $cash) {
     $this->parser->movements = [mailExtraction(['amount' => '50.00', 'cash_withdrawal' => true, ...$changes])];
+    $this->gmail->messages['mensaje-sintetico'] = new GmailMessage('mensaje-sintetico', 'hilo', 'Banco <avisos@banco.example.test>', 'Reintegro', CarbonImmutable::now('UTC'), 'Reintegro de 50,00 EUR en cajero.', true);
     $this->artisan('flowt:mail:sync')->assertSuccessful();
-    expect(BankEmail::query()->sole()->status)->toBe('needs_review')->and(Transaction::query()->count())->toBe(0);
+    expect(BankEmail::query()->sole()->status)->toBe('processed')
+        ->and(Wallet::query()->where('user_id', $this->owner->id)->where('wallet_type', 'cash')->exists())->toBe($cash);
 })->with([
-    'ingreso' => [['kind' => 'income']],
-    'cadena' => [['cash_withdrawal' => 'true']],
+    'ingreso' => [['kind' => 'income'], true],
+    'cadena' => [['cash_withdrawal' => 'true'], false],
 ]);
 
 it('aprueba a mano un reintegro desde la cartera elegida', function () {

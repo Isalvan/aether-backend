@@ -54,15 +54,34 @@ it('usa regex con confianza baja si la IA falla aunque se baje el umbral', funct
         ->and(Transaction::query()->count())->toBe(0);
 });
 
-it('deja un fallo total en failed lo reintenta tres veces y luego se detiene', function () {
-    $this->parser->fail = true;
+it('manda a revisión un fallo total de extracción, como Flowt, sin reintentar la IA', function (bool $fail) {
+    $this->parser->fail = $fail;
+    $this->parser->movements = [];
     $this->gmail->messages['mensaje-sintetico'] = new GmailMessage('mensaje-sintetico', null, 'avisos@banco.example.test', 'Aviso de prueba', CarbonImmutable::now('UTC'), 'Sin importe identificable.', true);
-    for ($i = 0; $i < 4; $i++) {
+    for ($i = 0; $i < 3; $i++) {
         $this->artisan('flowt:mail:sync')->assertSuccessful();
     }
     $email = BankEmail::query()->sole();
-    expect($email->status)->toBe('failed')->and($email->attempts)->toBe(3)->and($this->parser->calls)->toBe(3)
-        ->and($email->error_reason)->not->toContain('Fallo simulado')->and(Transaction::query()->count())->toBe(0);
+    expect($email->status)->toBe('needs_review')->and($email->attempts)->toBe(1)->and($this->parser->calls)->toBe(1)
+        ->and($email->error_reason)->toBe('Fallo total en extracción automática.')->and(Transaction::query()->count())->toBe(0);
+})->with(['la IA falla' => [true], 'la IA no encuentra nada' => [false]]);
+
+it('apunta los movimientos válidos de un correo y lo deja en revisión por los descartados', function () {
+    $this->gmail->messages['mensaje-sintetico'] = new GmailMessage('mensaje-sintetico', null, 'avisos@banco.example.test', 'Aviso', CarbonImmutable::now('UTC'), 'Compra de 12,50 EUR y compra de 7,25 EUR.', true);
+    $this->parser->movements = [mailExtraction(), mailExtraction(['amount' => '7.25', 'description' => 'Otra', 'confidence' => 70])];
+    $this->artisan('flowt:mail:sync')->assertSuccessful();
+    $email = BankEmail::query()->sole();
+    expect($email->status)->toBe('needs_review')->and($email->error_reason)->toStartWith('Extracción parcial')
+        ->and($email->transaction_ids)->toHaveCount(1)->and(Transaction::query()->sole()->amount_minor)->toBe(1250);
+    mailLogin($this, $this->owner);
+    $this->postJson('/api/v1/flowt/mail/emails/'.$email->id.'/approve', ['movements' => [mailCorrection(['amount_minor' => 725, 'wallet_id' => $this->wallet->id])]])->assertOk();
+    expect(Transaction::query()->count())->toBe(2)->and($email->fresh()->status)->toBe('processed')->and($email->fresh()->transaction_ids)->toHaveCount(2);
+});
+
+it('manda entero a revisión un correo con más de diez movimientos', function () {
+    $this->parser->movements = array_map(fn (int $i): array => mailExtraction(['description' => 'Compra '.$i]), range(1, 11));
+    $this->artisan('flowt:mail:sync')->assertSuccessful();
+    expect(BankEmail::query()->sole()->error_reason)->toBe('Excede máximo de movimientos por correo.')->and(Transaction::query()->count())->toBe(0);
 });
 
 it('registra antes de leer y reintenta una lectura fallida sin depender del cursor', function () {
@@ -93,18 +112,18 @@ it('tapa datos sensibles antes de invocar el parser y limita a 2000 caracteres',
     $text = $this->parser->texts[0];
     expect(mb_strlen($text))->toBeLessThanOrEqual(2000)
         ->and($text)->not->toContain('ES00 0000', '0000 1111 2222 3333', '00000000T', 'X0000000T')
-        ->and($text)->toContain('[IBAN OCULTO]', '[TARJETA OCULTA]', '[DOCUMENTO OCULTO]');
+        ->and($text)->toContain('[CUENTA_REDACTADA]', '[TARJETA_REDACTADA]', '[ID_REDACTADO]');
 });
 
-it('rechaza extracciones inválidas sin crear movimientos parciales', function (array $changes) {
-    $this->parser->movements = [mailExtraction(), mailExtraction($changes)];
+it('descarta solo el movimiento inválido y apunta el válido del mismo correo', function (array $changes) {
+    $this->parser->movements = [mailExtraction(), mailExtraction(['description' => 'Otro', ...$changes])];
     $this->artisan('flowt:mail:sync')->assertSuccessful();
-    expect(BankEmail::query()->sole()->status)->toBe('needs_review')->and(Transaction::query()->count())->toBe(0);
+    expect(BankEmail::query()->sole()->status)->toBe('needs_review')->and(Transaction::query()->sole()->amount_minor)->toBe(1250);
 })->with([
     'importe inventado' => [['amount' => '98.76']], 'importe cero' => [['amount' => '0.00']],
     'importe excesivo' => [['amount' => '100000.00']], 'divisa no admitida' => [['currency' => 'USD']],
-    'fecha imposible' => [['date' => '2026-02-30']], 'tipo no admitido' => [['kind' => 'transfer']],
-    'concepto largo' => [['description' => str_repeat('x', 101)]], 'coma flotante' => [['amount' => 12.50]],
+    'tipo no admitido' => [['kind' => 'transfer']], 'concepto largo' => [['description' => str_repeat('x', 101)]],
+    'importe no numérico' => [['amount' => '12,50']], 'confianza no entera' => [['confidence' => 'alta']],
 ]);
 
 it('requiere revisar correos sin autenticación alineada aunque la IA esté segura', function () {
@@ -152,12 +171,6 @@ it('no consulta cuentas desactivadas ni configuraciones deshabilitadas', functio
     $this->artisan('flowt:mail:sync')->assertSuccessful();
     expect($this->gmail->listedUsers)->toBe([]);
 });
-
-it('no contabiliza recargas operaciones pendientes o fallidas aunque el parser afirme confianza alta', function (string $body) {
-    $this->gmail->messages['mensaje-sintetico'] = new GmailMessage('mensaje-sintetico', null, 'avisos@banco.example.test', 'Aviso', CarbonImmutable::now('UTC'), $body, true);
-    $this->artisan('flowt:mail:sync')->assertSuccessful();
-    expect(BankEmail::query()->sole()->status)->toBe('needs_review')->and(Transaction::query()->count())->toBe(0);
-})->with(['Recarga de 12,50 EUR.', 'Compra pendiente de 12,50 EUR.', 'Operación fallida de 12,50 EUR.', 'Traspaso interno de 12,50 EUR.']);
 
 it('comprueba el remitente exacto sin confiar solo en el filtro de Gmail', function () {
     $message = $this->gmail->messages['mensaje-sintetico'];
@@ -287,7 +300,7 @@ it('envía a revisión un remitente ambiguo y acepta remitente con nombre o dire
         ->and(Transaction::query()->count())->toBe(2);
 });
 
-it('comprueba cantidades completas del cuerpo con espacio punto o espacio duro y rechaza subcadenas', function (string $body, string $validAmount, int $expectedMinor, ?string $rejectedAmount) {
+it('comprueba como Flowt que los dígitos del importe aparecen en el cuerpo', function (string $body, string $validAmount, int $expectedMinor, ?string $rejectedAmount) {
     $this->gmail->messages['mensaje-sintetico'] = new GmailMessage(
         'mensaje-sintetico', null, 'avisos@banco.example.test', 'Compra', CarbonImmutable::now('UTC'), $body, true,
     );
@@ -307,10 +320,11 @@ it('comprueba cantidades completas del cuerpo con espacio punto o espacio duro y
     expect(BankEmail::query()->where('gmail_message_id', 'mensaje-valido')->sole()->status)->toBe('processed')
         ->and(Transaction::query()->sole()->amount_minor)->toBe($expectedMinor);
 })->with([
-    'miles con espacio' => ['Compra de 1 234,56 EUR', '1234.56', 123456, '234.56'],
-    'miles con espacio duro' => ["Compra de 1\u{00A0}234,56 EUR", '1234.56', 123456, '234.56'],
-    'miles con punto' => ['Compra de 1.234,56 EUR', '1234.56', 123456, '234.56'],
-    'decimales simples' => ['Compra de 12,50 EUR', '12.50', 1250, '2.50'],
+    'miles con espacio' => ['Compra de 1 234,56 EUR', '1234.56', 123456, '1234.65'],
+    'miles con espacio duro' => ["Compra de 1\u{00A0}234,56 EUR", '1234.56', 123456, '4321.56'],
+    'miles con punto' => ['Compra de 1.234,56 EUR', '1234.56', 123456, '99.99'],
+    'decimales simples' => ['Compra de 12,50 EUR', '12.50', 1250, '13.50'],
+    'entero' => ['Compra de 30 EUR', '30.00', 3000, '31.00'],
 ]);
 
 it('acota los campos de texto de la extracción antes de guardarla aunque el movimiento se rechace', function () {
