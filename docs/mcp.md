@@ -23,7 +23,7 @@ Diferencias de fondo que no cambian el contrato: `delete_movement` anula el movi
 
 `Platform\Mcp\Worker\ZenithWorkerTools` traduce cada herramienta a la API con las mismas reglas que el frontend (`src/data/api/mappers.js`, portado en `ZenithShapes`): las horas `HH:mm` van en la zona horaria de la cuenta, los ejercicios que no existen se crean como propios antes de guardar y `requestId` evita duplicados durante 30 días. Las escrituras avisan en directo a la app abierta (`resource.changed` con recurso `*`).
 
-Diferencias de fondo que no cambian el contrato: los récords, el volumen por músculo y `find_sets` se calculan sobre los entrenos terminados del backend; `get_achievements` lee los logros que calcula el backend; `merge_workouts` usa la fusión del backend (misma propuesta: mayor volumen por serie, empate para A) y después ajusta fecha y horas a la elección.
+Diferencias de fondo que no cambian el contrato: los récords, el volumen por músculo y `find_sets` se calculan sobre los entrenos terminados del backend; `get_achievements` devuelve los 33 logros y el árbol de habilidades que calcula el backend con el mismo catálogo y motor que la pantalla de la app (el Worker antiguo leía unos contadores obsoletos); `merge_workouts` usa la fusión del backend (misma propuesta: mayor volumen por serie, empate para A) y después ajusta fecha y horas a la elección.
 
 ## Crear un token
 

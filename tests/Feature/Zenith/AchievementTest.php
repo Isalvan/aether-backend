@@ -4,6 +4,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Platform\Audit\Models\AuditEntry;
+use Zenith\Achievements\Catalog;
 use Zenith\Achievements\Models\Achievement;
 use Zenith\Exercises\Models\Exercise;
 use Zenith\Workouts\Actions\DeleteWorkout;
@@ -16,111 +17,100 @@ beforeEach(function () {
     $this->travelTo(CarbonImmutable::parse('2026-10-13T12:00:00.123456Z'));
 });
 
-it('returns every configured achievement with zero progress without persisting levels', function () {
+/** @return array<string, mixed> */
+function benchDocument(string $startedAt, float $weight, int $reps = 1, string $type = 'R'): array
+{
+    $end = CarbonImmutable::parse($startedAt)->addHour()->toISOString();
+
+    return [...workoutDocument(null, [['set_type' => $type, 'set_kind' => 'normal', 'weight_kg' => $weight, 'reps' => $reps]]), 'started_at' => $startedAt, 'completed_at' => $end];
+}
+
+it('devuelve los 33 logros de la aplicación sin progreso y sin guardar niveles', function () {
     loginZenith($this, zenithUser());
     $audits = AuditEntry::query()->count();
-    $data = $this->getJson('/api/v1/zenith/achievements')->assertOk()->assertJsonCount(count(config('zenith.achievements')), 'data')->json('data');
-    foreach ($data as $item) {
-        $definition = config('zenith.achievements.'.$item['code']);
-        expect($item['name'])->toBe($definition['name'])->and($item['metric'])->toBe($definition['metric'])
-            ->and($item['tiers'])->toEqual($definition['tiers'])->and((float) $item['value'])->toBe(0.0)
-            ->and($item['level'])->toBe(0)->and($item['next_tier'])->toBe($definition['tiers'][0])->and($item['unlocked'])->toBe([]);
+    $response = $this->getJson('/api/v1/zenith/achievements')->assertOk()->assertJsonCount(33, 'data')
+        ->assertJsonPath('meta.summary', ['unlocked' => 0, 'total' => 33, 'levels' => 0, 'max_levels' => 132])
+        ->assertJsonPath('meta.tree.unlocked', 0)->assertJsonCount(10, 'meta.tree.nodes')->assertJsonCount(4, 'meta.levels')->assertJsonCount(6, 'meta.families');
+    foreach ($response->json('data') as $index => $item) {
+        $definition = Catalog::achievements()[$index];
+        expect($item['code'])->toBe($definition['id'])->and($item['name'])->toBe($definition['name'])->and($item['family'])->toBe($definition['family'])
+            ->and($item['thresholds'])->toEqual($definition['thresholds'])->and($item['value'])->toEqual(0)->and($item['level'])->toBe(0)
+            ->and($item['max_level'])->toBe(4)->and($item['level_dates'])->toBe([])->and($item['unlocked'])->toBe([]);
     }
-    expect(Achievement::query()->count())->toBe(0)->and(AuditEntry::query()->count())->toBe($audits);
+    expect(collect($response->json('data'))->firstWhere('code', 'trono_de_banca')['next_threshold'])->toBe(70)
+        ->and(Achievement::query()->count())->toBe(0)->and(AuditEntry::query()->count())->toBe($audits);
 });
 
-it('derives sessions volume weight and completed main sets with the rules of delivery 8.2', function () {
+it('lee el historial de la API con las reglas de la aplicación', function () {
     $user = zenithUser();
-    fixtureWorkout($user, workoutDocument(null, [
+    // Calentamiento de 1000 kg ignorado; el dropset suma sus drops al volumen.
+    fixtureWorkout($user, [...workoutDocument(null, [
         ['set_type' => 'W', 'set_kind' => 'normal', 'weight_kg' => 1000, 'reps' => 1],
-        ['set_type' => 'R', 'set_kind' => 'dropset', 'weight_kg' => 80, 'reps' => 1, 'drops' => [['weight_kg' => 2000, 'reps' => 2]]],
-        ['set_type' => 'R', 'set_kind' => 'normal', 'weight_kg' => null, 'reps' => 10],
-        ['set_type' => 'R', 'set_kind' => 'normal', 'weight_kg' => 999, 'reps' => null],
-    ]));
+        ['set_type' => 'F', 'set_kind' => 'dropset', 'weight_kg' => 80, 'reps' => 2, 'drops' => [['weight_kg' => 60, 'reps' => 4], ['weight_kg' => 40, 'reps' => 6]]],
+        ['set_type' => 'R', 'set_kind' => 'normal', 'weight_kg' => 70, 'reps' => null],
+    ]), 'started_at' => '2026-10-10T05:00:00Z', 'completed_at' => '2026-10-10T06:00:00Z']);
     loginZenith($this, $user);
-    $this->postJson('/api/v1/zenith/workouts/cardio', ['activity_type' => 'running', 'started_at' => '2026-10-12T14:00:00Z', 'duration_seconds' => 1800])->assertCreated();
-    $id = $this->postJson('/api/v1/zenith/workouts')->assertCreated()->json('data.id');
-    $this->postJson('/api/v1/zenith/workouts/'.$id.'/cancel')->assertOk();
-    $this->postJson('/api/v1/zenith/workouts')->assertCreated();
-    $data = collect($this->getJson('/api/v1/zenith/achievements')->assertOk()->json('data'))->keyBy('metric');
-    expect($data['sessions_total']['value'])->toBe(2)->and($data['max_session_volume_kg']['value'])->toEqual(5080)
-        ->and($data['max_weight_lifted_kg']['value'])->toEqual(80)->and($data['completed_sets_total']['value'])->toBe(3)
-        ->and($data['personal_bests_beaten']['value'])->toBe(1)->and($data['max_weight_lifted_kg']['level'])->toBe(2)
-        ->and($data['max_weight_lifted_kg']['next_tier'])->toBe(120);
-});
-
-it('takes the greatest single session volume rather than accumulated volume', function () {
-    $user = zenithUser();
-    fixtureWorkout($user);
-    fixtureWorkout($user);
-    loginZenith($this, $user);
-    $data = collect($this->getJson('/api/v1/zenith/achievements')->assertOk()->json('data'))->keyBy('metric');
-    expect($data['max_session_volume_kg']['value'])->toEqual(850)->and($data['sessions_total']['value'])->toBe(2)
-        ->and($data['completed_sets_total']['value'])->toBe(4);
-});
-
-it('counts each session exercise record improvement once using canonical estimated one rep max', function () {
-    $user = zenithUser();
-    $exercise = customZenithExercise($user);
-    foreach ([[50, 5], [50, 5], [45, 10], [60, 1], [40, 5]] as $index => [$weight, $reps]) {
-        $date = '2026-10-0'.($index + 1);
-        fixtureWorkout($user, [...workoutDocument($exercise->id, [['set_type' => 'R', 'set_kind' => 'normal', 'weight_kg' => $weight, 'reps' => $reps]]),
-            'started_at' => $date.'T10:00:00Z', 'completed_at' => $date.'T11:00:00Z']);
+    $this->postJson('/api/v1/zenith/workouts/cardio', ['activity_type' => 'running', 'started_at' => '2026-10-12T14:00:00Z', 'duration_seconds' => 1800,
+        'distance_meters' => 5200, 'calories' => 350, 'average_heart_rate' => 150, 'steps' => 6000])->assertCreated();
+    foreach (['2026-10-06', '2026-10-07', '2026-10-08', '2026-10-09', '2026-10-10', '2026-10-11', '2026-10-12'] as $day) {
+        $this->putJson('/api/v1/zenith/body-weight/'.$day, ['weight_kg' => 80])->assertSuccessful();
     }
-    $body = workoutDocument($exercise->id, [
-        ['set_type' => 'W', 'set_kind' => 'normal', 'weight_kg' => 120, 'reps' => 1],
-        ['set_type' => 'R', 'set_kind' => 'dropset', 'weight_kg' => 70, 'reps' => 1, 'drops' => [['weight_kg' => 150, 'reps' => 10]]],
-    ]);
-    $body['exercises'][] = ['exercise_id' => $exercise->id, 'sets' => [['set_type' => 'R', 'set_kind' => 'normal', 'weight_kg' => 65, 'reps' => 10]]];
-    $body['exercises'][] = ['exercise_id' => Exercise::query()->where('system_key', 'squat')->sole()->id,
-        'sets' => [['set_type' => 'R', 'set_kind' => 'normal', 'weight_kg' => 40, 'reps' => 1]]];
-    $body['started_at'] = '2026-10-06T10:00:00Z';
-    $body['completed_at'] = '2026-10-06T11:00:00Z';
-    fixtureWorkout($user, $body);
-    loginZenith($this, $user);
-    $data = collect($this->getJson('/api/v1/zenith/achievements')->assertOk()->json('data'))->keyBy('metric');
-    // Primera aparición, mejora de 1RM, mejora de peso, dos mejoras en una sesión, primera sentadilla.
-    expect($data['personal_bests_beaten']['value'])->toBe(5)->and($data['max_weight_lifted_kg']['value'])->toEqual(70);
+    $data = collect($this->getJson('/api/v1/zenith/achievements')->assertOk()->json('data'))->keyBy('code');
+    expect($data['disciplina_de_acero']['value'])->toBe(2)
+        ->and($data['trono_de_banca']['value'])->toBe(80)->and($data['trono_de_banca']['level'])->toBe(1)->and($data['trono_de_banca']['level_dates'])->toBe(['2026-10-10'])
+        ->and($data['leviatan_del_volumen']['value'])->toBe(160 + 240 + 240)
+        ->and($data['vacio_muscular']['value'])->toBe(1)->and($data['vacio_muscular']['progress_label'])->toBe('Profundidad máxima')
+        ->and($data['al_limite_del_fallo']['value'])->toBe(1)
+        // 07:00 en Madrid y sábado
+        ->and($data['madrugon_espartano']['value'])->toBe(1)->and($data['guerrero_del_fin_de_semana']['value'])->toBe(1)
+        ->and($data['devorador_de_asfalto']['value'])->toEqual(5.2)->and($data['devorador_de_asfalto']['level'])->toBe(1)
+        ->and($data['resistencia_zenith']['value'])->toBe(30)->and($data['zona_aerobica_prolongada']['value'])->toBe(30)
+        ->and($data['bascula_implacable']['value'])->toBe(7)->and($data['bascula_implacable']['level'])->toBe(1)
+        ->and($data['fuerza_relativa_titan']['value'])->toEqual(1)->and($data['fuerza_relativa_titan']['progress_label'])->toBe('Banca');
 });
 
-it('caps high repetitions at thirty while deriving personal record improvements', function () {
-    $user = zenithUser();
-    foreach ([30, 31, 40] as $reps) {
-        fixtureWorkout($user, workoutDocument(null, [['set_type' => 'R', 'set_kind' => 'normal', 'weight_kg' => 50, 'reps' => $reps]]));
-    }
-    loginZenith($this, $user);
-    $data = collect($this->getJson('/api/v1/zenith/achievements')->assertOk()->json('data'))->keyBy('metric');
-    expect($data['personal_bests_beaten']['value'])->toBe(1);
-});
-
-it('usa la mejor racha semanal aunque la racha actual esté rota', function () {
+it('cuenta las semanas del plan con la versión vigente, los justificantes y la semana en curso fuera', function () {
     $this->travelTo(CarbonImmutable::parse('2026-10-18T12:00:00Z'));
     $user = zenithUser();
-    fixtureTrainingPlan($user, [2]);
-    foreach (['2026-09-14', '2026-09-21', '2026-09-28', '2026-10-05'] as $date) {
-        fixtureWorkout($user, [...workoutDocument(), 'started_at' => $date.'T10:00:00Z', 'completed_at' => $date.'T11:00:00Z']);
-        $next = CarbonImmutable::parse($date)->addDay()->toDateString();
-        fixtureWorkout($user, [...workoutDocument(), 'started_at' => $next.'T10:00:00Z', 'completed_at' => $next.'T11:00:00Z']);
+    fixtureTrainingPlan($user, [2], '2026-09-01');
+    foreach (['2026-09-14', '2026-09-21', '2026-09-28', '2026-10-05', '2026-10-12'] as $date) {
+        fixtureWorkout($user, benchDocument($date.'T10:00:00Z', 40));
+        if ($date !== '2026-09-28') {
+            $next = CarbonImmutable::parse($date)->addDay()->toDateString();
+            fixtureWorkout($user, benchDocument($next.'T10:00:00Z', 40));
+        }
     }
     loginZenith($this, $user);
-    $this->getJson('/api/v1/zenith/streak')->assertJsonPath('data.current_week.alive', false);
-    $data = collect($this->getJson('/api/v1/zenith/achievements')->assertOk()->json('data'))->keyBy('metric');
-    expect($data['weekly_streak_best']['value'])->toBe(4)->and($data['weekly_streak_best']['level'])->toBe(1);
+    $data = collect($this->getJson('/api/v1/zenith/achievements')->assertOk()->json('data'))->keyBy('code');
+    expect($data['fuego_semanal']['value'])->toBe(2)->and($data['arquitecto_del_habito']['value'])->toBe(3)->and($data['escudo_tactico']['value'])->toBe(0);
+    // Un justificante cubre el día que faltó y la racha llega a 4 semanas.
+    $this->putJson('/api/v1/zenith/streak-protections/2026-10-04', ['reason' => 'sick'])->assertCreated();
+    $data = collect($this->getJson('/api/v1/zenith/achievements')->assertOk()->json('data'))->keyBy('code');
+    expect($data['fuego_semanal']['value'])->toBe(4)->and($data['fuego_semanal']['level'])->toBe(1)->and($data['fuego_semanal']['level_dates'])->toBe(['2026-10-11'])
+        ->and($data['escudo_tactico']['value'])->toBe(1);
 });
 
-it('synchronizes missed levels idempotently with second precision and retains grants when progress drops', function () {
-    config(['zenith.achievements.iron_baptism.tiers' => [1, 2, 3]]);
+it('guarda los niveles alcanzados una sola vez y los conserva si el progreso baja', function () {
     $user = zenithUser();
-    $workouts = [fixtureWorkout($user), fixtureWorkout($user), fixtureWorkout($user)];
+    $workouts = [fixtureWorkout($user, benchDocument('2026-10-05T10:00:00Z', 95)), fixtureWorkout($user, benchDocument('2026-10-12T10:00:00Z', 130))];
     loginZenith($this, $user);
     $audits = AuditEntry::query()->count();
     $this->getJson('/api/v1/zenith/achievements')->assertOk();
     expect(Achievement::query()->count())->toBe(0);
-    $response = $this->postJson('/api/v1/zenith/achievements/sync')->assertOk()->assertJsonCount(5, 'meta.newly_unlocked');
-    $sessions = collect($response->json('data'))->keyBy('metric')['sessions_total'];
-    expect($sessions['level'])->toBe(3)->and($sessions['next_tier'])->toBeNull()->and($sessions['unlocked'])->toHaveCount(3);
-    foreach ($sessions['unlocked'] as $index => $grant) {
-        expect($grant['level'])->toBe($index + 1)->and($grant['tier'])->toBe($index + 1)->and($grant['achieved_at'])->toBe('2026-10-13T12:00:00.000000Z');
+    $response = $this->postJson('/api/v1/zenith/achievements/sync')->assertOk()->assertJsonCount(6, 'meta.newly_unlocked')->assertJsonPath('meta.summary.unlocked', 2);
+    expect($response->json('meta.newly_unlocked'))->toBe([
+        ['code' => 'trono_de_banca', 'level' => 1, 'threshold' => 70, 'reached_on' => '2026-10-05'],
+        ['code' => 'trono_de_banca', 'level' => 2, 'threshold' => 90, 'reached_on' => '2026-10-05'],
+        ['code' => 'trono_de_banca', 'level' => 3, 'threshold' => 110, 'reached_on' => '2026-10-12'],
+        ['code' => 'trono_de_banca', 'level' => 4, 'threshold' => 130, 'reached_on' => '2026-10-12'],
+        // 1RM de 95 a 130 kg: +36,8 %
+        ['code' => 'progresion_exponencial', 'level' => 1, 'threshold' => 15, 'reached_on' => '2026-10-12'],
+        ['code' => 'progresion_exponencial', 'level' => 2, 'threshold' => 30, 'reached_on' => '2026-10-12'],
+    ]);
+    $bench = collect($response->json('data'))->keyBy('code')['trono_de_banca'];
+    expect($bench['level'])->toBe(4)->and($bench['next_threshold'])->toBeNull()->and($bench['ratio'])->toBe(1)->and($bench['unlocked'])->toHaveCount(4);
+    foreach ($bench['unlocked'] as $index => $grant) {
+        expect($grant['level'])->toBe($index + 1)->and($grant['achieved_at'])->toBe('2026-10-13T12:00:00.000000Z');
     }
     $saved = Achievement::query()->orderBy('id')->get()->map->getAttributes()->all();
     $this->travelTo(CarbonImmutable::parse('2026-10-13T14:00:00Z'));
@@ -131,15 +121,29 @@ it('synchronizes missed levels idempotently with second precision and retains gr
         app(DeleteWorkout::class)->execute($user, $workout->id);
     }
     $decreased = $this->postJson('/api/v1/zenith/achievements/sync')->assertOk()->assertJsonCount(0, 'meta.newly_unlocked');
-    $sessions = collect($decreased->json('data'))->keyBy('metric')['sessions_total'];
-    expect($sessions['value'])->toBe(0)->and($sessions['level'])->toBe(0)->and($sessions['unlocked'])->toHaveCount(3)
+    $bench = collect($decreased->json('data'))->keyBy('code')['trono_de_banca'];
+    expect($bench['value'])->toBe(0)->and($bench['level'])->toBe(0)->and($bench['unlocked'])->toHaveCount(4)
         ->and(Achievement::query()->orderBy('id')->get()->map->getAttributes()->all())->toEqual($saved);
-    $this->getJson('/api/v1/zenith/achievements')->assertJsonCount(3, 'data.0.unlocked');
+});
+
+it('ignora los niveles guardados de logros que ya no están en el catálogo', function () {
+    $user = zenithUser();
+    $old = new Achievement;
+    $old->user_id = $user->id;
+    $old->achievement_code = 'iron_baptism';
+    $old->level = 1;
+    $old->context = ['tier' => 1];
+    $old->achieved_at = now();
+    $old->save();
+    loginZenith($this, $user);
+    $codes = collect($this->getJson('/api/v1/zenith/achievements')->assertOk()->json('data'))->pluck('code');
+    expect($codes)->not->toContain('iron_baptism')->and($codes)->toHaveCount(33);
 });
 
 it('mantiene acotadas las consultas de logros al crecer sesiones y ejercicios', function () {
     $user = zenithUser();
     fixtureTrainingPlan($user, [4]);
+    fixtureWorkout($user);
     loginZenith($this, $user);
     $counts = [];
     DB::enableQueryLog();
@@ -148,6 +152,7 @@ it('mantiene acotadas las consultas de logros al crecer sesiones y ejercicios', 
             if ($large) {
                 $body = workoutDocument();
                 $body['exercises'] = array_fill(0, 10, $body['exercises'][0]);
+                $body['exercises'][] = ['exercise_id' => Exercise::query()->where('system_key', 'squat')->sole()->id, 'sets' => [['set_type' => 'R', 'set_kind' => 'normal', 'weight_kg' => 100, 'reps' => 5]]];
                 fixtureWorkout($user, $body);
                 fixtureWorkout($user, $body);
             }
@@ -155,7 +160,7 @@ it('mantiene acotadas las consultas de logros al crecer sesiones y ejercicios', 
             $this->getJson('/api/v1/zenith/achievements')->assertOk();
             $counts[] = count(array_filter(DB::getQueryLog(), fn (array $query) => str_contains($query['query'], 'zenith_')));
         }
-        expect($counts[0])->toBe($counts[1])->and($counts[1])->toBeLessThanOrEqual(10);
+        expect($counts[0])->toBe($counts[1])->and($counts[1])->toBeLessThanOrEqual(20);
     } finally {
         DB::disableQueryLog();
     }

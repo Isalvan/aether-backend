@@ -161,18 +161,18 @@ class ZenithWorkerTools
                 return self::status($truncated ? 'Récords parciales: alcanzado el límite de 1000 entrenos.' : 'Récords de todo el historial.', ['records' => $records, 'workoutsScanned' => count($workouts), 'truncated' => $truncated]);
             },
             'get_achievements' => function (array $a, InternalApi $api) {
-                $achievements = self::data($api->call('GET', self::Z.'achievements'));
-                $progress = array_map(function (array $item): array {
-                    $tiers = $item['tiers'];
-                    $current = $item['value'] ?? 0;
-                    $target = $item['next_tier'] ?? $tiers[count($tiers) - 1];
+                $response = $api->call('GET', self::Z.'achievements');
+                $progress = array_map(fn (array $item): array => ['id' => $item['code'], 'name' => $item['name'], 'family' => $item['family'], 'secret' => $item['secret'],
+                    'level' => $item['level'], 'maxLevel' => $item['max_level'], 'unlocked' => $item['level'] > 0, 'current' => $item['current'], 'target' => $item['target'],
+                    'unit' => $item['progress_unit'], 'progressLabel' => $item['progress_label'], 'tiers' => $item['thresholds'], 'levelLabels' => $item['level_labels'],
+                    'levelDates' => $item['level_dates'], 'progressPct' => round($item['ratio'] * 100, 1)], self::data($response));
+                $meta = $response['meta'] ?? [];
+                $tree = array_map(fn (array $node): array => ['id' => $node['id'], 'name' => $node['name'], 'unlocked' => $node['unlocked'],
+                    'pending' => array_values(array_column(array_filter($node['requirements'], fn (array $r): bool => ! $r['met']), 'text'))], $meta['tree']['nodes'] ?? []);
 
-                    return ['id' => $item['code'], 'name' => $item['name'], 'current' => $current, 'target' => $target, 'tiers' => $tiers, 'level' => $item['level'],
-                        'unlocked' => $item['level'] > 0, 'progressPct' => min($target > 0 ? $current / $target * 100 : 100, 100)];
-                }, $achievements);
-
-                return self::status('Logros (estadísticas persistidas; la app puede resincronizarlas).', ['source' => 'zenith/achievements', 'available' => true,
-                    'unlockedIds' => array_column(array_filter($progress, fn (array $p): bool => $p['unlocked']), 'id'), 'achievements' => $progress]);
+                return self::status('Logros calculados desde el historial, con el mismo catálogo y cálculo que la pantalla de la app.', ['source' => 'zenith/achievements', 'available' => true,
+                    'unlockedIds' => array_column(array_filter($progress, fn (array $p): bool => $p['unlocked']), 'id'), 'summary' => $meta['summary'] ?? null,
+                    'achievements' => $progress, 'skillTree' => $tree]);
             },
             'get_muscle_volume' => function (array $a, InternalApi $api) {
                 $count = $a['weeks'] ?? 4;
