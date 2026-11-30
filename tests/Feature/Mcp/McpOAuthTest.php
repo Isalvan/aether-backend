@@ -100,7 +100,7 @@ it('conecta por OAuth con PKCE, usa el token en el MCP, renueva y se desconecta'
     [$client, $tokens] = oauthConnect($user);
     expect($tokens['token_type'])->toBe('Bearer')->and($tokens['scope'])->toBe('flowt:read flowt:write')->and($tokens['expires_in'])->toBe(3600);
     $names = collect(mcpCall($tokens['access_token'], 'tools/list')->assertOk()->json('result.tools'))->pluck('name');
-    expect($names)->toContain('create_transaction');
+    expect($names)->toContain('create_movement');
     // El token es solo de Flowt y no sirve en el resto de la API.
     mcpCall($tokens['access_token'], 'tools/list', [], 'zenith')->assertForbidden();
 
@@ -145,7 +145,7 @@ it('respeta la conexión de solo lectura, el acceso a la aplicación y la revoca
     $user = zenithUser();
     [$client, $tokens] = oauthConnect($user, 'zenith', false);
     expect($tokens['scope'])->toBe('zenith:read');
-    expect(mcpTool($tokens['access_token'], 'update_weekly_plan', ['weeks_count' => 1, 'weeks' => [[]]], 'zenith')->json('error'))->not->toBeNull();
+    expect(mcpTool($tokens['access_token'], 'update_weekly_plan', ['weeksCount' => 1], 'zenith')->json('error'))->not->toBeNull();
     mcpCall($tokens['access_token'], 'tools/list', [], 'zenith')->assertOk();
     Auth::forgetGuards();
     $this->post('/oauth/revoke', ['client_id' => $client, 'token' => $tokens['access_token']])->assertOk();

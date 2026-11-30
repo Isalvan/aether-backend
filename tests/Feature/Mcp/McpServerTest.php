@@ -13,41 +13,44 @@ it('responde a initialize y lista solo las herramientas de lectura con un token 
     mcpCall($token, 'initialize', ['protocolVersion' => '2025-06-18', 'capabilities' => (object) [], 'clientInfo' => ['name' => 'pruebas', 'version' => '1']])
         ->assertOk()->assertJsonPath('result.serverInfo.name', 'Aether Flowt');
     $names = collect(mcpCall($token, 'tools/list')->assertOk()->json('result.tools'))->pluck('name');
-    expect($names)->toContain('list_wallets', 'list_transactions')->not->toContain('create_transaction', 'void_transaction');
+    expect($names)->toContain('list_huchas', 'list_movements')->not->toContain('create_movement', 'delete_movement');
 });
 
 it('consulta los datos propios a través del mismo endpoint que la API', function () {
     $user = flowtUser();
     $wallet = flowtWallet($user, ['name' => 'Principal']);
     flowtWallet(flowtUser(), ['name' => 'Ajena']);
-    $data = mcpJson(mcpTool(mcpToken($user), 'list_wallets'));
-    expect(collect($data['data'])->pluck('name')->all())->toBe(['Principal'])
-        ->and(mcpJson(mcpTool(mcpToken($user), 'get_wallet', ['wallet' => $wallet->id]))['data']['id'])->toBe($wallet->id);
+    $data = mcpJson(mcpTool(mcpToken($user), 'list_huchas'));
+    expect(collect($data['items'])->pluck('nombre')->all())->toBe(['Principal']);
 });
 
 it('no permite ver datos ajenos ni identificadores mal formados', function () {
     $user = flowtUser();
-    $other = flowtWallet(flowtUser());
+    $stranger = flowtUser();
+    $other = flowtPosted($stranger, 'expense', 100, [flowtWallet($stranger)->id => -100]);
     $token = mcpToken($user);
-    expect(mcpTool($token, 'get_wallet', ['wallet' => $other->id])->json('result.isError'))->toBeTrue()
-        ->and(mcpTool($token, 'get_wallet', ['wallet' => 'no-es-un-uuid'])->json('result.isError'))->toBeTrue();
+    expect(mcpTool($token, 'get_movement', ['movement_id' => $other->id])->json('result.isError'))->toBeTrue()
+        ->and(mcpTool($token, 'get_movement', ['movement_id' => 'no-es-un-uuid'])->json('result.isError'))->toBeTrue();
 });
 
 it('escribe solo con permiso de escritura y devuelve los errores de validación', function () {
     $user = flowtUser();
-    $wallet = flowtWallet($user, ['name' => 'Principal']);
+    $wallet = flowtWallet($user, ['name' => 'Principal', 'wallet_type' => 'primary']);
     $read = mcpToken($user);
+    $movement = ['tipo' => 'gasto', 'concepto' => 'Café', 'importe' => 1.5, 'fecha_operacion' => '2026-11-01', 'hucha_id' => $wallet->id];
     // Sin permiso de escritura la herramienta ni siquiera existe para ese token.
-    expect(mcpTool($read, 'create_transaction', ['kind' => 'expense', 'concept' => 'Café', 'amount_minor' => 150, 'wallet_id' => $wallet->id])->json('error'))->not->toBeNull()
+    expect(mcpTool($read, 'create_movement', $movement)->json('error'))->not->toBeNull()
         ->and(Transaction::query()->count())->toBe(0);
     $write = mcpToken($user, write: true);
-    expect(collect(mcpCall($write, 'tools/list')->json('result.tools'))->pluck('name'))->toContain('create_transaction');
-    $created = mcpJson(mcpTool($write, 'create_transaction', ['kind' => 'expense', 'concept' => 'Café', 'amount_minor' => 150, 'wallet_id' => $wallet->id]));
-    expect($created['data']['concept'])->toBe('Café')->and(Transaction::query()->where('user_id', $user->id)->count())->toBe(1);
-    $invalid = mcpTool($write, 'create_transaction', ['kind' => 'expense', 'concept' => 'Sin importe']);
-    expect($invalid->json('result.isError'))->toBeTrue()->and($invalid->json('result.content.0.text'))->toContain('amount_minor');
-    $void = mcpTool($write, 'void_transaction', ['transaction' => $created['data']['id']]);
-    expect($void->json('result.isError'))->toBeFalse()->and(Transaction::query()->value('status'))->toBe('voided');
+    expect(collect(mcpCall($write, 'tools/list')->json('result.tools'))->pluck('name'))->toContain('create_movement');
+    $created = mcpJson(mcpTool($write, 'create_movement', $movement))['movement'];
+    expect($created['concepto'])->toBe('Café')->and($created['importe'])->toEqual(1.5)
+        ->and(Transaction::query()->where('user_id', $user->id)->value('amount_minor'))->toBe(150);
+    $missing = mcpTool($write, 'create_movement', ['tipo' => 'gasto', 'concepto' => 'Sin importe', 'fecha_operacion' => '2026-11-01']);
+    expect($missing->json('result.isError'))->toBeTrue()->and($missing->json('result.content.0.text'))->toContain('importe');
+    expect(mcpTool($write, 'create_movement', [...$movement, 'inventado' => 1])->json('result.isError'))->toBeTrue();
+    expect(mcpTool($write, 'delete_movement', ['movement_id' => $created['id']])->json('result.isError'))->toBeFalse()
+        ->and(Transaction::query()->value('status'))->toBe('voided');
 });
 
 it('rechaza la cookie de sesión, tokens de otra aplicación, cuentas sin acceso y tokens caducados', function () {
@@ -80,23 +83,21 @@ it('deshabilitar la cuenta revoca sus tokens', function () {
 it('el servidor de Zenith registra pesos y consulta entrenamientos', function () {
     $user = zenithUser();
     $token = mcpToken($user, 'zenith', true);
-    $result = mcpTool($token, 'put_body_weight', ['date' => '2026-10-12', 'weight_kg' => 80.5], 'zenith');
+    $result = mcpTool($token, 'log_weight', ['date' => '2026-10-12', 'weight' => 80.5], 'zenith');
     expect($result->json('result.isError'))->toBeFalse()
         ->and(BodyWeightEntry::query()->where('user_id', $user->id)->count())->toBe(1)
-        ->and(mcpJson(mcpTool($token, 'list_workouts', [], 'zenith')))->toHaveKey('data');
+        ->and(mcpTool($token, 'get_fitness_history', [], 'zenith')->json('result.structuredContent'))->toHaveKey('workouts');
     mcpCall($token, 'tools/list')->assertForbidden();
 });
 
 it('lee la carpeta de la Renta y marca un movimiento para la Renta', function () {
     $user = flowtUser();
-    $wallet = flowtWallet($user, ['name' => 'Principal']);
+    flowtWallet($user, ['name' => 'Principal', 'wallet_type' => 'primary']);
     $write = mcpToken($user, write: true);
-    $movement = mcpJson(mcpTool($write, 'create_transaction', ['kind' => 'expense', 'concept' => 'Cruz Roja', 'amount_minor' => 5000, 'wallet_id' => $wallet->id, 'occurred_at' => '2026-06-01T12:00:00Z']))['data'];
-    expect(collect(mcpCall(mcpToken($user), 'tools/list')->json('result.tools'))->pluck('name'))->toContain('get_tax_report')->not->toContain('set_tax_kind');
-    $marked = mcpJson(mcpTool($write, 'set_tax_kind', ['transaction' => $movement['id'], 'tax_kind' => 'donation']));
-    expect($marked['data']['tax']['kind'])->toBe('donation')->and($marked['data']['tax']['source'])->toBe('user');
-    $report = mcpJson(mcpTool($write, 'get_tax_report', ['year' => 2026]));
-    expect(json_encode($report))->toContain('donation')->toContain('Cruz Roja');
-    expect(mcpJson(mcpTool($write, 'set_tax_kind', ['transaction' => $movement['id'], 'tax_kind' => null]))['data']['tax']['kind'])->toBeNull()
-        ->and(mcpTool($write, 'set_tax_kind', ['transaction' => $movement['id'], 'tax_kind' => 'inventado'])->json('result.isError'))->toBeTrue();
+    $movement = mcpJson(mcpTool($write, 'create_movement', ['tipo' => 'gasto', 'concepto' => 'Cruz Roja', 'importe' => 50, 'fecha_operacion' => '2026-06-01']))['movement'];
+    expect(collect(mcpCall(mcpToken($user), 'tools/list')->json('result.tools'))->pluck('name'))->toContain('get_renta')->not->toContain('set_renta');
+    expect(mcpJson(mcpTool($write, 'set_renta', ['movement_id' => $movement['id'], 'renta' => 'donativo']))['renta_cuenta'])->toBe(['tipo' => 'donativo', 'origen' => 'usuario']);
+    expect(json_encode(mcpJson(mcpTool($write, 'get_renta', ['year' => 2026]))))->toContain('donativo')->toContain('Cruz Roja');
+    expect(mcpJson(mcpTool($write, 'set_renta', ['movement_id' => $movement['id'], 'renta' => null]))['renta'])->toBeNull()
+        ->and(mcpTool($write, 'set_renta', ['movement_id' => $movement['id'], 'renta' => 'inventado'])->json('result.isError'))->toBeTrue();
 });

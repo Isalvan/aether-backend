@@ -217,6 +217,7 @@ class WorkoutController
             'duration_seconds' => ['required', Validation::integer(), 'integer', 'min:1', 'max:'.min(172800, (int) config('zenith.max_workout_hours') * 3600)],
             'average_heart_rate' => ['sometimes', 'nullable', Validation::integer(), 'integer', 'min:20', 'max:260'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:5000'],
+            'name' => ['sometimes', 'nullable', 'string', 'max:200'],
         ];
         foreach (['distance_meters', 'calories', 'steps'] as $field) {
             $rules[$field] = ['sometimes', 'nullable', Validation::integer(), 'integer', 'min:0', 'max:2147483647'];
