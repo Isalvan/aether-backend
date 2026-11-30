@@ -31,7 +31,7 @@ El backend usa sesión de primera parte (Laravel Sanctum con cookies), no tokens
 3. Todas las peticiones con `credentials: 'include'` (o `withCredentials` en axios) y `Accept: application/json`.
 4. Inicio de sesión:
    - Con contraseña: `POST /api/v1/auth/login` con `{ email, password }`.
-   - Con Google: navegar (no `fetch`) a `GET /api/v1/auth/google/redirect`. Al terminar, Google devuelve al backend y este redirige a la URL de `AETHER_GOOGLE_RETURN_URL` del `.env` del backend con `?google=...` (hoy apunta a la consola; para el frontend hay que poner su URL, por ejemplo `http://localhost:5173/`). **No hay `signInWithPopup`**: es un flujo de redirección.
+   - Con Google: navegar (no `fetch`) a `GET /api/v1/auth/google/redirect`. Al terminar, Google devuelve al backend y este redirige a la URL de `AETHER_GOOGLE_RETURN_URL` del `.env` del backend con `?google=...` (hoy apunta a la consola). El frontend puede pedir su propio retorno con `?return=<url>` si esa URL está en `AETHER_GOOGLE_RETURN_URLS` (por ejemplo `http://localhost:5173/`); así consola, Flowt y Zenith conviven. **No hay `signInWithPopup`**: es un flujo de redirección. En la app Android, que no puede abrir Google en el WebView, se envía el ID token de Credential Manager a `POST /api/v1/auth/google/id-token`; los avisos push se registran con `PUT /api/v1/account/push-devices`.
 5. `GET /api/v1/auth/me` dice quién hay en sesión (401 si nadie). `POST /api/v1/auth/logout` la cierra.
 6. Las cuentas son por invitación: el propietario ya tiene la suya. Flowt además exige que la aplicación esté **disponible para la cuenta (concedida, o abierta a todos) y activada**; si no, toda ruta de Flowt responde **403**. Se activa con `POST /api/v1/applications/flowt/activation`.
 
@@ -126,7 +126,7 @@ El aviso por websocket es un extra: el frontend debe seguir funcionando sin él.
 | Subsanar / saldar deuda entre huchas | `POST /wallets/{id}/top-up` y `POST /wallets/{id}/debt/settle`; la deuda se deriva de los movimientos (`debt` en la cartera) |
 | Compensaciones (`compensaciones_destinos`, `compensado_por`) | `POST /transactions/{id}/compensations` y `DELETE /transactions/{id}/compensations/{other}` |
 | Borrar o restaurar una hucha | `DELETE` solo si no tiene movimientos ni deuda entre carteras pendiente (si no, 409); si los tiene, archivar con `PATCH is_active=false` (y recuperar con `true`) |
-| PIN con hash y sal en el cliente | El servidor guarda el hash: `PUT/DELETE /settings/pin` y `POST /settings/pin/verify`; 5 fallos bloquean 5 minutos (423) |
+| PIN con hash y sal en el cliente | El servidor guarda el hash: `PUT/DELETE /settings/pin` y `POST /settings/pin/verify`; 5 fallos bloquean 5 minutos (423). «Restablecer con Google»: navegar a `/api/v1/auth/google/redirect?intent=reauth&return=<url>`; al volver con `action=reauthenticated`, `DELETE /settings/pin` sin `current_pin` (vale 5 minutos, una vez) |
 | Bancos en `bancos/{uid}/items` y saldo estimado en el cliente | `/banks`, ancla con `PUT /banks/{id}/anchor` y el saldo estimado lo da el servidor (`estimated_balance_minor`) |
 | `stats/{uid}` (totales de ingresos y gastos) | No existe: el frontend ya recalcula sus estadísticas desde los movimientos; que lo siga haciendo |
 

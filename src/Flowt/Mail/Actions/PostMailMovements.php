@@ -13,6 +13,7 @@ use Flowt\Transactions\Actions\PostTransaction;
 use Flowt\Transactions\Models\Transaction;
 use Flowt\Wallets\Actions\CreateWallet;
 use Flowt\Wallets\Models\Wallet;
+use Illuminate\Support\Facades\DB;
 use Platform\Accounts\Models\UserPreference;
 use Platform\Identity\Models\User;
 use Platform\Realtime\Actions\NotifyChange;
@@ -38,6 +39,7 @@ class PostMailMovements
             }
         }
         $ids = [];
+        $posted = [];
         foreach ($movements as $index => $movement) {
             $receipt = MailMovement::query()->where('bank_email_id', $email->id)->where('movement_index', $index)->first();
             if ($receipt !== null) {
@@ -96,6 +98,12 @@ class PostMailMovements
             ], 'email');
             MailMovement::query()->create(['bank_email_id' => $email->id, 'movement_index' => $index, 'transaction_id' => $transaction->id]);
             $ids[] = $transaction->id;
+            $posted[] = ['kind' => $movement['kind'], 'amount_minor' => (int) $movement['amount_minor'], 'concept' => $movement['concept'], 'currency' => $movement['currency']];
+        }
+        if (! $manual && $posted !== []) {
+            // Aviso al móvil solo cuando el movimiento ya está guardado; un fallo del aviso no afecta al correo.
+            $userId = $email->user_id;
+            DB::afterCommit(fn () => app(NotifyNewMailMovements::class)->execute($userId, $posted));
         }
         $email->update([
             'status' => 'processed', 'transaction_ids' => $ids, 'processed_at' => now()->utc(),
