@@ -114,3 +114,23 @@ it('rejects an oversized routine preload without creating a session', function (
     $this->postJson('/api/v1/zenith/workouts', ['routine_id' => $routine->id])->assertUnprocessable()->assertJsonValidationErrors('routine_id');
     expect(Workout::query()->count())->toBe(0);
 });
+
+it('deletes the replaced workouts atomically when logging a merge', function () {
+    $user = zenithUser();
+    $first = fixtureWorkout($user);
+    $second = fixtureWorkout($user);
+    loginZenith($this, $user);
+    $body = workoutDocument() + ['replaces' => [strtoupper($first->id), $second->id]];
+    $created = $this->postJson('/api/v1/zenith/workouts/log', $body)->assertCreated()->json('data.id');
+    expect(Workout::query()->whereKey([$first->id, $second->id])->count())->toBe(0)
+        ->and(Workout::query()->whereKey($created)->exists())->toBeTrue();
+});
+
+it('saves nothing when a replaced workout is missing', function () {
+    $user = zenithUser();
+    $kept = fixtureWorkout($user);
+    loginZenith($this, $user);
+    $body = workoutDocument() + ['replaces' => [$kept->id, (string) Str::uuid7()]];
+    $this->postJson('/api/v1/zenith/workouts/log', $body)->assertNotFound();
+    expect(Workout::query()->where('user_id', $user->id)->pluck('id')->all())->toBe([$kept->id]);
+});
