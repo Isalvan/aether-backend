@@ -80,12 +80,6 @@ class AuthorizationServer
             'authorization_response_iss_parameter_supported' => true];
     }
 
-    /** WWW-Authenticate de un 401 en /mcp/{app}: el cliente MCP empieza el flujo solo. */
-    public function challenge(string $application): string
-    {
-        return 'Bearer resource_metadata="'.$this->issuer().'/.well-known/oauth-protected-resource/mcp/'.$application.'", scope="'.implode(' ', $this->scopes($application)).'"';
-    }
-
     // --- Registro dinámico de clientes ---------------------------------------
 
     /**

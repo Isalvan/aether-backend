@@ -8,7 +8,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Platform\Applications\Http\Middleware\EnsureApplicationAccess;
 use Platform\Identity\Http\Middleware\EnsureAccountSessionIsValid;
-use Platform\Mcp\Http\Middleware\AddMcpChallenge;
 use Platform\Mcp\Http\Middleware\EnsureMcpAccess;
 use Platform\System\Http\Middleware\AssignCorrelationId;
 use Sentry\Laravel\Integration;
@@ -31,7 +30,6 @@ return Application::configure(basePath: dirname(__DIR__))
             'account.session' => EnsureAccountSessionIsValid::class,
             'app.access' => EnsureApplicationAccess::class,
             'mcp.access' => EnsureMcpAccess::class,
-            'mcp.challenge' => AddMcpChallenge::class,
             'zenith.changes' => NotifyZenithChanges::class,
         ]);
         // Laravel adelanta la autenticación por prioridad; la sesión de cuenta debe evaluarse antes

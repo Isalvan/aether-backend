@@ -59,7 +59,7 @@ function oauthConnect(User $user, string $application = 'flowt', bool $write = t
 
 it('anuncia los metadatos y responde 401 con el desafío para que el cliente se conecte solo', function () {
     $this->postJson('/mcp/flowt', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])->assertUnauthorized()
-        ->assertHeader('WWW-Authenticate', 'Bearer resource_metadata="'.config('app.url').'/.well-known/oauth-protected-resource/mcp/flowt", scope="flowt:read flowt:write"');
+        ->assertHeader('WWW-Authenticate', 'Bearer realm="mcp", resource_metadata="'.config('app.url').'/.well-known/oauth-protected-resource/mcp/flowt"');
     $this->getJson('/.well-known/oauth-protected-resource/mcp/zenith')->assertOk()
         ->assertJsonPath('resource', config('app.url').'/mcp/zenith')->assertJsonPath('authorization_servers.0', config('app.url'));
     $this->getJson('/.well-known/oauth-protected-resource/mcp/otra')->assertNotFound();

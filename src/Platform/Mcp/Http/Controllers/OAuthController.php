@@ -18,8 +18,9 @@ class OAuthController
 {
     public function __construct(private AuthorizationServer $server) {}
 
-    public function protectedResource(string $application): JsonResponse
+    public function protectedResource(string $path): JsonResponse
     {
+        $application = str_starts_with($path, 'mcp/') ? substr($path, 4) : '';
         abort_unless(in_array($application, McpScopes::APPLICATIONS, true), 404);
 
         return response()->json($this->server->resourceMetadata($application));
