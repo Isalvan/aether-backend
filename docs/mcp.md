@@ -46,6 +46,17 @@ claude mcp add --transport http aether-flowt http://localhost:8000/mcp/flowt --h
 claude mcp add --transport http aether-zenith http://localhost:8000/mcp/zenith --header "Authorization: Bearer <token>"
 ```
 
+## Conectar por OAuth (ChatGPT y otros conectores remotos)
+
+Igual que en los Workers: el cliente se registra solo y el usuario aprueba la conexión en la pantalla de su aplicación, sin copiar ningún token. Hace falta una URL pública (`APP_URL`) y configurar la pantalla de consentimiento de cada aplicación con `AETHER_MCP_FLOWT_CONSENT_URL` y `AETHER_MCP_ZENITH_CONSENT_URL`.
+
+1. Una llamada sin token a `/mcp/{app}` responde 401 con `WWW-Authenticate` apuntando a `/.well-known/oauth-protected-resource/mcp/{app}`. Los metadatos del servidor de autorización están en `/.well-known/oauth-authorization-server`.
+2. El cliente se registra en `POST /oauth/register` (cliente público, sin secreto) y abre `GET /oauth/authorize`. Esa ruta redirige a la pantalla de consentimiento de la aplicación del recurso pedido, con la misma petición.
+3. La pantalla, con la sesión del usuario, describe la petición con `POST /api/v1/account/mcp-oauth/preview` (`{"params": {...}}`) y responde con `POST /api/v1/account/mcp-oauth/decision` (`{"params": {...}, "approve": true, "write": false}`). Después lleva al navegador a `data.redirect_to`.
+4. El cliente cambia el código en `POST /oauth/token` con PKCE S256. Recibe un token de acceso de una hora, que es un token personal de Sanctum con los permisos de la conexión, y uno de renovación de 90 días que rota en cada uso. `POST /oauth/revoke` termina la conexión.
+
+Las aplicaciones conectadas se listan con `GET /api/v1/account/mcp-connections` (`?application=zenith` para filtrar) y se desconectan con `DELETE /api/v1/account/mcp-connections/{id}`. Un código usado dos veces, o un token de renovación antiguo usado después de rotar, termina la conexión.
+
 ## Seguridad
 
 - Los tokens no sirven en el resto de la API, y el servidor MCP no acepta la cookie de sesión.

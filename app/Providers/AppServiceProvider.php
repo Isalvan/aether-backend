@@ -44,6 +44,11 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(120)->by($request->user()?->getAuthIdentifier() ?: $request->ip());
         });
 
+        // OAuth de los servidores MCP: endpoints públicos, límite por IP.
+        RateLimiter::for('oauth', function ($request) {
+            return Limit::perMinute(30)->by($request->ip());
+        });
+
         // Los tokens personales solo existen para los servidores MCP: en el resto de la API
         // se ignoran y solo vale la sesión del frontend.
         Sanctum::getAccessTokenFromRequestUsing(

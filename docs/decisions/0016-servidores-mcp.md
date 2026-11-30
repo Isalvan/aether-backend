@@ -29,3 +29,5 @@ Se adopta la **opción 2** con **tokens personales de Sanctum**, y OAuth queda p
 - No hay herramientas para el PIN, la conexión de Gmail ni los borrados de carteras, categorías, rutinas o entrenamientos. Son operaciones sensibles o irreversibles que siguen solo en la aplicación.
 - Las herramientas compuestas del MCP antiguo de Flowt (resumen de movimientos, revisión asistida, huchas con deuda...) no tienen equivalente directo. El asistente puede construirlas con las de consulta.
 - Cuando haya VPS: OAuth para conectores remotos.
+
+**Actualización (2026-11-30)**: para que Flowt y Zenith funcionen exactamente igual que con los Workers, se añade OAuth 2.1 propio (registro dinámico, PKCE, renovación rotatoria) sin Passport. Los tokens de acceso son tokens personales de Sanctum con nombre `oauth:{app}:{conexión}`. Solo sirve para conectores remotos cuando haya URL pública. Ver [mcp.md](../mcp.md).
