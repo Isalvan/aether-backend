@@ -15,6 +15,26 @@ class PlannedDaysForWeek
     }
 
     /**
+     * Fechas (AAAA-MM-DD) de los días con rutina del plan activo en la semana de $date, en orden.
+     *
+     * @return list<string>
+     */
+    public function dates(string $userId, string $date): array
+    {
+        $schedule = TrainingSchedule::query()->where('user_id', $userId)->where('kind', 'active')->with('days')->first();
+        if ($schedule === null) {
+            return [];
+        }
+        $monday = CarbonImmutable::parse($date, 'UTC')->startOfWeek(CarbonInterface::MONDAY);
+        $week = ActiveScheduleWeek::calculate($schedule->start_date?->toDateString() ?? $monday->toDateString(), $monday->toDateString(), $schedule->weeks_count, $schedule->manual_active_week);
+        // day_of_week: 0 domingo … 6 sábado.
+        $dates = $schedule->days->where('week_index', $week)
+            ->map(fn ($day): string => $monday->addDays(($day->day_of_week + 6) % 7)->toDateString())->unique()->sort()->values()->all();
+
+        return $dates;
+    }
+
+    /**
      * Carga el plan una sola vez para recorrer el historial sin consultas por semana.
      *
      * @return Closure(string): int

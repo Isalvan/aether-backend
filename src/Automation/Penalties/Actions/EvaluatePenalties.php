@@ -13,9 +13,10 @@ class EvaluatePenalties
 {
     public function __construct(private RecordOutboxMessage $outbox, private NotifyChange $notify) {}
 
-    public function execute(string $userId, string $weekStart, int $shortfall, int $previousShortfall): void
+    /** @param list<string> $missedDates  días del plan multados, uno por unidad (el primero es la unidad 1) */
+    public function execute(string $userId, string $weekStart, int $shortfall, int $previousShortfall, array $missedDates = []): void
     {
-        DB::transaction(function () use ($userId, $weekStart, $shortfall, $previousShortfall): void {
+        DB::transaction(function () use ($userId, $weekStart, $shortfall, $previousShortfall, $missedDates): void {
             $user = User::withTrashed()->whereKey($userId)->lockForUpdate()->first();
             if ($user === null || ($user->trashed() && $shortfall >= $previousShortfall)) {
                 return;
@@ -45,7 +46,8 @@ class EvaluatePenalties
                         aggregateType: 'automation.penalty', aggregateId: $penalty->id,
                         payload: ['penalty_id' => $penalty->id, 'user_id' => $userId, 'week_start' => $weekStart,
                             'unit' => $unit, 'amount_minor' => $penalty->amount_minor, 'currency' => $penalty->currency,
-                            'source_wallet_id' => $penalty->source_wallet_id, 'target_wallet_id' => $penalty->target_wallet_id],
+                            'source_wallet_id' => $penalty->source_wallet_id, 'target_wallet_id' => $penalty->target_wallet_id,
+                            'missed_date' => $missedDates[$unit - 1] ?? null],
                         userId: $userId,
                     );
                 }

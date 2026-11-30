@@ -2,8 +2,10 @@
 
 use Automation\Penalties\Actions\ImportPenaltyHistory;
 use Automation\Penalties\Models\Penalty;
+use Automation\Penalties\Models\PenaltyRule;
 use Carbon\CarbonImmutable;
 use Database\Factories\UserFactory;
+use Flowt\Transactions\Actions\PostTransaction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Platform\Events\Models\OutboxMessage;
 
@@ -76,4 +78,28 @@ it('rechaza ficheros sin la colección y cuentas inexistentes', function () {
     $this->artisan('automation:penalties:import-history', ['file' => $file, '--user' => $this->user->id])->assertExitCode(2);
     $this->artisan('automation:penalties:import-history', ['file' => penaltyHistoryFile([]), '--user' => 'nadie@example.test'])->assertFailed();
     $this->artisan('automation:penalties:import-history', ['file' => penaltyHistoryFile([])])->assertExitCode(2);
+});
+
+it('activa la regla con las huchas e importe de la última multa importada del worker', function () {
+    $source = flowtWallet($this->user, ['name' => 'Gasto']);
+    $target = flowtWallet($this->user, ['name' => 'Ahorro']);
+    app(PostTransaction::class)->execute($this->user->id, ['kind' => 'transfer', 'concept' => 'Multa ZenithFit: Entrenamiento no realizado (2026-10-07)',
+        'amount_minor' => 1500, 'occurred_at' => '2026-10-08T02:00:00Z', 'entries' => [
+            ['wallet_id' => $source->id, 'amount_minor' => -1500], ['wallet_id' => $target->id, 'amount_minor' => 1500],
+        ]], 'migration', true);
+    $file = penaltyHistoryFile([['id' => '2026-10-07', 'date' => '2026-10-07', 'status' => 'MULTADO', 'amount' => 15]]);
+    $this->artisan('automation:penalties:import-history', ['file' => $file, '--user' => $this->user->email, '--activate' => true, '--dry-run' => true])->assertSuccessful();
+    expect(PenaltyRule::forUser($this->user->id)->enabled)->toBeFalse();
+    $this->artisan('automation:penalties:import-history', ['file' => $file, '--user' => $this->user->email, '--activate' => true])
+        ->expectsOutput('Regla activada: 15,00 EUR de '.$source->id.' a '.$target->id.'.')->assertSuccessful();
+    $rule = PenaltyRule::forUser($this->user->id);
+    expect($rule->enabled)->toBeTrue()->and($rule->amount_minor)->toBe(1500)
+        ->and($rule->source_wallet_id)->toBe($source->id)->and($rule->target_wallet_id)->toBe($target->id)
+        ->and($rule->activation_week_start->toDateString())->toBe('2026-10-12');
+});
+
+it('no activa nada si no hay multas del worker importadas', function () {
+    $file = penaltyHistoryFile([]);
+    $this->artisan('automation:penalties:import-history', ['file' => $file, '--user' => $this->user->email, '--activate' => true])->assertFailed();
+    expect(PenaltyRule::forUser($this->user->id)->enabled)->toBeFalse();
 });

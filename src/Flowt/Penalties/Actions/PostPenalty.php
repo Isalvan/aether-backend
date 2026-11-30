@@ -20,7 +20,7 @@ class PostPenalty
 {
     public function __construct(private PostTransaction $post, private PenaltyEvents $events) {}
 
-    /** @param array{penalty_id: string, user_id: string, week_start: string, unit: int, amount_minor: int, currency: string, source_wallet_id: string, target_wallet_id: string} $data */
+    /** @param array{penalty_id: string, user_id: string, week_start: string, unit: int, amount_minor: int, currency: string, source_wallet_id: string, target_wallet_id: string, missed_date?: string|null} $data */
     public function execute(array $data, CarbonImmutable $requestedAt): void
     {
         DB::transaction(function () use ($data, $requestedAt): void {
@@ -65,10 +65,9 @@ class PostPenalty
                     }
                 }
                 $date = $requestedAt->setTimezone(UserPreference::forUser($userId)->timezone)->startOfDay()->utc();
-                $week = CarbonImmutable::parse($data['week_start'])->format('d/m/Y');
                 $transaction = $this->post->execute($userId, [
                     'kind' => Transaction::KIND_TRANSFER,
-                    'concept' => "Multa Zenith: entrenamiento no realizado (semana del {$week}, n.º {$data['unit']})",
+                    'concept' => self::concept($data),
                     'amount_minor' => $data['amount_minor'], 'occurred_at' => $date->toISOString(),
                     'entries' => [
                         ['wallet_id' => $data['source_wallet_id'], 'amount_minor' => -$data['amount_minor']],
@@ -85,5 +84,20 @@ class PostPenalty
             ]);
             $this->events->publish($penalty);
         });
+    }
+
+    /**
+     * El concepto de la multa del worker antiguo de ZenithFit, con el día del plan incumplido. Sin ese día
+     * (un evento antiguo), la semana y el número de la multa.
+     *
+     * @param  array{week_start: string, unit: int, missed_date?: string|null}  $data
+     */
+    public static function concept(array $data): string
+    {
+        $day = $data['missed_date'] ?? null;
+
+        return is_string($day) && $day !== ''
+            ? "Multa ZenithFit: Entrenamiento no realizado ({$day})"
+            : 'Multa ZenithFit: Entrenamiento no realizado (semana del '.CarbonImmutable::parse($data['week_start'])->format('d/m/Y').", n.º {$data['unit']})";
     }
 }

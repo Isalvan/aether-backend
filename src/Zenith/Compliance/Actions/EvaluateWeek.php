@@ -10,11 +10,12 @@ use Platform\Identity\Models\User;
 use Platform\Notifications\Actions\SendNotification;
 use Platform\Notifications\Exceptions\NotificationRecipientNotFound;
 use Zenith\Compliance\Models\WeeklyCompliance;
+use Zenith\Planning\Actions\PlannedDaysForWeek;
 use Zenith\Streak\Actions\StreakCalculator;
 
 class EvaluateWeek
 {
-    public function __construct(private SnapshotWeeklyTarget $targets, private StreakCalculator $calculator, private RecordOutboxMessage $outbox, private SendNotification $notifications) {}
+    public function __construct(private PlannedDaysForWeek $plannedDays, private SnapshotWeeklyTarget $targets, private StreakCalculator $calculator, private RecordOutboxMessage $outbox, private SendNotification $notifications) {}
 
     public function execute(string $userId, string $date): WeeklyCompliance
     {
@@ -65,13 +66,34 @@ class EvaluateWeek
                     aggregateType: 'zenith.weekly_compliance',
                     aggregateId: $state->id,
                     payload: ['user_id' => $userId, 'week_start' => $start->toDateString(), 'shortfall' => $shortfall, 'previous_shortfall' => $previous,
-                        'goal' => $target->goal, 'effective_target' => $state->effective_target, 'training_days' => $state->training_days],
+                        'goal' => $target->goal, 'effective_target' => $state->effective_target, 'training_days' => $state->training_days,
+                        'missed_dates' => $this->missedDates($userId, $start, $now, $trained, $protected, $shortfall)],
                     userId: $userId,
                 );
             }
 
             return $state;
         });
+    }
+
+    /**
+     * Los días del plan que se multan, como el worker antiguo de ZenithFit en modo semanal flexible: los
+     * entrenamientos libres cubren primero los días programados más antiguos, así que quedan sin cubrir los
+     * últimos días programados ya vencidos. Sirve para el concepto de cada multa, uno por unidad de déficit.
+     *
+     * @param  array<string, true>  $trained
+     * @param  array<string, true>  $protected
+     * @return list<string>
+     */
+    private function missedDates(string $userId, CarbonImmutable $start, CarbonImmutable $now, array $trained, array $protected, int $shortfall): array
+    {
+        if ($shortfall < 1) {
+            return [];
+        }
+        $missed = array_values(array_filter($this->plannedDays->dates($userId, $start->toDateString()), fn (string $date): bool => ! isset($trained[$date]) && ! isset($protected[$date])
+            && $now->gte(CarbonImmutable::parse($date, $now->timezone)->addDay()->setTime(23, 59, 59))));
+
+        return array_slice($missed, -$shortfall);
     }
 
     private function warn(string $userId, int $needed, string $weekStart): void
