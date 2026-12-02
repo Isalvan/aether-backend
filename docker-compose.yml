@@ -53,6 +53,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+      # Arranque en frío en Windows: Postgres tarda más de 25 s en aceptar conexiones.
+      start_period: 60s
     volumes:
       - aether_postgres_data:/var/lib/postgresql/data
       - ./docker/postgres/init-testing.sql:/docker-entrypoint-initdb.d/20-testing.sql:ro
@@ -242,6 +244,10 @@ services:
     depends_on:
       app:
         condition: service_started
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
 networks:
   aether_network:
