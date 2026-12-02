@@ -26,6 +26,12 @@ it('creates and updates a day with a stable id, JSON kilograms, UTC instants and
     $this->putJson('/api/v1/zenith/body-weight/2026-01-01', ['weight_kg' => 74, 'measured_at' => '2026-01-01T08:30:00.123456+02:00'])
         ->assertOk()->assertJsonPath('data.measured_at', '2026-01-01T06:30:00.000000Z');
     $this->getJson('/api/v1/zenith/body-weight')->assertOk()->assertJsonPath('data.0.measured_at', '2026-01-01T06:30:00.000000Z');
+    // Sin hora, como lo manda la app al apuntar un pesaje sin rellenarla: se acepta y borra la hora guardada.
+    $this->putJson('/api/v1/zenith/body-weight/2026-01-01', ['weight_kg' => 74, 'measured_at' => null])
+        ->assertOk()->assertJsonPath('data.measured_at', null);
+    $this->putJson('/api/v1/zenith/body-weight/2026-01-02', ['weight_kg' => 80, 'note' => null, 'measured_at' => null])
+        ->assertCreated()->assertJsonPath('data.measured_at', null);
+    $this->deleteJson('/api/v1/zenith/body-weight/2026-01-02')->assertNoContent();
     expect(BodyWeightEntry::query()->where('user_id', $user->id)->count())->toBe(1)
         ->and(AuditEntry::query()->where('action', 'like', 'zenith.%')->count())->toBe(0);
     $this->deleteJson('/api/v1/zenith/body-weight/2026-01-01')->assertNoContent();

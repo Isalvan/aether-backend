@@ -11,7 +11,7 @@ use OpenApi\Attributes as OA;
     properties: [
         new OA\Property(property: 'weight_kg', type: 'number', minimum: 0, exclusiveMinimum: true, maximum: 1000),
         new OA\Property(property: 'note', type: 'string', nullable: true, maxLength: 1000),
-        new OA\Property(property: 'measured_at', type: 'string', format: 'date-time', description: 'ISO 8601 con segundos y zona explícita. Se devuelve en UTC.'),
+        new OA\Property(property: 'measured_at', type: 'string', format: 'date-time', nullable: true, description: 'ISO 8601 con segundos y zona explícita. Se devuelve en UTC. null borra la hora.'),
     ],
 )]
 class BodyWeightPutSchema {}
