@@ -20,7 +20,7 @@ class UserSettings extends Model
 
     protected $keyType = 'string';
 
-    protected $fillable = ['weight_unit', 'distance_unit', 'available_days', 'height_cm', 'birth_date', 'target_weight_kg', 'goal', 'injuries', 'description', 'effort_scale', 'internal_reminders_enabled', 'reminder_time', 'reminder_days', 'rest_push_enabled'];
+    protected $fillable = ['weight_unit', 'distance_unit', 'available_days', 'height_cm', 'birth_date', 'target_weight_kg', 'goal', 'injuries', 'description', 'effort_scale', 'internal_reminders_enabled', 'reminder_time', 'reminder_days', 'rest_push_enabled', 'theme', 'title'];
 
     protected $attributes = ['weight_unit' => 'kg', 'distance_unit' => 'km', 'effort_scale' => 'rpe', 'internal_reminders_enabled' => false, 'rest_push_enabled' => false];
 

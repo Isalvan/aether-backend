@@ -25,6 +25,7 @@ it('returns all migration defaults without inserting a row', function () {
         'available_days' => null, 'height_cm' => null, 'birth_date' => null, 'target_weight_kg' => null,
         'goal' => null, 'injuries' => null, 'description' => null, 'effort_scale' => 'rpe',
         'internal_reminders_enabled' => false, 'reminder_time' => null, 'reminder_days' => null, 'rest_push_enabled' => false,
+        'theme' => null, 'title' => null,
     ]]);
     expect(UserSettings::query()->count())->toBe(0);
 });
@@ -97,4 +98,14 @@ it('accepts upper and lower settings boundaries and rejects a birth date of toda
     loginZenith($this, zenithUser());
     $this->putJson('/api/v1/zenith/settings', ['height_cm' => 300, 'target_weight_kg' => 1000, 'birth_date' => '1900-01-01', 'reminder_time' => '00:00'])->assertOk();
     $this->putJson('/api/v1/zenith/settings', ['birth_date' => now('Europe/Madrid')->toDateString()])->assertUnprocessable()->assertJsonValidationErrors('birth_date');
+});
+
+it('guarda el tema y el título de las recompensas del árbol de logros', function () {
+    loginZenith($this, zenithUser());
+    $this->putJson('/api/v1/zenith/settings', ['theme' => 'forja', 'title' => 'Coloso Zenith'])->assertOk()
+        ->assertJsonPath('data.theme', 'forja')->assertJsonPath('data.title', 'Coloso Zenith');
+    $this->putJson('/api/v1/zenith/settings', ['theme' => 'arcoiris'])->assertUnprocessable()->assertJsonValidationErrors('theme');
+    $this->putJson('/api/v1/zenith/settings', ['title' => str_repeat('a', 61)])->assertUnprocessable()->assertJsonValidationErrors('title');
+    $this->putJson('/api/v1/zenith/settings', ['theme' => null, 'title' => null])->assertOk()
+        ->assertJsonPath('data.theme', null)->assertJsonPath('data.title', null);
 });

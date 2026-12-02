@@ -57,6 +57,12 @@ class Catalog
         return self::data()['tree_branches'];
     }
 
+    /** @return list<array{id: string, name: string, swatch: list<string>}> */
+    public static function themes(): array
+    {
+        return self::data()['themes'];
+    }
+
     /** @return list<array<string, mixed>> */
     public static function treeNodes(): array
     {

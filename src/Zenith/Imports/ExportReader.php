@@ -6,6 +6,7 @@ use Exception;
 use Illuminate\Support\Carbon;
 use InvalidArgumentException;
 use JsonException;
+use Zenith\Achievements\Catalog;
 
 class ExportReader
 {
@@ -124,8 +125,12 @@ class ExportReader
         if (! is_array($value)) {
             return $value;
         }
-        foreach (['updatedAt', 'mcpKey', 'mcpCreatedAt', 'mcpRevokedAt', 'theme'] as $key) {
+        foreach (['updatedAt', 'mcpKey', 'mcpCreatedAt', 'mcpRevokedAt'] as $key) {
             unset($value[$key]);
+        }
+        // El `theme: 'dark'` antiguo es ruido; un tema del árbol de logros sí es un ajuste del usuario.
+        if (array_key_exists('theme', $value) && ! in_array($value['theme'], array_column(Catalog::themes(), 'id'), true)) {
+            unset($value['theme']);
         }
         if (! array_is_list($value)) {
             ksort($value);

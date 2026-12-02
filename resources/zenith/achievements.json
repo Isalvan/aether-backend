@@ -646,6 +646,56 @@
       "icon": "HeartPulse"
     }
   ],
+  "themes": [
+    {
+      "id": "zenith",
+      "name": "Zenith",
+      "swatch": [
+        "#0A0A0B",
+        "#00EEFF"
+      ]
+    },
+    {
+      "id": "obsidiana",
+      "name": "Obsidiana Cyan",
+      "swatch": [
+        "#020304",
+        "#2DE2D0"
+      ]
+    },
+    {
+      "id": "forja",
+      "name": "Forja Carmesí & Acero",
+      "swatch": [
+        "#0E0E10",
+        "#FF3B3B"
+      ]
+    },
+    {
+      "id": "monocromo",
+      "name": "Monocromo Táctico",
+      "swatch": [
+        "#0C0D0B",
+        "#E4E6DF"
+      ]
+    },
+    {
+      "id": "neon",
+      "name": "Ciber-Verde Neón",
+      "swatch": [
+        "#050A06",
+        "#39FF14"
+      ]
+    },
+    {
+      "id": "void_gold",
+      "name": "Zenith Void & Gold",
+      "swatch": [
+        "#050508",
+        "#F5C542"
+      ]
+    }
+  ],
   "tree_nodes": [
     {
       "id": "T1",
@@ -667,7 +717,8 @@
         "title": "Iniciado del Hierro",
         "perks": [
           "Tema visual «Obsidiana Cyan»"
-        ]
+        ],
+        "theme": "obsidiana"
       }
     },
     {
@@ -696,7 +747,8 @@
         "title": "Forjador de Metales",
         "perks": [
           "Badge metálico en la tarjeta de estadísticas"
-        ]
+        ],
+        "perk": "metal_badge"
       }
     },
     {
@@ -727,7 +779,8 @@
         "title": "Coloso Zenith",
         "perks": [
           "Tema visual «Forja Carmesí & Acero»"
-        ]
+        ],
+        "theme": "forja"
       }
     },
     {
@@ -746,7 +799,8 @@
         "title": "Guardián de la Racha",
         "perks": [
           "Llama activa en la barra de navegación"
-        ]
+        ],
+        "perk": "nav_flame"
       }
     },
     {
@@ -770,7 +824,8 @@
         "title": "El Inflexible",
         "perks": [
           "Tema visual «Monocromo Táctico»"
-        ]
+        ],
+        "theme": "monocromo"
       }
     },
     {
@@ -811,7 +866,8 @@
         "title": "Ritmo Constante",
         "perks": [
           "Ritmo cardíaco destacado en el registro de cardio"
-        ]
+        ],
+        "perk": "cardio_heart"
       }
     },
     {
@@ -839,7 +895,8 @@
         "title": "Motor Híbrido",
         "perks": [
           "Tema visual «Ciber-Verde Neón»"
-        ]
+        ],
+        "theme": "neon"
       }
     },
     {
@@ -863,7 +920,8 @@
         "title": "Espartano Incansable",
         "perks": [
           "Corona en el resumen de cardio"
-        ]
+        ],
+        "perk": "cardio_crown"
       }
     },
     {
@@ -889,7 +947,9 @@
         "perks": [
           "Tema visual «Zenith Void & Gold»",
           "Partículas doradas en el panel de inicio"
-        ]
+        ],
+        "theme": "void_gold",
+        "perk": "gold_particles"
       }
     }
   ]

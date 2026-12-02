@@ -3033,7 +3033,9 @@ El rol de administrador (`admin`) no proporciona acceso implícito ni privilegio
   "internal_reminders_enabled": false,
   "reminder_time": null,
   "reminder_days": null,
-  "rest_push_enabled": false
+  "rest_push_enabled": false,
+  "theme": null,
+  "title": null
 }
 ```
 
@@ -3197,7 +3199,9 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
         "internal_reminders_enabled": false,
         "reminder_time": null,
         "reminder_days": null,
-        "rest_push_enabled": false
+        "rest_push_enabled": false,
+        "theme": null,
+        "title": null
       }
     }
     ```
@@ -3217,6 +3221,8 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
     - `effort_scale`: opcional, `"rpe"` o `"rir"`.
     - `internal_reminders_enabled`: opcional, booleano.
     - `rest_push_enabled`: opcional, booleano (aviso push al terminar el descanso durante un entreno; por defecto `false`).
+    - `theme`: opcional, tema visual de las recompensas del árbol de logros: `"zenith"`, `"obsidiana"`, `"forja"`, `"monocromo"`, `"neon"` o `"void_gold"`, o `null`. La aplicación solo lo aplica si el nodo que lo da está desbloqueado.
+    - `title`: opcional, título del árbol de logros que se muestra en el perfil (hasta 60 caracteres), o `null`.
     - `reminder_time`: opcional, hora `"HH:mm"`, o `null`.
     - `available_days`: opcional, array de enteros únicos entre 0 y 6 (0 domingo a 6 sábado), máximo 7 elementos, o `null`.
     - `reminder_days`: opcional, array de enteros únicos entre 0 y 6, máximo 7 elementos, o `null`.
