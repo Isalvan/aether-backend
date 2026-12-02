@@ -664,7 +664,8 @@ it('importa los datos de revisión, la Renta, los avisos descartados y las regla
         'duplicados_descartados' => ['archived-expense', 'missing']];
     $movements['cash-income'] = [...$movements['cash-income'], 'renta' => 'no', 'renta_sugerida' => 'intereses', 'categoria_sugerida' => 'intereses',
         'compensaciones_descartadas' => ['expense']];
-    $movements['transfer-in'] = [...$movements['transfer-in'], 'review_version' => 9];
+    // Flowt marcaba como internos algunos traspasos (p. ej. las multas de ZenithFit); la tabla solo lo admite en ingresos y gastos.
+    $movements['transfer-in'] = [...$movements['transfer-in'], 'review_version' => 9, 'es_interno' => true];
     $export['collections']['movimientos'] = $movements->values()->all();
     $export['collections']['review_configuration'] = ['category_huchas' => ['restaurantes' => 'cash', 'desconocida' => 'cash', 'ocio' => 'nope']];
     $this->paths[] = $file = importFile($export);
@@ -682,7 +683,8 @@ it('importa los datos de revisión, la Renta, los avisos descartados y las regla
     expect($income->tax_kind)->toBe('none')->and($income->suggested_tax_kind)->toBe('interest')
         ->and(Category::query()->findOrFail($income->suggested_category_id)->code)->toBe('intereses')
         ->and($income->suggested_category_confidence)->toBe('baja')->and($income->is_internal)->toBeFalse();
-    expect(Transaction::query()->findOrFail(importedId($user->id, 'movimientos', 'transfer-out'))->review_version)->toBe(0);
+    expect(Transaction::query()->findOrFail(importedId($user->id, 'movimientos', 'transfer-out'))->review_version)->toBe(0)
+        ->and(Transaction::query()->findOrFail(importedId($user->id, 'movimientos', 'transfer-in'))->is_internal)->toBeFalse();
 
     $archived = importedId($user->id, 'movimientos', 'archived-expense');
     expect(TransactionDismissal::query()->where('kind', 'duplicate')->get()->map(fn ($row) => [$row->transaction_id, $row->other_transaction_id])->sort()->values()->all())

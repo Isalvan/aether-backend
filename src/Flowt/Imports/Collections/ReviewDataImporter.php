@@ -51,7 +51,8 @@ class ReviewDataImporter
             return;
         }
         $kind = $transaction->kind;
-        $values = ['is_internal' => ($document['es_interno'] ?? false) === true];
+        // Un traspaso ya es interno por definición: la marca solo existe en ingresos y gastos (restricción de la tabla).
+        $values = ['is_internal' => $kind !== Transaction::KIND_TRANSFER && ($document['es_interno'] ?? false) === true];
         $suggested = $kind === Transaction::KIND_TRANSFER || ! is_string($document['categoria_sugerida'] ?? null) ? null
             : $context->category($document['categoria_sugerida'], $kind, $id);
         $confidence = $document['categoria_confianza'] ?? 'baja';
