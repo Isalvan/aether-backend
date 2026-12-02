@@ -61,7 +61,7 @@ class BodyWeightController
         $data = $request->validate([
             'weight_kg' => ['required', Validation::number(2, 0, 1000, true)],
             'note' => ['sometimes', 'nullable', 'string', 'max:1000'],
-            'measured_at' => ['sometimes', 'date', 'regex:/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/'],
+            'measured_at' => ['sometimes', 'nullable', 'date', 'regex:/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/'],
         ], [...Validation::messages(), 'date' => 'El campo :attribute debe ser una fecha-hora ISO 8601 válida.']);
         $entry = $action->execute($user, $date, $data);
 
