@@ -3033,7 +3033,9 @@ El rol de administrador (`admin`) no proporciona acceso implícito ni privilegio
   "internal_reminders_enabled": false,
   "reminder_time": null,
   "reminder_days": null,
-  "rest_push_enabled": false
+  "rest_push_enabled": false,
+  "theme": null,
+  "title": null
 }
 ```
 
@@ -3197,7 +3199,9 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
         "internal_reminders_enabled": false,
         "reminder_time": null,
         "reminder_days": null,
-        "rest_push_enabled": false
+        "rest_push_enabled": false,
+        "theme": null,
+        "title": null
       }
     }
     ```
@@ -3217,6 +3221,8 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
     - `effort_scale`: opcional, `"rpe"` o `"rir"`.
     - `internal_reminders_enabled`: opcional, booleano.
     - `rest_push_enabled`: opcional, booleano (aviso push al terminar el descanso durante un entreno; por defecto `false`).
+    - `theme`: opcional, tema visual de las recompensas del árbol de logros: `"zenith"`, `"obsidiana"`, `"forja"`, `"monocromo"`, `"neon"` o `"void_gold"`, o `null`. La aplicación solo lo aplica si el nodo que lo da está desbloqueado.
+    - `title`: opcional, título del árbol de logros que se muestra en el perfil (hasta 60 caracteres), o `null`.
     - `reminder_time`: opcional, hora `"HH:mm"`, o `null`.
     - `available_days`: opcional, array de enteros únicos entre 0 y 6 (0 domingo a 6 sábado), máximo 7 elementos, o `null`.
     - `reminder_days`: opcional, array de enteros únicos entre 0 y 6, máximo 7 elementos, o `null`.
@@ -4652,17 +4658,15 @@ El cálculo se ejecuta en memoria mediante `StreakCalculator` a partir de consul
 
 ### Endpoints de logros
 
-Los logros son provisionales: el propietario quiere rediseñarlos. Su progreso se deriva del historial y la tabla solo guarda cuándo se alcanzó cada nivel, así que cambiar las definiciones no exige migrar datos.
+Son los 33 logros de la aplicación ZenithFit (rediseño del 2026-10-21, `docs/LOGROS.md` de zenith-fit): 6 familias, 4 niveles (Bronce, Plata, Oro y Zenith) y un árbol de habilidades de 10 nodos. El progreso se deriva siempre del historial completo y la tabla solo guarda cuándo se guardó cada nivel, así que cambiar las definiciones no exige migrar datos.
 
-#### Catálogo y métricas de logros
+#### Catálogo y cálculo
 
-Las definiciones y niveles residen en `config/zenith.php`:
-- `iron_baptism` (Legión Zenith): métrica `sessions_total` (total de entrenamientos completados, tanto fuerza como cardio), niveles `[1, 10, 50, 100, 500]`.
-- `ton_club` (Leviatán del Volumen): métrica `max_session_volume_kg` (mayor volumen total acumulado en una única sesión de fuerza completada), niveles `[2500, 5000, 10000, 20000]`.
-- `pr_slayer` (Rompe-Límites): métrica `personal_bests_beaten` (conteo histórico de mejoras de récord en peso máximo o 1RM estimada evaluadas sesión a sesión, acotando repeticiones a 30), niveles `[1, 10, 50, 100, 250]`.
-- `weekly_fire` (Fuego Semanal): métrica `weekly_streak_best` (mejor racha histórica de semanas consecutivas completadas), niveles `[4, 12, 24, 52]`.
-- `heavy_titan` (Titán del Hierro): métrica `max_weight_lifted_kg` (mayor peso individual levantado en cualquier serie de trabajo o fallo de fuerza), niveles `[40, 80, 120, 160, 200]`.
-- `iron_forge` (Forja de Hierro): métrica `completed_sets_total` (suma total de series principales completadas en sesiones de fuerza), niveles `[100, 500, 1000, 2500, 5000]`.
+- El catálogo está copiado tal cual de `src/utils/achievements/catalog.js` de zenith-fit en `resources/zenith/achievements.json` (`Zenith\Achievements\Catalog`).
+- `Zenith\Achievements\AchievementEngine` es el port del motor de la aplicación (`src/utils/achievements/engine.js`): mismas series efectivas (sin calentamiento), mismo reconocimiento de los básicos por clave del sistema o por nombre, mismas semanas del plan (versión vigente en cada semana, semanas de descarga, justificantes y semana en curso fuera) y el mismo calendario de Europe/Madrid.
+- `AchievementHistory` monta la entrada como la aplicación desde la API: entrenos terminados con ejercicios, pesajes, todos los justificantes, plan con su cambio pendiente y `/plan/versions`.
+- `tests/Unit/Zenith/AchievementEngineParityTest.php` pasa siete historiales sintéticos por los dos motores y exige el mismo resultado; la fixture se regenera con `tools/zenith/achievements-parity.mjs`.
+- Las recompensas del árbol (títulos, temas, etc.) son solo texto, como en la aplicación.
 
 #### Niveles ya celebrados (`/achievements/seen`)
 
@@ -4673,96 +4677,62 @@ La aplicación calcula sus logros y guarda el nivel que ya ha celebrado de cada 
 
 #### Relación entre `GET /achievements` y `POST /achievements/sync`
 
-- `GET /api/v1/zenith/achievements`: endpoint de **solo lectura**. Calcula en tiempo real el valor de cada métrica derivada del historial del usuario (`value`), determina qué nivel le correspondería en base a los umbrales configurados (`level`), y lista qué niveles ya han sido concedidos y persistidos formalmente en `zenith_achievements` (`unlocked`). No modifica la base de datos ni persiste niveles.
-- `POST /api/v1/zenith/achievements/sync`: endpoint mutante de **sincronización idempotente**. Ejecuta la misma evaluación que el `GET`, identifica qué niveles alcanzados (`1 <= level`) aún no existen en `zenith_achievements`, y los persiste en una transacción bajo bloqueo de cuenta con `achieved_at = now()->startOfSecond()` y `context = ['tier' => tier]`.
+- `GET /api/v1/zenith/achievements`: endpoint de **solo lectura**. Calcula en el momento cada logro desde el historial (`value`, `level`, `level_dates`, `current`/`target`/`ratio` del siguiente nivel) y lista los niveles ya guardados en `zenith_achievements` (`unlocked`). En `meta` van el resumen, el árbol con sus requisitos, los niveles y las familias. No escribe nada.
+- `POST /api/v1/zenith/achievements/sync`: endpoint mutante de **sincronización idempotente**. Hace la misma evaluación y guarda, en una transacción bajo bloqueo de cuenta, los niveles alcanzados que aún no constaban, con `achieved_at = now()->startOfSecond()` y `context = {threshold, reached_on}` (`reached_on` es el día del historial en que se alcanzó).
   - La concesión es estrictamente aditiva: **nunca revoca ni degrada niveles concedidos** si las métricas disminuyen posteriormente en el historial (por ejemplo, si el usuario elimina sesiones de entrenamiento o su racha se interrumpe).
   - Devuelve en `data` la lista completa de logros y en `meta.newly_unlocked` el array con los niveles recién persistidos en la llamada.
 
 #### Rutas de logros
 
 - `GET /api/v1/zenith/achievements`: consulta el progreso y estado de todos los logros configurados.
-  - Respuesta HTTP 200 OK con un array de `ZenithAchievement`:
+  - Respuesta HTTP 200 OK con un array de `ZenithAchievement` y `meta` (`ZenithAchievementsMeta`):
     ```json
     {
       "data": [
         {
-          "code": "iron_baptism",
-          "name": "Legión Zenith",
-          "metric": "sessions_total",
-          "value": 3,
-          "tiers": [1, 10, 50, 100, 500],
-          "level": 1,
-          "next_tier": 10,
-          "unlocked": [
-            {
-              "level": 1,
-              "tier": 1,
-              "achieved_at": "2026-10-14T10:00:00.000000Z"
-            }
-          ]
-        },
-        {
-          "code": "ton_club",
-          "name": "Leviatán del Volumen",
-          "metric": "max_session_volume_kg",
-          "value": 3200.0,
-          "tiers": [2500, 5000, 10000, 20000],
-          "level": 1,
-          "next_tier": 5000,
-          "unlocked": []
+          "code": "trono_de_banca",
+          "name": "Trono de Banca",
+          "family": "fuerza",
+          "icon": "Crown",
+          "description": "Carga máxima levantada en Press de Banca plano con barra en serie efectiva.",
+          "secret": false,
+          "composite": false,
+          "thresholds": [70, 90, 110, 130],
+          "unit": "kg",
+          "divisor": null,
+          "level_labels": null,
+          "level": 2,
+          "max_level": 4,
+          "value": 95,
+          "level_dates": ["2026-10-05", "2026-10-05"],
+          "next_threshold": 110,
+          "current": 95,
+          "target": 110,
+          "progress_unit": "kg",
+          "progress_label": null,
+          "ratio": 0.8636,
+          "unlocked": [{ "level": 1, "achieved_at": "2026-10-13T12:00:00.000000Z" }]
         }
-      ]
+      ],
+      "meta": {
+        "summary": { "unlocked": 1, "total": 33, "levels": 2, "max_levels": 132 },
+        "tree": { "unlocked": 0, "total": 10, "branches": [], "nodes": [{ "id": "T1", "branch": "titan", "name": "Iniciado del Hierro", "reward": {}, "requirements": [{ "text": "Disciplina de Acero · nivel I", "met": false }], "unlocked": false }] },
+        "levels": [{ "level": 1, "roman": "I", "name": "Bronce", "rank": "Iniciado" }],
+        "families": [{ "id": "constancia", "name": "Constancia y Hábitos" }]
+      }
     }
     ```
   - Errores: HTTP 401, HTTP 403.
 
 - `POST /api/v1/zenith/achievements/sync`: sincroniza de forma idempotente y persiste los nuevos niveles alcanzados.
   - Cuerpo JSON: Vacío.
-  - Respuesta HTTP 200 OK con el listado completo y la relación de niveles recién otorgados:
+  - Respuesta HTTP 200 OK con lo mismo que el `GET` y además `meta.newly_unlocked`, los niveles guardados en esta llamada:
     ```json
     {
-      "data": [
-        {
-          "code": "iron_baptism",
-          "name": "Legión Zenith",
-          "metric": "sessions_total",
-          "value": 3,
-          "tiers": [1, 10, 50, 100, 500],
-          "level": 1,
-          "next_tier": 10,
-          "unlocked": [
-            {
-              "level": 1,
-              "tier": 1,
-              "achieved_at": "2026-10-14T10:00:00.000000Z"
-            }
-          ]
-        },
-        {
-          "code": "ton_club",
-          "name": "Leviatán del Volumen",
-          "metric": "max_session_volume_kg",
-          "value": 3200.0,
-          "tiers": [2500, 5000, 10000, 20000],
-          "level": 1,
-          "next_tier": 5000,
-          "unlocked": [
-            {
-              "level": 1,
-              "tier": 2500,
-              "achieved_at": "2026-10-14T11:00:00.000000Z"
-            }
-          ]
-        }
-      ],
+      "data": [{ "code": "trono_de_banca", "level": 2, "unlocked": [{ "level": 1, "achieved_at": "2026-10-13T12:00:00.000000Z" }, { "level": 2, "achieved_at": "2026-10-13T12:00:00.000000Z" }] }],
       "meta": {
-        "newly_unlocked": [
-          {
-            "code": "ton_club",
-            "level": 1,
-            "tier": 2500
-          }
-        ]
+        "summary": { "unlocked": 1, "total": 33, "levels": 2, "max_levels": 132 },
+        "newly_unlocked": [{ "code": "trono_de_banca", "level": 2, "threshold": 90, "reached_on": "2026-10-05" }]
       }
     }
     ```
@@ -5119,6 +5089,6 @@ Para verificar de forma interactiva en la consola de pruebas (`http://localhost:
 
 5. **"Comprobar logros"**:
    - Navegar a la vista **Zenith · Logros**.
-   - La tabla muestra la lista de logros configurados con el valor actual de cada métrica obtenido a partir del historial y los niveles alcanzados.
+   - La tabla muestra los 33 logros con su descripción, el valor actual calculado desde el historial, el nivel, lo que falta para el siguiente y los niveles guardados.
    - Pulsar el botón **Comprobar logros**.
    - **Resultado esperado**: Notificación de éxito HTTP 200 OK. La llamada `POST /api/v1/zenith/achievements/sync` guarda de forma idempotente en la base de datos los niveles alcanzados que aún no estuvieran concedidos a la cuenta y muestra el aviso con los nuevos niveles desbloqueados.

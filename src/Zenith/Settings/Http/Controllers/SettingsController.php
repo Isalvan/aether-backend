@@ -4,9 +4,11 @@ namespace Zenith\Settings\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use OpenApi\Attributes as OA;
 use Platform\Accounts\Models\UserPreference;
 use Platform\Identity\Models\User;
+use Zenith\Achievements\Catalog;
 use Zenith\Settings\Actions\GetSettings;
 use Zenith\Settings\Actions\UpdateSettings;
 use Zenith\Shared\Http\Validation;
@@ -44,6 +46,8 @@ class SettingsController
             'effort_scale' => ['sometimes', 'string', 'in:rpe,rir'],
             'internal_reminders_enabled' => ['sometimes', 'boolean'],
             'rest_push_enabled' => ['sometimes', 'boolean'],
+            'theme' => ['sometimes', 'nullable', 'string', Rule::in(array_column(Catalog::themes(), 'id'))],
+            'title' => ['sometimes', 'nullable', 'string', 'max:60'],
             'reminder_time' => ['sometimes', 'nullable', 'date_format:H:i'],
         ];
         foreach (['available_days', 'reminder_days'] as $field) {

@@ -36,6 +36,8 @@ it('interpreta una fecha sola como el inicio del día local', function () {
 });
 
 it('lee como Flowt las fechas españolas, la hora sin desfase en UTC y lo que no entiende como la fecha del correo', function (Closure $date, Closure $expected) {
+    // Reloj congelado: la fecha de entrada y la esperada se calculan en el mismo segundo.
+    $this->freezeSecond();
     $this->parser->movements = [mailExtraction(['date' => $date()])];
     $this->artisan('flowt:mail:sync')->assertSuccessful();
     expect(BankEmail::query()->sole()->status)->toBe('processed')

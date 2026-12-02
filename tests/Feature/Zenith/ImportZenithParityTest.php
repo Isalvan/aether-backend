@@ -10,6 +10,7 @@ use Zenith\Streak\Models\StreakProtection;
 use Zenith\Workouts\Models\Workout;
 
 require_once __DIR__.'/ImportFixtures.php';
+require_once __DIR__.'/Fixtures.php';
 
 uses(RefreshDatabase::class);
 
@@ -123,4 +124,21 @@ it('imports the push devices so they keep working without subscribing again', fu
     // Importing again does not duplicate it.
     runZenithImport($this, $user, $export, ['--weight-unit' => 'kg']);
     expect(PushSubscription::query()->count())->toBe(1);
+});
+
+it('importa el tema y el título elegidos e ignora el tema antiguo «dark»', function () {
+    $user = zenithUser();
+    $export = zenithImportExport(false);
+    $export['collections']['user_settings']['theme'] = 'neon';
+    $export['collections']['user_settings']['title'] = 'Motor Híbrido';
+    runZenithImport($this, $user, $export, ['--weight-unit' => 'kg']);
+    loginZenith($this, $user);
+    $this->getJson('/api/v1/zenith/settings')->assertJsonPath('data.theme', 'neon')->assertJsonPath('data.title', 'Motor Híbrido');
+
+    $other = zenithUser();
+    $export['collections']['user_settings']['theme'] = 'dark';
+    $report = runZenithImport($this, $other, $export, ['--weight-unit' => 'kg']);
+    loginZenith($this, $other);
+    expect(json_encode($report, JSON_UNESCAPED_UNICODE))->not->toContain('ajuste inválido: theme');
+    $this->getJson('/api/v1/zenith/settings')->assertJsonPath('data.theme', null)->assertJsonPath('data.title', 'Motor Híbrido');
 });

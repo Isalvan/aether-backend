@@ -187,7 +187,8 @@ it('calcula récords, volumen por músculo, series y logros sobre el historial',
     expect($sets['sets'][0]['weight'])->toEqual(62.5)->and($sets['hasMore'])->toBeTrue();
     expect(zenithCall($this->read, 'find_sets', ['exercise' => 'press de banca', 'minWeight' => 61, 'cursor' => $sets['nextCursor']])[1]['sets'][0]['weight'])->toEqual(70);
     [, $achievements] = zenithCall($this->read, 'get_achievements');
-    expect(collect($achievements['achievements'])->firstWhere('id', 'iron_baptism')['unlocked'])->toBeTrue();
+    expect(collect($achievements['achievements'])->firstWhere('id', 'trono_de_banca')['unlocked'])->toBeTrue()->and($achievements['achievements'])->toHaveCount(33)
+        ->and($achievements['skillTree'])->toHaveCount(10);
 });
 
 it('fusiona dos entrenos como el modal de la app', function () {

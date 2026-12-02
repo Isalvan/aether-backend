@@ -10117,15 +10117,10 @@ function setupZenithStreakForms() {
 // Zenith: Logros
 // -----------------------------------------------------------------------------
 
-function formatZenithAchievementMetricValue(metric, val) {
-  if (val === null || val === undefined) return '—';
-  if (metric === 'max_session_volume_kg' || metric === 'max_weight_lifted_kg') {
-    return formatWeight(val);
-  }
-  if (metric === 'weekly_streak_best') {
-    return `${val} semanas`;
-  }
-  return String(val);
+function formatZenithAchievementValue(value, unit, divisor) {
+  if (value === null || value === undefined) return '—';
+  const shown = divisor ? Math.round((value / divisor) * 10) / 10 : value;
+  return unit ? `${shown} ${unit}` : String(shown);
 }
 
 function renderZenithAchievementsTable(achievements) {
@@ -10149,15 +10144,18 @@ function renderZenithAchievementsTable(achievements) {
     const tdName = el('td', {
       children: [
         el('strong', { text: ach.name || ach.code }),
-        el('div', { className: 'text-xs text-muted font-mono', text: `Código: ${ach.code}` }),
+        el('div', { className: 'text-xs text-muted', text: ach.description || '' }),
+        el('div', { className: 'text-xs text-muted font-mono', text: `Código: ${ach.code} · ${ach.family}${ach.secret ? ' · secreto' : ''}` }),
       ],
     });
 
     const tdValue = el('td', {
-      text: formatZenithAchievementMetricValue(ach.metric, ach.value),
+      text: ach.composite
+        ? `${ach.progress_label || 'Progreso'}: ${formatZenithAchievementValue(ach.current, ach.progress_unit)}`
+        : formatZenithAchievementValue(ach.value, ach.unit, ach.divisor),
     });
 
-    const totalTiers = Array.isArray(ach.tiers) ? ach.tiers.length : 0;
+    const totalTiers = ach.max_level ?? 0;
     const currentLevel = ach.level ?? 0;
     const tdLevel = el('td', {
       children: [
@@ -10169,7 +10167,9 @@ function renderZenithAchievementsTable(achievements) {
     });
 
     const tdNextTier = el('td', {
-      text: ach.next_tier !== null && ach.next_tier !== undefined ? String(ach.next_tier) : 'Completado',
+      text: ach.target === null || ach.target === undefined
+        ? 'Completado'
+        : `${formatZenithAchievementValue(ach.target, ach.progress_unit, ach.composite ? null : ach.divisor)}${ach.level_labels ? ` (${ach.level_labels[ach.level] || ''})` : ''}`,
     });
 
     const unlockedList = Array.isArray(ach.unlocked) ? ach.unlocked : [];
@@ -10181,7 +10181,7 @@ function renderZenithAchievementsTable(achievements) {
         tdUnlockedChildren.push(
           el('div', {
             className: 'text-xs mb-1',
-            text: `Nivel ${u.level} (umbral ${u.tier}): ${formatDate(u.achieved_at)}`,
+            text: `Nivel ${u.level} (alcanzado el ${ach.level_dates?.[u.level - 1] || '—'}): guardado ${formatDate(u.achieved_at)}`,
           })
         );
       });
@@ -10249,7 +10249,7 @@ function setupZenithAchievementsForms() {
       const banner = document.getElementById('zenith-achievements-newly-unlocked');
 
       if (Array.isArray(newlyUnlocked) && newlyUnlocked.length > 0) {
-        const descList = newlyUnlocked.map((u) => `${u.code} (Nivel ${u.level}, umbral ${u.tier})`).join(', ');
+        const descList = newlyUnlocked.map((u) => `${u.code} (Nivel ${u.level}, umbral ${u.threshold}, alcanzado el ${u.reached_on || "—"})`).join(', ');
         showAlert('success', `¡${newlyUnlocked.length} nuevo(s) logro(s) desbloqueado(s)!: ${descList}`);
         if (banner) {
           banner.textContent = `¡Logros desbloqueados recientemente!: ${descList}`;

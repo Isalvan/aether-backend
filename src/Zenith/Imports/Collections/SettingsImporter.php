@@ -26,6 +26,8 @@ class SettingsImporter
             'notificationDays' => ['reminder_days', ['array', 'list', 'max:7']],
             'notificationEnabled' => ['internal_reminders_enabled', ['boolean']],
             'restPushEnabled' => ['rest_push_enabled', ['boolean']],
+            'theme' => ['theme', ['nullable', 'string']],
+            'title' => ['title', ['nullable', 'string', 'max:60']],
             'notificationTime' => ['reminder_time', ['nullable', 'date_format:H:i']],
             'birthDate' => ['birth_date', ['nullable', 'date_format:Y-m-d', 'after_or_equal:1900-01-01', 'before:'.now($context->timezone)->toDateString()]],
             'goal' => ['goal', ['nullable', 'string', 'max:200']],

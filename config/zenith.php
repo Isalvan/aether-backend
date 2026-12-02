@@ -42,13 +42,4 @@ return [
     'max_schedule_weeks' => 12,
     'max_schedule_templates' => 50,
 
-    // Logros por niveles (los de la aplicación original). `metric` indica de qué cifra derivada dependen.
-    'achievements' => [
-        'iron_baptism' => ['name' => 'Legión Zenith', 'metric' => 'sessions_total', 'tiers' => [1, 10, 50, 100, 500]],
-        'ton_club' => ['name' => 'Leviatán del Volumen', 'metric' => 'max_session_volume_kg', 'tiers' => [2500, 5000, 10000, 20000]],
-        'pr_slayer' => ['name' => 'Rompe-Límites', 'metric' => 'personal_bests_beaten', 'tiers' => [1, 10, 50, 100, 250]],
-        'weekly_fire' => ['name' => 'Fuego Semanal', 'metric' => 'weekly_streak_best', 'tiers' => [4, 12, 24, 52]],
-        'heavy_titan' => ['name' => 'Titán del Hierro', 'metric' => 'max_weight_lifted_kg', 'tiers' => [40, 80, 120, 160, 200]],
-        'iron_forge' => ['name' => 'Forja de Hierro', 'metric' => 'completed_sets_total', 'tiers' => [100, 500, 1000, 2500, 5000]],
-    ],
 ];

@@ -21,6 +21,8 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'internal_reminders_enabled', type: 'boolean', default: false),
         new OA\Property(property: 'reminder_time', type: 'string', nullable: true, pattern: '^(?:[01][0-9]|2[0-3]):[0-5][0-9]$'),
         new OA\Property(property: 'rest_push_enabled', type: 'boolean', default: false, description: 'Aviso push al terminar el descanso durante un entreno'),
+        new OA\Property(property: 'theme', type: 'string', nullable: true, enum: ['zenith', 'obsidiana', 'forja', 'monocromo', 'neon', 'void_gold'], description: 'Tema visual elegido entre las recompensas del árbol de logros'),
+        new OA\Property(property: 'title', type: 'string', nullable: true, maxLength: 60, description: 'Título del árbol de logros que se muestra en el perfil'),
         new OA\Property(property: 'reminder_days', type: 'array', nullable: true, uniqueItems: true, items: new OA\Items(type: 'integer', minimum: 0, maximum: 6)),
     ],
 )]
