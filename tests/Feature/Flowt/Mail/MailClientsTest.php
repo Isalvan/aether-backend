@@ -142,3 +142,23 @@ it('extrae una única dirección real del remitente y rechaza encabezados From a
     $message = app(RestGmailClient::class)->readMessage($connection, 'mensaje-ambiguo');
     expect($message->authenticated)->toBeFalse();
 });
+
+it('acepta la alineación relajada de DMARC con el dominio principal y nada más', function (string $from, string $verified, bool $expected) {
+    $connection = mailConfigure(flowtUser());
+    Http::fake(['gmail.googleapis.com/*' => Http::response([
+        'id' => 'mensaje-relajado', 'threadId' => 'hilo-relajado', 'internalDate' => '1760000000000',
+        'payload' => ['mimeType' => 'text/plain', 'headers' => [
+            ['name' => 'From', 'value' => "Aviso <{$from}>"],
+            ['name' => 'Subject', 'value' => 'Aviso'],
+            ['name' => 'Authentication-Results', 'value' => "mx.google.com; dkim=pass; spf=pass; dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from={$verified}"],
+        ], 'body' => ['data' => rtrim(strtr(base64_encode('Compra de 7,00 EUR.'), '+/', '-_'), '=')]],
+    ])]);
+    expect(app(RestGmailClient::class)->readMessage($connection, 'mensaje-relajado')->authenticated)->toBe($expected);
+})->with([
+    'subdominio del dominio validado' => ['no-reply@notifica.banco.test', 'banco.test', true],
+    'mismo dominio' => ['no-reply@banco.test', 'banco.test', true],
+    'mayúsculas' => ['no-reply@Notifica.Banco.Test', 'banco.test', true],
+    'dominio distinto que termina igual' => ['no-reply@malobanco.test', 'banco.test', false],
+    'dominio validado de un solo nivel' => ['no-reply@banco.test', 'test', false],
+    'el validado es subdominio del remitente' => ['no-reply@banco.test', 'notifica.banco.test', false],
+]);

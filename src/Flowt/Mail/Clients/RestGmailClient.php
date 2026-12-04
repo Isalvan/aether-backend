@@ -111,8 +111,8 @@ class RestGmailClient implements GmailClient
         $domain = $address !== null ? substr($address, (int) strpos($address, '@') + 1) : '';
         $authenticated = str_starts_with(strtolower(ltrim($authentication)), 'mx.google.com;')
             && preg_match('/\bdmarc=pass\b/i', $authentication) === 1
-            && $domain !== ''
-            && preg_match('/\bheader\.from='.preg_quote($domain, '/').'(?:[;\s]|$)/i', $authentication) === 1;
+            && preg_match('/\bheader\.from=([a-z0-9.-]+)(?:[;\s]|$)/i', $authentication, $match) === 1
+            && self::alignedDomain(strtolower($domain), strtolower($match[1]));
 
         return new GmailMessage(
             $messageId, isset($data['threadId']) ? (string) $data['threadId'] : null,
@@ -120,6 +120,20 @@ class RestGmailClient implements GmailClient
             CarbonImmutable::createFromTimestampUTC(intdiv((int) $data['internalDate'], 1000)),
             mb_substr($this->body($data['payload']), 0, 100_000), $authenticated,
         );
+    }
+
+    /**
+     * Alineación relajada de DMARC: Gmail anota en header.from el dominio que validó, que puede ser
+     * el dominio principal del remitente (notifica.unicaja.es → unicaja.es). Se acepta el mismo
+     * dominio o un subdominio suyo; nunca un dominio de un solo nivel ni uno distinto.
+     */
+    private static function alignedDomain(string $sender, string $verified): bool
+    {
+        if ($sender === '' || ! str_contains(trim($verified, '.'), '.') || $verified !== trim($verified, '.')) {
+            return false;
+        }
+
+        return $sender === $verified || str_ends_with($sender, '.'.$verified);
     }
 
     public function watch(MailConnection $connection, string $topic): array
