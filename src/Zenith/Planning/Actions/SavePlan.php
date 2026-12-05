@@ -8,7 +8,7 @@ use Zenith\Planning\Models\TrainingSchedule;
 
 class SavePlan
 {
-    public function __construct(private WriteScheduleDocument $write, private GetPlan $get, private PlanVersions $versions) {}
+    public function __construct(private WriteScheduleDocument $write, private GetPlan $get, private PlanVersions $versions, private EffectivePlan $effectivePlan) {}
 
     /**
      * Sin effective_from (o con un lunes que ya llegó) el cambio rige desde el lunes de esta semana.
@@ -18,12 +18,10 @@ class SavePlan
      */
     public function execute(User $user, array $data): TrainingSchedule
     {
-        $today = $this->get->today($user->id);
-        $this->versions->promoteDue($user->id, $today);
-
-        return DB::transaction(function () use ($user, $data, $today): TrainingSchedule {
+        return DB::transaction(function () use ($user, $data): TrainingSchedule {
             User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
-            $schedule = TrainingSchedule::query()->where('user_id', $user->id)->where('kind', 'active')->with('days.routine')->first();
+            $today = $this->get->today($user->id);
+            $schedule = $this->effectivePlan->resolveLocked($user->id, $today);
             $this->versions->ensureBaseline($user->id, $schedule);
             $monday = $this->versions->monday($today);
             $effective = isset($data['effective_from']) && $data['effective_from'] > $monday ? $data['effective_from'] : $monday;

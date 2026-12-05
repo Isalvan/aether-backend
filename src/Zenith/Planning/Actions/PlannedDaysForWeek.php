@@ -14,6 +14,24 @@ class PlannedDaysForWeek
         return ($this->resolver($userId))($date);
     }
 
+    /** Cuenta los días con rutina válida de la semana de $date en un plan ya cargado con `days.routine`. */
+    public function forSchedule(?TrainingSchedule $schedule, string $date): int
+    {
+        if ($schedule === null) {
+            return 0;
+        }
+        $monday = CarbonImmutable::parse($date, 'UTC')->startOfWeek(CarbonInterface::MONDAY)->toDateString();
+        $week = ActiveScheduleWeek::calculate($schedule->start_date?->toDateString() ?? $monday, $monday, $schedule->weeks_count, $schedule->manual_active_week);
+        $count = 0;
+        foreach ($schedule->validAssignments() as $assignment) {
+            if ($assignment['week_index'] === $week) {
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
     /**
      * Fechas (AAAA-MM-DD) de los días con rutina del plan activo en la semana de $date, en orden.
      *
@@ -21,7 +39,11 @@ class PlannedDaysForWeek
      */
     public function dates(string $userId, string $date): array
     {
-        $schedule = TrainingSchedule::query()->where('user_id', $userId)->where('kind', 'active')->with('days')->first();
+        $schedule = TrainingSchedule::query()
+            ->where('user_id', $userId)
+            ->where('kind', 'active')
+            ->with(TrainingSchedule::validDaysRelation($userId))
+            ->first();
         if ($schedule === null) {
             return [];
         }
@@ -41,7 +63,11 @@ class PlannedDaysForWeek
      */
     public function resolver(string $userId): Closure
     {
-        $schedule = TrainingSchedule::query()->where('user_id', $userId)->where('kind', 'active')->with('days')->first();
+        $schedule = TrainingSchedule::query()
+            ->where('user_id', $userId)
+            ->where('kind', 'active')
+            ->with(TrainingSchedule::validDaysRelation($userId))
+            ->first();
 
         return static function (string $date) use ($schedule): int {
             if ($schedule === null) {

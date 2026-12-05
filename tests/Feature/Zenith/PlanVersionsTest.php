@@ -2,6 +2,7 @@
 
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Zenith\Compliance\Models\WeeklyTarget;
 use Zenith\Planning\Models\PlanVersion;
 use Zenith\Planning\Models\TrainingSchedule;
 
@@ -123,4 +124,35 @@ it('keeps deleted routines out of a promoted plan', function () {
     $this->deleteJson('/api/v1/zenith/routines/'.$other->id)->assertNoContent();
     $this->travelTo(CarbonImmutable::parse('2026-10-19T08:00:00Z'));
     $this->getJson('/api/v1/zenith/plan')->assertOk()->assertJsonPath('data.weeks.0.1.id', $routine->id)->assertJsonPath('data.weeks.0.2', null);
+});
+
+it('promotes a due pending plan before saving the current plan as a template', function () {
+    $user = zenithUser();
+    $oldRoutine = fixtureZenithRoutine($user);
+    $newRoutine = fixtureZenithRoutine($user);
+    loginZenith($this, $user);
+    $this->putJson('/api/v1/zenith/plan', weekPlan($oldRoutine->id, 2))->assertOk();
+    $this->putJson('/api/v1/zenith/plan', [
+        'weeks_count' => 2,
+        'start_date' => '2026-10-19',
+        'weeks' => [
+            (object) ['1' => $newRoutine->id, '3' => $newRoutine->id, '5' => $newRoutine->id],
+            (object) ['2' => $newRoutine->id],
+        ],
+        'deload_weeks' => [1],
+        'effective_from' => '2026-10-19',
+    ])->assertOk();
+
+    $this->travelTo(CarbonImmutable::parse('2026-10-19T08:00:00Z'));
+    $this->postJson('/api/v1/zenith/plan/save-as-template', ['name' => 'Plan vigente'])
+        ->assertCreated()
+        ->assertJsonPath('data.weeks_count', 2)
+        ->assertJsonPath('data.assigned_days_count', 4)
+        ->assertJsonPath('data.deload_weeks', [1])
+        ->assertJsonPath('data.weeks.0.1.id', $newRoutine->id)
+        ->assertJsonPath('data.weeks.0.2', null)
+        ->assertJsonPath('data.weeks.1.2.id', $newRoutine->id);
+
+    expect(TrainingSchedule::query()->where('user_id', $user->id)->where('kind', 'pending')->exists())->toBeFalse()
+        ->and(WeeklyTarget::query()->where('user_id', $user->id)->where('week_start', '2026-10-19')->sole()->goal)->toBe(3);
 });
