@@ -712,3 +712,15 @@ it('rechaza review_configuration que no sea un objeto', function () {
     $this->paths[] = $file = importFile($export);
     expect(fn () => app(ExportReader::class)->read($file))->toThrow(InvalidArgumentException::class, 'review_configuration');
 });
+
+it('omite un movimiento con original_concept mayor de 500 caracteres sin tumbar la importación', function () {
+    $user = flowtUser();
+    $export = importFixture();
+    $export['collections']['movimientos'][4]['original_concept'] = str_repeat('a', 600);
+    $this->paths[] = $file = importFile($export);
+    $report = app(ImportFlowt::class)->execute($user, app(ExportReader::class)->read($file));
+    expect($report->collections['movimientos']['skipped'])->toBe(1)
+        ->and($report->collections['movimientos']['created'])->toBe(6)
+        ->and($report->incidents['texto_descriptivo_invalido']['count'])->toBe(1)
+        ->and(MigrationRun::query()->count())->toBe(1);
+});

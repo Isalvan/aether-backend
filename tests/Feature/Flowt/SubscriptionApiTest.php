@@ -51,6 +51,7 @@ it('rechaza cada campo inválido sin persistir suscripción ni cartera', functio
     ['user_amount_minor', 1000], ['user_amount_minor', '10'], ['user_amount_minor', 1.5], ['user_amount_minor', -1],
     ['frequency', 'weekly'], ['category', 'food'], ['color', '#ABCDEF'], ['color', 'abcdef'],
     ['payment_day', 0], ['payment_day', 32], ['start_date', '2026-02-30'], ['start_date', '13/10/2026'],
+    ['start_date', '0000-01-01'], ['start_date', '9999-12-31'],
     ['currency', 'eur'], ['currency', 'JPY'], ['is_active', 'yes'], ['wallet_id', 'invalid'],
     ['cancel_effective_date', '2026-10-14'],
 ]);
@@ -90,6 +91,20 @@ it('valida el estado combinado al editar y prohíbe el cambio de divisa', functi
     expect(Subscription::query()->findOrFail($id)->fresh()->getAttributes())->toBe($before);
     $this->patchJson('/api/v1/flowt/subscriptions/'.$id, ['currency' => 'EUR', 'user_amount_minor' => null])->assertOk()->assertJsonPath('data.user_amount_minor', null);
 });
+
+it('rechaza importe nulo y fechas fuera de rango al editar una suscripción', function (string $field, mixed $value) {
+    $id = $this->postJson('/api/v1/flowt/subscriptions', $this->body)->assertCreated()->json('data.id');
+    $before = Subscription::query()->findOrFail($id)->getAttributes();
+    $this->patchJson('/api/v1/flowt/subscriptions/'.$id, [$field => $value])
+        ->assertUnprocessable()->assertJsonValidationErrors($field);
+    expect(Subscription::query()->findOrFail($id)->fresh()->getAttributes())->toBe($before);
+})->with([
+    ['total_amount_minor', null],
+    ['start_date', '0000-01-01'],
+    ['start_date', '9999-12-31'],
+    ['cancel_effective_date', '0000-01-01'],
+    ['cancel_effective_date', '9999-12-31'],
+]);
 
 it('calcula meta sobre todas las efectivamente activas aunque filtre inactive', function () {
     $this->postJson('/api/v1/flowt/subscriptions', [...$this->body, 'name' => 'Anual', 'frequency' => 'annual', 'total_amount_minor' => 10000])->assertCreated();
