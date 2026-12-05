@@ -1,6 +1,7 @@
 <?php
 
 use Flowt\Categories\Models\Category;
+use Flowt\Reviews\Models\ReviewHistory;
 use Flowt\Reviews\Models\ReviewJob;
 use Flowt\Transactions\Models\Transaction;
 use Flowt\Wallets\WalletBalances;
@@ -70,6 +71,27 @@ it('aplica una revisión con categoría y cartera de la categoría, la registra 
         ->assertJsonPath('data.review.protected_fields', ['category_id', 'concept', 'wallet_id']);
     expect(app(WalletBalances::class)->forUser($this->owner->id)[$this->main->id])->toBe(48000);
 });
+
+it('rechaza deshacer si el movimiento raíz se editó o anuló tras la revisión', function (string $mutation) {
+    $this->putJson('/api/v1/flowt/reviews/category-wallets/'.$this->category->id, ['wallet_id' => $this->food->id])->assertOk();
+    $expense = reviewExpense($this);
+    $proposal = reviewProposal($this, $expense, ['name' => 'Mercadona', 'category_id' => $this->category->id]);
+    $applied = $this->postJson('/api/v1/flowt/transactions/'.$expense->id.'/review', ['proposal' => $proposal])->assertOk()->json('data');
+
+    if ($mutation === 'edited') {
+        DB::table('flowt_transactions')->where('id', $expense->id)->update(['concept' => 'Mercadona editado']);
+    } else {
+        DB::table('flowt_transactions')->where('id', $expense->id)->update(['status' => Transaction::STATUS_VOIDED, 'voided_at' => now()->utc()]);
+    }
+    $balancesBefore = app(WalletBalances::class)->forUser($this->owner->id);
+
+    $this->postJson('/api/v1/flowt/reviews/'.$applied['review_id'].'/revert')
+        ->assertStatus(409)
+        ->assertJsonPath('reason', 'revert_conflict');
+
+    expect(ReviewHistory::query()->findOrFail($applied['review_id'])->reverted)->toBeFalse()
+        ->and(app(WalletBalances::class)->forUser($this->owner->id))->toBe($balancesBefore);
+})->with(['edited', 'voided']);
 
 it('respeta la versión, la configuración y las decisiones del usuario', function () {
     $expense = reviewExpense($this);
