@@ -24,7 +24,7 @@ beforeEach(function () {
 
 it('muestra valores iniciales y guarda la clave cifrada sin devolverla nunca', function () {
     $this->getJson('/api/v1/flowt/mail/settings')->assertOk()->assertJsonPath('data.has_gemini_api_key', false)
-        ->assertJsonPath('data.model', 'gemini-3.5-flash')->assertJsonPath('data.retention_days', 90)->assertJsonPath('connection', null);
+        ->assertJsonPath('data.model', 'gemini-3.5-flash-lite')->assertJsonPath('data.retention_days', 90)->assertJsonPath('connection', null);
     expect(MailSettings::query()->count())->toBe(0);
     $response = $this->putJson('/api/v1/flowt/mail/settings', [
         'gemini_api_key' => 'clave-sintetica-secreta', 'senders' => ['AVISOS@banco.example.test'], 'enabled' => true,

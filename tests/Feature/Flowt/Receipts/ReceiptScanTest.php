@@ -64,9 +64,17 @@ it('lee el ticket, sanea importes y categoría y no guarda nada', function () {
     scanTicket($this)->assertOk()->assertJsonPath('data.category.code', 'alimentacion');
 
     Http::assertSent(fn (HttpRequest $request): bool => $request->hasHeader('x-goog-api-key', 'clave-sintetica')
-        && str_contains($request->url(), 'gemini-3.5-flash:generateContent')
+        && str_contains($request->url(), 'gemini-3.5-flash-lite:generateContent')
         && $request['contents'][0]['parts'][1]['inlineData']['mimeType'] === 'image/jpeg');
     expect(Receipt::query()->count())->toBe(0);
+});
+
+it('escanea con el modelo de Gemini que la cuenta eligió en Flowt', function () {
+    MailSettings::query()->update(['model' => 'gemini-3.5-flash']);
+    geminiReturns(ticketFromModel());
+    scanTicket($this)->assertOk();
+
+    Http::assertSent(fn (HttpRequest $request): bool => str_contains($request->url(), '/models/gemini-3.5-flash:generateContent'));
 });
 
 it('propone el gasto ya registrado y prefiere el que nombra al comercio', function () {
