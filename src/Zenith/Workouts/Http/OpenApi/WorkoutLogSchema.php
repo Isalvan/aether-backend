@@ -16,7 +16,23 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'routine_id', type: 'string', format: 'uuid', nullable: true),
         new OA\Property(property: 'routine_name', type: 'string', nullable: true, maxLength: 200, description: 'Nombre de la rutina al iniciar; por defecto, el de routine_id.'),
         new OA\Property(property: 'client_id', type: 'string', nullable: true, maxLength: 128, pattern: '^[A-Za-z0-9_-]{1,128}$', description: 'Idempotencia: si ya hay una sesión de la cuenta con este valor, se devuelve con 200 sin crear otra.'),
-        new OA\Property(property: 'replaces', type: 'array', maxItems: 10, items: new OA\Items(type: 'string', format: 'uuid'), description: 'Entrenamientos que este sustituye (fusión hecha en la aplicación): se borran en la misma transacción. Si alguno no existe o está en curso, no se guarda nada.'),
+        new OA\Property(
+            property: 'replaces',
+            type: 'array',
+            maxItems: 10,
+            items: new OA\Items(oneOf: [
+                new OA\Schema(type: 'string', format: 'uuid'),
+                new OA\Schema(
+                    type: 'object',
+                    required: ['id', 'version'],
+                    properties: [
+                        new OA\Property(property: 'id', type: 'string', format: 'uuid'),
+                        new OA\Property(property: 'version', type: 'integer', minimum: 1),
+                    ],
+                ),
+            ]),
+            description: 'Entrenamientos que este sustituye (fusión hecha en la aplicación): UUID o {id, version}. Se comprueban bajo bloqueo antes de escribir y se borran en la misma transacción. Si alguno no existe (404), está en curso o cambió de versión (409), no se guarda nada.',
+        ),
     ],
     description: 'Inicio y fin pasados; duración máxima max_workout_hours. No consume la sesión en curso.',
 )]

@@ -13,21 +13,25 @@ class DeleteWorkout
 {
     public function __construct(private GetWorkout $get, private RebuildPersonalBests $rebuild, private RecordAuditEntry $audit, private EvaluateAffectedWeeks $compliance) {}
 
-    public function execute(User $user, string $id): void
+    /** @return string|null Fecha local del entrenamiento completado borrado, para reevaluar cumplimiento al final de una fusión. */
+    public function execute(User $user, string $id, bool $evaluateCompliance = true): ?string
     {
-        DB::transaction(function () use ($user, $id): void {
+        return DB::transaction(function () use ($user, $id, $evaluateCompliance): ?string {
             User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
             $workout = $this->get->execute($user->id, $id, true);
             if ($workout->status === 'in_progress') {
                 throw new ZenithException('El entrenamiento en curso se debe cancelar antes de borrarlo.', 409);
             }
             $affected = $workout->exercises()->whereNotNull('exercise_id')->pluck('exercise_id')->all();
+            $completedDate = $workout->status === 'completed' ? $workout->local_date->toDateString() : null;
             $workout->delete();
             $this->rebuild->execute($user->id, $affected);
             $this->audit->execute('zenith.workout.deleted', $user, $workout);
-            if ($workout->status === 'completed') {
-                $this->compliance->execute($user->id, $workout->local_date->toDateString());
+            if ($evaluateCompliance && $completedDate !== null) {
+                $this->compliance->execute($user->id, $completedDate);
             }
+
+            return $completedDate;
         });
     }
 }
