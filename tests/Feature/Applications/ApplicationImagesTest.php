@@ -12,7 +12,6 @@ use Platform\Applications\Actions\UploadApplicationImage;
 use Platform\Applications\Enums\ApplicationImageKind;
 use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Audit\Models\AuditEntry;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 uses(RefreshDatabase::class);
 
@@ -183,13 +182,19 @@ it('rechaza con 422 y mensaje en español ficheros ausentes, SVG, GIF, tamaño e
         'Accept' => 'application/json',
     ])->assertUnprocessable()->assertJsonValidationErrors('image');
 
-    expect($response->json('errors.image.0'))->toContain($expectedSnippet)
+    expect(implode(' ', $response->json('errors.image')))->toContain($expectedSnippet)
         ->and(Storage::disk('local')->files("applications/{$application->id}"))->toBe([])
         ->and(AuditEntry::count())->toBe(0);
 })->with([
     'sin fichero' => ['icon', null, 'seleccionar una imagen'],
     'SVG real' => ['icon', fn () => UploadedFile::fake()->createWithContent('icon.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"></svg>'), 'PNG, JPEG o WebP'],
-    'SVG renombrado a PNG' => ['icon', fn () => UploadedFile::fake()->createWithContent('fake.png', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'), 'PNG, JPEG o WebP'],
+    // Fichero real (no fake): así el tipo se detecta por el contenido, como en producción, y no por la extensión.
+    'SVG renombrado a PNG' => ['icon', function () {
+        $path = tempnam(sys_get_temp_dir(), 'svg');
+        file_put_contents($path, '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+
+        return new UploadedFile($path, 'fake.png', null, null, true);
+    }, 'PNG, JPEG o WebP'],
     'GIF animado' => ['icon', fn () => UploadedFile::fake()->image('anim.gif', 64, 64), 'PNG, JPEG o WebP'],
     'icono mayor de 1 MB' => ['icon', fn () => UploadedFile::fake()->image('big.png', 100, 100)->size(1025), '1 MB'],
     'fondo mayor de 3 MB' => ['background', fn () => UploadedFile::fake()->image('big.jpg', 100, 100)->size(3073), '3 MB'],
@@ -242,11 +247,7 @@ it('sirve públicamente la imagen sin sesión con las cabeceras del contrato y 4
         ->not->toContain('private')
         ->not->toContain('no-cache')
         ->not->toContain('no-store')
-        ->and($response->baseResponse)->toBeInstanceOf(BinaryFileResponse::class);
-
-    /** @var BinaryFileResponse $binary */
-    $binary = $response->baseResponse;
-    expect(file_get_contents($binary->getFile()->getPathname()))->toBe($expectedBytes);
+        ->and($response->streamedContent())->toBe($expectedBytes);
 
     // Sin fondo subido responde 404; aplicación inexistente o clave inválida también responden 404.
     $this->get('/api/v1/applications/flowt/images/background')->assertNotFound()->assertJsonStructure(['message']);

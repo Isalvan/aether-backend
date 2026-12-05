@@ -42,7 +42,8 @@ class ApplicationImageController
             return response()->json(['message' => 'Imagen no encontrada.'], 404);
         }
 
-        $path = $this->storage->findCurrent($application->id, $kind);
+        $storedUrl = $kind === ApplicationImageKind::ICON ? $application->icon_url : ($application->public_config->backgroundImage ?? null);
+        $path = $this->storage->findCurrent($application->id, $kind, is_string($storedUrl) ? $storedUrl : null);
         if ($path === null) {
             return response()->json(['message' => 'Imagen no encontrada.'], 404);
         }
@@ -52,7 +53,7 @@ class ApplicationImageController
             return response()->json(['message' => 'Imagen no encontrada.'], 404);
         }
 
-        return response()->file($this->storage->absolutePath($path), [
+        return $this->storage->response($path, [
             'Content-Type' => $mimeType,
             'Cache-Control' => 'public, max-age=31536000, immutable',
             'X-Content-Type-Options' => 'nosniff',
