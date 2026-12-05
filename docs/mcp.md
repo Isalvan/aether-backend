@@ -52,6 +52,10 @@ Igual que en los Workers: el cliente se registra solo y el usuario aprueba la co
 
 Las aplicaciones conectadas se listan con `GET /api/v1/account/mcp-connections` (`?application=zenith` para filtrar) y se desconectan con `DELETE /api/v1/account/mcp-connections/{id}`. Un código usado dos veces, o un token de renovación antiguo usado después de rotar, termina la conexión.
 
+Cambiar o restablecer la contraseña, deshabilitar la cuenta o eliminarla revoca todos sus códigos, conexiones y tokens OAuth. El canje y la renovación requieren una cuenta activa. Al renovar, el permiso de escritura siempre conserva el de lectura.
+
+El registro responde HTTP 400 con `invalid_client_metadata` si `grant_types` contiene valores distintos de los tipos admitidos, y con `invalid_redirect_uri` si el host de retorno supera los 253 caracteres. El canje de un código antiguo con ese host también devuelve `invalid_redirect_uri`.
+
 ## Seguridad
 
 - Los tokens no sirven en el resto de la API, y el servidor MCP no acepta la cookie de sesión.

@@ -63,6 +63,8 @@ En `main` están integradas las fases 0 a 8 (Platform, Flowt y Zenith), la 7.5 d
 
 ## Verificaciones
 
+- **2026-12-05, OAuth de MCP**: implementadas la revocación por cambios de cuenta, la comprobación de cuenta activa, la validación del registro y de los retornos, y la conservación del permiso de lectura al renovar. Revisado el diff y añadidas regresiones en `tests/Feature/Mcp/McpOAuthTest.php`. Pendiente ejecutar Pest, Pint y Larastan en el contenedor `app`.
+
 ### Entrega 9.4: avisos, recordatorios e historial de multas (verificación local 2026-11-28)
 
 - Entorno: PHP 8.5.13 en el equipo de trabajo con PostgreSQL 15.10, Redis 7.4 y RabbitMQ 3.13 en Docker (la imagen `app` no se pudo construir sin acceso a los paquetes de Alpine).
