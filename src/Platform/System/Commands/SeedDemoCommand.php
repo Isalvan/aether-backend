@@ -106,8 +106,7 @@ class SeedDemoCommand extends Command
         $today = Carbon::now('UTC')->startOfDay();
         $balances = ['principal' => 0.0, 'ahorro' => 0.0, 'ocio' => 0.0, 'suscripciones' => 0.0, 'metalico' => 0.0];
         $movements = [];
-        $add = function (string $id, string $type, float $amount, string $wallet, string $concept, string $category, Carbon $date, array $extra = [])
-        use (&$movements, &$balances): void {
+        $add = function (string $id, string $type, float $amount, string $wallet, string $concept, string $category, Carbon $date, array $extra = []) use (&$movements, &$balances): void {
             $amount = round($amount, 2);
             $balances[$wallet] = round($balances[$wallet] + ($type === 'ingreso' ? $amount : -$amount), 2);
             $movements[] = ['id' => $id, 'id_propietario' => self::OWNER, 'tipo' => $type, 'importe' => $amount, 'hucha_id' => $wallet,
