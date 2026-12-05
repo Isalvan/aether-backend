@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use Platform\Applications\Http\Controllers\ApplicationImageController;
 use Platform\Identity\Http\Controllers\AuthController;
 
 Route::prefix('v1/auth')->middleware(['web', 'throttle:auth'])->group(function () {
@@ -25,6 +26,11 @@ Route::prefix('v1/admin')
         require __DIR__.'/admin/events_outbox.php';
         require __DIR__.'/admin/events_failed.php';
     });
+
+// Imágenes públicas del catálogo de aplicaciones (sin sesión).
+Route::get('v1/applications/{key}/images/{kind}', [ApplicationImageController::class, 'show'])
+    ->where('key', '[a-z][a-z0-9-]{1,31}')
+    ->whereIn('kind', ['icon', 'background']);
 
 // Aplicaciones del usuario autenticado.
 Route::prefix('v1/applications')
