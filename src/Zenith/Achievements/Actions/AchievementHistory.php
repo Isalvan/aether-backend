@@ -23,7 +23,7 @@ class AchievementHistory
     public function __construct(private GetPlan $plan) {}
 
     /** @return array{workouts: list<array<string, mixed>>, weightLogs: list<array<string, mixed>>, protections: list<array<string, mixed>>,
-     *     weeklyPlan: array<string, mixed>|null, planVersions: list<array<string, mixed>>, now: string} */
+     *     weeklyPlan: array<string, mixed>|null, planVersions: list<array<string, mixed>>, now: string, timezone: string} */
     public function execute(string $userId): array
     {
         $timezone = UserPreference::forUser($userId)->timezone;
@@ -45,10 +45,11 @@ class AchievementHistory
             'protections' => StreakProtection::query()->where('user_id', $userId)->orderBy('protected_date')->get()
                 ->map(fn (StreakProtection $protection): array => ['date' => $protection->protected_date->toDateString()])->all(),
             // Sin plan guardado la API devuelve uno por defecto sin fecha: para la aplicación es «sin plan».
-            'weeklyPlan' => ($plan['updated_at'] ?? null) === null && empty($plan['pending']) ? null : self::plan($plan),
+            'weeklyPlan' => ($plan['updated_at'] ?? null) === null && empty($plan['pending']) ? null : self::plan($plan, $timezone),
             'planVersions' => PlanVersion::query()->where('user_id', $userId)->orderBy('effective_from')->get()
-                ->map(fn (PlanVersion $version): array => ['id' => $version->effective_from->toDateString(), ...self::planFields($version->payload())])->all(),
+                ->map(fn (PlanVersion $version): array => ['id' => $version->effective_from->toDateString(), ...self::planFields($version->payload(), $timezone)])->all(),
             'now' => now()->toISOString(),
+            'timezone' => $timezone,
         ];
     }
 
@@ -58,7 +59,7 @@ class AchievementHistory
         $date = $w['started_at'] ?? $w['completed_at'] ?? now()->toISOString();
         $clock = fn (?string $instant): ?string => $instant ? CarbonImmutable::parse($instant)->setTimezone($timezone)->format('H:i') : null;
         $result = ['id' => $w['id'], 'sessionType' => $w['session_type'] ?? 'strength', 'date' => $date, 'createdAt' => $date,
-            'startTime' => $clock($w['started_at'] ?? null), 'endTime' => $clock($w['completed_at'] ?? null)];
+            'localDate' => $w['local_date'] ?? null, 'startTime' => $clock($w['started_at'] ?? null), 'endTime' => $clock($w['completed_at'] ?? null)];
         if ($result['sessionType'] === 'cardio' && is_array($w['cardio'] ?? null)) {
             $cardio = $w['cardio'];
             $result['cardioStats'] = ['type' => self::CARDIO_FROM_API[$cardio['activity_type'] ?? ''] ?? 'Otro',
@@ -87,16 +88,16 @@ class AchievementHistory
     }
 
     /** planFromApi: el cambio que espera a un lunes futuro va en `pendingPlan`. @return array<string, mixed> */
-    private static function plan(array $plan): array
+    private static function plan(array $plan, string $timezone): array
     {
         $pending = $plan['pending'] ?? null;
 
-        return self::planFields($plan) + (is_array($pending) && ($pending['effective_from'] ?? null)
-            ? ['pendingPlan' => ['plan' => self::planFields($pending), 'effectiveFrom' => $pending['effective_from']]] : []);
+        return self::planFields($plan, $timezone) + (is_array($pending) && ($pending['effective_from'] ?? null)
+            ? ['pendingPlan' => ['plan' => self::planFields($pending, $timezone), 'effectiveFrom' => $pending['effective_from']]] : []);
     }
 
     /** Semanas de la API (lista; día → rutina) + semanas de descarga → mapa de semanas de la aplicación. @return array<string, mixed> */
-    private static function planFields(array $plan): array
+    private static function planFields(array $plan, string $timezone): array
     {
         $deload = array_flip(is_array($plan['deload_weeks'] ?? null) ? $plan['deload_weeks'] : []);
         $weeks = [];
@@ -116,7 +117,7 @@ class AchievementHistory
             $weeks['0'] = array_fill_keys(['0', '1', '2', '3', '4', '5', '6'], null);
         }
 
-        return ['weeksCount' => ($plan['weeks_count'] ?? 0) ?: count($weeks), 'startDate' => ($plan['start_date'] ?? null) ?: CarbonImmutable::now('Europe/Madrid')->toDateString(),
+        return ['weeksCount' => ($plan['weeks_count'] ?? 0) ?: count($weeks), 'startDate' => ($plan['start_date'] ?? null) ?: CarbonImmutable::now($timezone)->toDateString(),
             'manualActiveWeek' => is_int($plan['manual_active_week'] ?? null) ? $plan['manual_active_week'] : null, 'weeks' => $weeks];
     }
 }

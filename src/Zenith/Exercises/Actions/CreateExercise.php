@@ -25,6 +25,9 @@ class CreateExercise
             $exercise->owner_user_id = $user->id;
             $exercise->rest = $data['rest'] ?? null;
             $exercise->normalized_name = Exercise::normalize($exercise->name);
+            if (mb_strlen($exercise->normalized_name, 'UTF-8') > Exercise::MAX_NORMALIZED_LENGTH) {
+                throw ZenithException::invalid('name', 'El nombre normalizado no puede superar '.Exercise::MAX_NORMALIZED_LENGTH.' caracteres.');
+            }
             $this->unique->execute($exercise);
             $exercise->save();
             $this->audit->execute('zenith.exercise.created', $user, $exercise);

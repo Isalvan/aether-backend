@@ -3,6 +3,7 @@
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Platform\Accounts\Models\UserPreference;
 use Platform\Audit\Models\AuditEntry;
 use Zenith\Achievements\Catalog;
 use Zenith\Achievements\Models\Achievement;
@@ -164,4 +165,39 @@ it('mantiene acotadas las consultas de logros al crecer sesiones y ejercicios', 
     } finally {
         DB::disableQueryLog();
     }
+});
+
+it('usa el local_date guardado de cada sesión y lo conserva al cambiar la zona horaria', function () {
+    $losAngeles = zenithUser();
+    $preference = UserPreference::query()->create(['user_id' => $losAngeles->id, 'timezone' => 'America/Los_Angeles', 'locale' => 'es-ES', 'theme' => 'system']);
+    // Viernes 22:00 en Los Ángeles (sábado 07:00 en Madrid): no debe contar como fin de semana.
+    fixtureWorkout($losAngeles, benchDocument('2026-10-10T05:00:00Z', 80));
+    loginZenith($this, $losAngeles);
+    $data = collect($this->getJson('/api/v1/zenith/achievements')->assertOk()->json('data'))->keyBy('code');
+    expect($data['guerrero_del_fin_de_semana']['value'])->toBe(0)
+        ->and($data['trono_de_banca']['level_dates'])->toBe(['2026-10-09']);
+
+    // Cambiar la zona horaria después no altera el día local ya guardado en la sesión.
+    $preference->update(['timezone' => 'Europe/Madrid']);
+    $afterTimezoneChange = collect($this->getJson('/api/v1/zenith/achievements')->assertOk()->json('data'))->keyBy('code');
+    expect($afterTimezoneChange['guerrero_del_fin_de_semana']['value'])->toBe(0)
+        ->and($afterTimezoneChange['trono_de_banca']['level_dates'])->toBe(['2026-10-09']);
+});
+
+it('calcula el día actual y el cierre de semana en la zona horaria de la cuenta', function () {
+    // En Auckland ya es lunes 2026-10-12 01:30 mientras en Madrid aún es domingo 2026-10-11 14:30.
+    $this->travelTo(CarbonImmutable::parse('2026-10-11T12:30:00Z'));
+    $auckland = zenithUser();
+    UserPreference::query()->create(['user_id' => $auckland->id, 'timezone' => 'Pacific/Auckland', 'locale' => 'es-ES', 'theme' => 'system']);
+    fixtureTrainingPlan($auckland, [1], '2026-10-05');
+    fixtureWorkout($auckland, benchDocument('2026-10-07T02:00:00Z', 40));
+    // Lunes 2026-10-12 00:15 en Auckland (domingo en Madrid): cuenta en la semana nueva, no en fin de semana.
+    fixtureWorkout($auckland, benchDocument('2026-10-11T11:15:00Z', 40));
+    loginZenith($this, $auckland);
+    $aucklandData = collect($this->getJson('/api/v1/zenith/achievements')->assertOk()->json('data'))->keyBy('code');
+    expect($aucklandData['disciplina_de_acero']['value'])->toBe(2)
+        ->and($aucklandData['guerrero_del_fin_de_semana']['value'])->toBe(0)
+        ->and($aucklandData['semana_de_acero']['value'])->toBe(40)
+        ->and($aucklandData['fuego_semanal']['value'])->toBe(1)
+        ->and($aucklandData['arquitecto_del_habito']['value'])->toBe(1);
 });

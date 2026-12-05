@@ -16,8 +16,10 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Platform\Events\Envelope;
 use Platform\Events\Models\OutboxMessage;
 use Platform\Notifications\Models\Notification;
+use Zenith\Compliance\Actions\EvaluateWeek;
 
 require_once __DIR__.'/Fixtures.php';
+require_once __DIR__.'/../Zenith/PlanFixtures.php';
 
 uses(RefreshDatabase::class);
 
@@ -230,4 +232,37 @@ it('usa el concepto del worker antiguo con el día del plan incumplido', functio
     expect(Transaction::query()->orderBy('concept')->pluck('concept')->all())->toBe([
         'Multa ZenithFit: Entrenamiento no realizado (2026-10-13)', 'Multa ZenithFit: Entrenamiento no realizado (2026-10-15)',
     ]);
+});
+
+it('conserva la fecha de cada multa ya cobrada y asigna fechas distintas al crecer el déficit en la misma semana', function () {
+    // Plan de 4 días: lunes 12, martes 13, miércoles 14 y domingo 18 de octubre de 2026.
+    fixtureTrainingPlan($this->user, [4]);
+    $evaluate = app(EvaluateWeek::class);
+    $consumer = app(ZenithComplianceConsumer::class);
+    $processed = [];
+
+    foreach (['2026-10-16 23:59:59', '2026-10-17 23:59:59', '2026-10-18 23:59:59', '2026-10-19 23:59:59'] as $instant) {
+        $this->travelTo(CarbonImmutable::parse($instant, 'Europe/Madrid'));
+        $evaluate->execute($this->user->id, '2026-10-12');
+        $events = OutboxMessage::query()->where('event_name', 'zenith.compliance.shortfall_declared')
+            ->whereNotIn('id', $processed)->orderBy('id')->get();
+        foreach ($events as $event) {
+            $processed[] = $event->id;
+            $consumer->handle(Envelope::fromOutbox($event));
+        }
+        automationDrain();
+    }
+
+    $penalties = Penalty::query()->orderBy('unit')->get();
+    expect($penalties)->toHaveCount(4)
+        ->and($penalties->map(fn (Penalty $penalty): ?string => $penalty->missed_date?->toDateString())->all())
+        ->toBe(['2026-10-14', '2026-10-13', '2026-10-12', '2026-10-18'])
+        ->and($penalties->map(fn (Penalty $penalty): string => Transaction::query()->findOrFail($penalty->transaction_id)->concept)->all())
+        ->toBe([
+            'Multa ZenithFit: Entrenamiento no realizado (2026-10-14)',
+            'Multa ZenithFit: Entrenamiento no realizado (2026-10-13)',
+            'Multa ZenithFit: Entrenamiento no realizado (2026-10-12)',
+            'Multa ZenithFit: Entrenamiento no realizado (2026-10-18)',
+        ])
+        ->and(app(WalletBalances::class)->forWallet($this->user->id, $this->rule->source_wallet_id))->toBe(-4000);
 });

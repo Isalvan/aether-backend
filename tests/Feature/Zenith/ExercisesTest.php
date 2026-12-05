@@ -128,6 +128,22 @@ it('validates exercise fields on creation and update', function (array $changes,
     [['muscle_code' => 'unknown'], 'muscle_code'], [['equipment_code' => 'unknown'], 'equipment_code'],
 ]);
 
+it('rejects exercise names whose normalized form exceeds the column length', function () {
+    $user = zenithUser();
+    $exercise = customZenithExercise($user);
+    loginZenith($this, $user);
+    $tooLong = str_repeat('ß', 81);
+    $this->postJson('/api/v1/zenith/exercises', ['name' => $tooLong, 'muscle_code' => 'chest', 'equipment_code' => 'barbell'])
+        ->assertUnprocessable()->assertJsonValidationErrors('name');
+    $this->patchJson('/api/v1/zenith/exercises/'.$exercise->id, ['name' => $tooLong])
+        ->assertUnprocessable()->assertJsonValidationErrors('name');
+    expect($exercise->fresh()->name)->toBe('Ejercicio propio');
+    $boundary = str_repeat('ß', 80);
+    $created = $this->postJson('/api/v1/zenith/exercises', ['name' => $boundary, 'muscle_code' => 'chest', 'equipment_code' => 'barbell'])
+        ->assertCreated()->json('data');
+    expect(Exercise::query()->findOrFail($created['id'])->normalized_name)->toBe(str_repeat('SS', 80));
+});
+
 it('validates catalogue filters', function (string $query, string $field) {
     loginZenith($this, zenithUser());
     $this->getJson('/api/v1/zenith/exercises?'.$query)->assertUnprocessable()->assertJsonValidationErrors($field);
