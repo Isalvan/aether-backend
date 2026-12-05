@@ -16,6 +16,7 @@ class RemoveCompensation
     public function execute(User $actor, string $transactionId, string $otherId): ?Transaction
     {
         return DB::transaction(function () use ($actor, $transactionId, $otherId): ?Transaction {
+            User::query()->whereKey($actor->id)->lock('FOR NO KEY UPDATE')->firstOrFail();
             $transactionId = strtolower($transactionId);
             $otherId = strtolower($otherId);
             $ids = [$transactionId, $otherId];

@@ -145,6 +145,7 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 
 ## Fase 7 — Flowt
 
+- **Mantenimiento (2026-12-05)**: orden de bloqueos unificado en la retirada de efectivo y la revisión asistida, con regresiones Pest pendientes de ejecución. El reparto con tope conserva la paridad documentada en el [ADR-0008](docs/decisions/0008-flowt-deudas-y-compensaciones.md).
 - **Resultado**: Carteras, movimientos, suscripciones, importación desde Firebase.
 - **Dónde se prueba**: Consola de pruebas (`http://localhost:8000/console`) y Swagger UI. El frontend de Flowt se adapta en una tarea aparte, en su repositorio.
 - **Depende de**: Platform estabilizado, auditoría, pruebas aisladas y copias de seguridad restaurables. Verificar legacy antes de fijar el diseño final.

@@ -26,19 +26,15 @@ class VoidTransaction
     public function execute(User $actor, string $transactionId, bool $deferDebtValidation = false): ?Transaction
     {
         return DB::transaction(function () use ($actor, $transactionId, $deferDebtValidation): ?Transaction {
+            User::withTrashed()->whereKey($actor->id)->lock('FOR NO KEY UPDATE')->firstOrFail();
+            // La anulación puede afectar a carteras históricas y a prestamistas sin asiento.
+            $wallets = Wallet::withTrashed()->where('user_id', $actor->id)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             $transaction = Transaction::query()->where('user_id', $actor->id)->whereKey($transactionId)->lockForUpdate()->first();
             if ($transaction === null) {
                 return null;
             }
             if (! $transaction->isVoided()) {
                 $debtEntries = WalletDebtEntry::query()->where('user_id', $actor->id)->where('transaction_id', $transaction->id)->get();
-                $ids = $transaction->entries()->pluck('wallet_id')->all();
-                foreach ($debtEntries as $entry) {
-                    $ids[] = $entry->borrower_wallet_id;
-                    $ids[] = $entry->lender_wallet_id;
-                }
-                $wallets = Wallet::withTrashed()->where('user_id', $actor->id)->whereIn('id', array_unique($ids))
-                    ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
                 $debts = $debtEntries->isEmpty() || $deferDebtValidation ? [] : $this->debts->forUser($actor->id);
                 foreach ($debtEntries->groupBy(fn (WalletDebtEntry $entry): string => $entry->borrower_wallet_id.':'.$entry->lender_wallet_id) as $pair) {
                     if ($deferDebtValidation) {
