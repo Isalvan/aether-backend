@@ -13,9 +13,10 @@ return [
         'pubsub_credentials' => env('FLOWT_GMAIL_PUBSUB_CREDENTIALS'),
     ],
 
-    // Escaneo de tickets con la clave de Gemini de cada cuenta (la de los correos bancarios).
+    // Escaneo de tickets con la clave y el modelo de Gemini de cada cuenta (los de los correos
+    // bancarios, elegidos en Flowt). Este modelo solo se usa si la cuenta no tiene ninguno.
     'receipts' => [
-        'model' => env('FLOWT_RECEIPT_AI_MODEL', 'gemini-3.5-flash'),
+        'model' => env('FLOWT_RECEIPT_AI_MODEL', 'gemini-3.5-flash-lite'),
         'scans_per_minute' => 10,
     ],
 

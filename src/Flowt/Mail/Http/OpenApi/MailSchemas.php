@@ -9,7 +9,7 @@ use OpenApi\Attributes as OA;
     required: ['has_gemini_api_key', 'model', 'senders', 'retention_days', 'confidence_threshold', 'enabled'],
     properties: [
         new OA\Property(property: 'has_gemini_api_key', type: 'boolean'),
-        new OA\Property(property: 'model', type: 'string', default: 'gemini-3.5-flash'),
+        new OA\Property(property: 'model', type: 'string', default: 'gemini-3.5-flash-lite'),
         new OA\Property(property: 'senders', type: 'array', items: new OA\Items(type: 'string', format: 'email')),
         new OA\Property(property: 'retention_days', type: 'integer', default: 90),
         new OA\Property(property: 'confidence_threshold', type: 'integer', default: 90),
@@ -36,7 +36,7 @@ use OpenApi\Attributes as OA;
     schema: 'FlowtMailSettingsInput', type: 'object', additionalProperties: false, minProperties: 1,
     properties: [
         new OA\Property(property: 'gemini_api_key', type: 'string', nullable: true, writeOnly: true, minLength: 1, maxLength: 500, description: 'Omitir conserva la clave; null la borra. Sin espacios.'),
-        new OA\Property(property: 'model', type: 'string', maxLength: 100, pattern: '^gemini-[a-zA-Z0-9._-]+$', default: 'gemini-3.5-flash'),
+        new OA\Property(property: 'model', type: 'string', maxLength: 100, pattern: '^gemini-[a-zA-Z0-9._-]+$', default: 'gemini-3.5-flash-lite'),
         new OA\Property(property: 'senders', type: 'array', maxItems: 100, items: new OA\Items(type: 'string', format: 'email', maxLength: 254), description: 'Direcciones exactas, distintas sin distinguir mayúsculas; [] desactiva la búsqueda'),
         new OA\Property(property: 'retention_days', type: 'integer', minimum: 1, maximum: 3650, default: 90),
         new OA\Property(property: 'confidence_threshold', type: 'integer', minimum: 0, maximum: 100, default: 90, description: 'Se exige además confianza alta (90) para contabilizar automáticamente'),

@@ -45,7 +45,7 @@ Los ajustes residen en `flowt_mail_settings` y se consultan o actualizan mediant
 | Campo | Tipo y límites | Valor por defecto | Comportamiento |
 | --- | --- | --- | --- |
 | `gemini_api_key` | Cadena nullable, `1..500` caracteres, sin espacios | `null` | Clave personal de Gemini del usuario. Se guarda cifrada (`encrypted`) y nunca se devuelve en respuestas JSON (solo se expone `has_gemini_api_key: bool`). En `PUT`, omitir el campo conserva la clave guardada; enviar `null` la elimina. |
-| `model` | Cadena, máx. 100 caracteres, patrón `^gemini-[a-zA-Z0-9._-]+$` | `gemini-3.5-flash` | Modelo de Gemini que invocará el analizador. |
+| `model` | Cadena, máx. 100 caracteres, patrón `^gemini-[a-zA-Z0-9._-]+$` | `gemini-3.5-flash-lite` | Modelo de Gemini que invocará el analizador (y el escaneo de tickets). Se elige en Flowt → Ajustes → Correos del banco. |
 | `senders` | Lista de hasta 100 correos (`email:rfc`, máx. 254 caracteres) | `[]` | Direcciones de correo exactas de los bancos autorizados, normalizadas a minúsculas y sin duplicados. No admite palabras clave ni operadores de búsqueda de Gmail. |
 | `retention_days` | Entero entre `1` y `3650` | `90` | Días durante los cuales se conserva el cuerpo (`body`) del correo antes de que la tarea diaria de poda lo vacíe. |
 | `confidence_threshold` | Entero entre `0` y `100` | `90` | Umbral de confianza configurado por el usuario. Para contabilizar automáticamente, el backend aplica siempre `max(90, confidence_threshold)`, por lo que ningún movimiento con confianza inferior a 90 se apunta sin revisión. |
@@ -165,7 +165,7 @@ La tarea programada `flowt:mail:prune` se ejecuta diariamente a las `03:20` (`ro
 2. En el menú lateral, abrir **Flowt · Correos bancarios**.
 3. En la tarjeta **Ajustes de lectura y extracción**:
    - Introducir la clave de API de Gemini (si ya hay una guardada, el indicador muestra `Configurada`; dejar el campo en blanco al guardar conserva la clave existente, o pulsar **Borrar clave** para eliminarla).
-   - Indicar el modelo (por defecto `gemini-3.5-flash`), las direcciones de correo de los remitentes bancarios (separadas por coma o salto de línea), los días de retención (`90`), el umbral de confianza (`90`) y marcar **Activar lectura automática de correos**.
+   - Indicar el modelo (por defecto `gemini-3.5-flash-lite`), las direcciones de correo de los remitentes bancarios (separadas por coma o salto de línea), los días de retención (`90`), el umbral de confianza (`90`) y marcar **Activar lectura automática de correos**.
    - Pulsar **Guardar ajustes**.
 4. En la tarjeta **Conexión con Gmail**:
    - Pulsar **Conectar Gmail** para redirigir a la pantalla de autorización de Google y conceder el permiso de solo lectura. Al volver a `/console?gmail=connected`, la tarjeta mostrará la cuenta conectada, el estado `Conectado` y la marca `Lee desde`.

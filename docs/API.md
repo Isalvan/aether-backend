@@ -2616,7 +2616,7 @@ Todas las rutas bajo `/api/v1/flowt/mail` aplican los middlewares `web`, `accoun
 Consulta los ajustes de lectura y extracción de correos bancarios y el estado de la conexión con Gmail de la cuenta autenticada.
 
 - **Comportamiento**:
-  - Devuelve en `data` los ajustes de `flowt_mail_settings` (o los valores por defecto si aún no se han guardado: `has_gemini_api_key: false`, `model: "gemini-3.5-flash"`, `senders: []`, `retention_days: 90`, `confidence_threshold: 90`, `enabled: false`).
+  - Devuelve en `data` los ajustes de `flowt_mail_settings` (o los valores por defecto si aún no se han guardado: `has_gemini_api_key: false`, `model: "gemini-3.5-flash-lite"`, `senders: []`, `retention_days: 90`, `confidence_threshold: 90`, `enabled: false`).
   - Devuelve en `connection` el estado de `flowt_mail_connections` (`gmail_account`, `status`, `read_from_at`, `last_read_at`) o `null` si nunca se ha conectado una cuenta de Gmail.
   - **Nunca devuelve la clave de Gemini en claro (`gemini_api_key`) ni el token OAuth (`token`).**
 - **Ejemplo de respuesta HTTP 200 OK**:
@@ -2624,7 +2624,7 @@ Consulta los ajustes de lectura y extracción de correos bancarios y el estado d
   {
     "data": {
       "has_gemini_api_key": true,
-      "model": "gemini-3.5-flash",
+      "model": "gemini-3.5-flash-lite",
       "senders": [
         "alertas@bbva.com",
         "avisos@caixabank.es"
@@ -2663,7 +2663,7 @@ Actualiza uno o varios ajustes de lectura y extracción de correos bancarios de 
   ```json
   {
     "gemini_api_key": "AIzaSyEjemploClaveUsuario",
-    "model": "gemini-3.5-flash",
+    "model": "gemini-3.5-flash-lite",
     "senders": [
       "alertas@bbva.com"
     ],

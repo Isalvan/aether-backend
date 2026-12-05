@@ -33,7 +33,7 @@ class ScanReceipt
         $categories = Category::query()->visibleTo($userId)->whereIn('kind', ['expense', 'both'])->orderBy('label')->get()
             ->mapWithKeys(fn (Category $category): array => [$category->id => $category->label])->all();
         $raw = $this->reader->read(
-            $image, $mime, (string) $settings->gemini_api_key, (string) config('flowt.receipts.model'),
+            $image, $mime, (string) $settings->gemini_api_key, (string) ($settings->model ?: config('flowt.receipts.model')),
             array_map(fn (string $id, string $label): array => ['id' => $id, 'label' => $label], array_keys($categories), $categories),
         );
         $today = now(UserPreference::forUser($userId)->timezone)->toDateString();
