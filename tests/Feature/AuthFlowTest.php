@@ -1,8 +1,10 @@
 <?php
 
 use Database\Factories\UserFactory;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Platform\Identity\Actions\CreateInvitation;
+use Platform\Identity\Actions\CreateInvitedUser;
 
 uses(RefreshDatabase::class);
 
@@ -14,8 +16,11 @@ beforeEach(function () {
 
 it('registers an invited user and completes login, identity, and logout', function () {
     $invitation = app(CreateInvitation::class)->execute('new.user@aether.local');
+    $previousUser = UserFactory::new()->create();
 
-    $registration = $this->postJson('/api/v1/auth/register', [
+    $registration = $this->actingAs($previousUser, 'web')->withSession([
+        'auth.google_reauthenticated_at' => ['user_id' => $previousUser->id, 'at' => now()->getTimestamp()],
+    ])->postJson('/api/v1/auth/register', [
         'name' => 'New User',
         'email' => 'NEW.USER@AETHER.LOCAL',
         'password' => 'a-very-secure-password',
@@ -27,7 +32,7 @@ it('registers an invited user and completes login, identity, and logout', functi
         ->assertJsonPath('user.status', 'active');
 
     $this->assertAuthenticated('web');
-    $registration->assertSessionHas('session_version', 0);
+    $registration->assertSessionHas('session_version', 0)->assertSessionMissing('auth.google_reauthenticated_at');
     $this->getJson('/api/v1/auth/me')->assertOk()->assertJsonPath('user.name', 'New User');
     $this->postJson('/api/v1/auth/logout')->assertNoContent();
     $this->assertGuest('web');
@@ -36,6 +41,18 @@ it('registers an invited user and completes login, identity, and logout', functi
         'email' => 'new.user@aether.local',
         'password' => 'a-very-secure-password',
     ])->assertOk()->assertJsonPath('user.email', 'new.user@aether.local');
+});
+
+it('clears Google reauthentication on password login as another user', function () {
+    $previousUser = UserFactory::new()->create();
+    $user = UserFactory::new()->create(['password' => 'a-very-secure-password']);
+
+    $this->actingAs($previousUser, 'web')->withSession([
+        'auth.google_reauthenticated_at' => ['user_id' => $previousUser->id, 'at' => now()->getTimestamp()],
+    ])->postJson('/api/v1/auth/login', [
+        'email' => $user->email,
+        'password' => 'a-very-secure-password',
+    ])->assertOk()->assertJsonPath('user.id', $user->id)->assertSessionMissing('auth.google_reauthenticated_at');
 });
 
 it('returns the same generic credentials error for disabled accounts and wrong passwords', function () {
@@ -112,7 +129,7 @@ it('limits login requests to ten per minute per ip', function () {
 
     for ($attempt = 0; $attempt < 10; $attempt++) {
         $this->postJson('/api/v1/auth/login', [
-            'email' => 'rate.limit@aether.local',
+            'email' => "rate.limit.{$attempt}@aether.local",
             'password' => 'wrong-password',
         ])->assertUnprocessable();
     }
@@ -162,6 +179,42 @@ it('resets the failed login count after a successful login', function () {
         $login('wrong-password', $attempt + 30)->assertUnprocessable();
     }
     $login('a-very-secure-password', 40)->assertOk();
+});
+
+it('returns the generic invitation error when the invited email already exists', function () {
+    $email = 'taken@aether.local';
+    $invitation = app(CreateInvitation::class)->execute($email);
+    UserFactory::new()->create(['email' => $email]);
+
+    $this->postJson('/api/v1/auth/register', [
+        'name' => 'Invited User',
+        'email' => $email,
+        'password' => 'a-very-secure-password',
+        'invitation_token' => $invitation['token'],
+    ])->assertUnprocessable()
+        ->assertJsonPath('errors.invitation_token.0', 'Los datos de invitación no son válidos.');
+
+    expect($invitation['invitation']->fresh()->isPending())->toBeTrue();
+    $this->assertGuest('web');
+});
+
+it('returns the generic invitation error when registration hits a unique constraint', function () {
+    $email = 'concurrent@aether.local';
+    $invitation = app(CreateInvitation::class)->execute($email);
+    $password = 'a-very-secure-password';
+    $this->mock(CreateInvitedUser::class)->shouldReceive('execute')
+        ->with('Invited User', $email, $password, $invitation['token'])->once()
+        ->andThrow(new UniqueConstraintViolationException('pgsql', 'insert into users ...', [], new PDOException('Conflicto de unicidad simulado')));
+
+    $this->postJson('/api/v1/auth/register', [
+        'name' => 'Invited User',
+        'email' => $email,
+        'password' => $password,
+        'invitation_token' => $invitation['token'],
+    ])->assertUnprocessable()
+        ->assertJsonPath('errors.invitation_token.0', 'Los datos de invitación no son válidos.');
+
+    $this->assertGuest('web');
 });
 
 it('rejects registration without a valid invitation and does not enumerate users', function () {

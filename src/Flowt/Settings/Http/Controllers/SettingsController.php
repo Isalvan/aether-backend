@@ -12,7 +12,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use OpenApi\Attributes as OA;
-use Platform\Identity\Http\Controllers\GoogleAuthController;
+use Platform\Identity\Http\GoogleReauthentication;
 use Platform\Identity\Models\User;
 
 #[OA\Tag(name: 'Flowt · Ajustes', description: 'Ajustes de Flowt y PIN de privacidad.')]
@@ -73,13 +73,13 @@ class SettingsController
         return response()->json([], 204);
     }
 
-    #[OA\Delete(path: '/api/v1/flowt/settings/pin', operationId: 'flowtSettingsRemovePin', tags: ['Flowt · Ajustes'], summary: 'Eliminar el PIN', description: 'Pide current_pin, salvo en los cinco minutos siguientes a volver a entrar con Google (GET /api/v1/auth/google/redirect?intent=reauth); esa confirmación sirve una sola vez.', security: [['sessionCookie' => []]], responses: [new OA\Response(response: 204, description: 'PIN eliminado'), new OA\Response(response: 422, description: 'PIN incorrecto'), new OA\Response(response: 423, description: 'PIN bloqueado')])]
+    #[OA\Delete(path: '/api/v1/flowt/settings/pin', operationId: 'flowtSettingsRemovePin', tags: ['Flowt · Ajustes'], summary: 'Eliminar el PIN', description: 'Pide current_pin, salvo durante los cinco minutos siguientes a reautenticarse con Google. La confirmación sirve una sola vez para la cuenta que la obtuvo.', security: [['sessionCookie' => []]], responses: [new OA\Response(response: 204, description: 'PIN eliminado'), new OA\Response(response: 422, description: 'PIN incorrecto'), new OA\Response(response: 423, description: 'PIN bloqueado')])]
     public function removePin(Request $request, RemovePin $action): JsonResponse
     {
         $request->validate(['current_pin' => ['nullable', 'string', 'regex:/^[0-9]{4,8}$/']]);
         /** @var User $user */ $user = $request->user();
         $pin = $request->filled('current_pin') ? $request->string('current_pin')->toString() : null;
-        if ($pin === null && ! GoogleAuthController::consumeRecentReauthentication($request)) {
+        if ($pin === null && ! GoogleReauthentication::consume($request->session(), $user)) {
             return response()->json(['message' => 'Los datos no son válidos.', 'errors' => ['current_pin' => ['Introduce el PIN actual o vuelve a entrar con Google.']]], 422);
         }
         try {
