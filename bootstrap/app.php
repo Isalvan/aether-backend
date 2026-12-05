@@ -23,6 +23,9 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->statefulApi();
+        // Caddy (en Docker) es el único que llega a la app: fiarse de su X-Forwarded-For para ver la IP real.
+        // Sin esto todos los clientes comparten la IP de Caddy, y con ella el límite de intentos de login.
+        $middleware->trustProxies(at: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '127.0.0.1']);
         $middleware->prepend(AssignCorrelationId::class);
         // No hay página de login: un anónimo recibe 401 en lugar de una redirección.
         $middleware->redirectGuestsTo(fn (): ?string => null);
