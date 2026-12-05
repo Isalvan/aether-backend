@@ -21,12 +21,22 @@ STATE_FILE="${VPS_DIR}/backend.version"
 HEALTH_URL="${AETHER_HEALTH_URL:-https://api.aetherhub.es/api/v1/health}"
 KEEP_IMAGES="${AETHER_KEEP_IMAGES:-4}"
 DC="${VPS_DIR}/dc"
+# Servicios que se recrean. Se nombran siempre: un `up -d` a secas arrancaría
+# mail-listener, que está parado a propósito. Para cambiar la lista sin tocar
+# este script: una línea con los servicios en /opt/aether/vps/backend.services.
+SERVICES_FILE="${VPS_DIR}/backend.services"
+DEFAULT_SERVICES="app outbox consumers scheduler push-alarms reverb backup caddy"
+read -r -a SERVICES <<< "$(cat "$SERVICES_FILE" 2>/dev/null || echo "$DEFAULT_SERVICES")"
 
 log() { printf '[backend %s] %s\n' "$(date -u +%H:%M:%S)" "$*" >&2; }
 die() { log "ERROR: $*"; exit 1; }
 
 NEW_VERSION="${SHA:0:12}"
 PREV_VERSION="$(cat "$STATE_FILE" 2>/dev/null || true)"
+if [ -z "$PREV_VERSION" ]; then
+  # Primer despliegue automático: la versión que corre es la de .env.production.
+  PREV_VERSION="$(sed -n 's/^AETHER_VERSION=//p' "$APP_DIR/.env.production" 2>/dev/null | tr -d '"' | tail -n1)"
+fi
 
 if [ "$NEW_VERSION" = "$PREV_VERSION" ]; then
   log "la versión ${NEW_VERSION} ya está desplegada; nada que hacer"
@@ -46,11 +56,14 @@ tar -xzf "$PKG" -C "$STAGE"
 [ -f "$STAGE/compose.prod.yml" ] || die "el paquete no parece aether-backend"
 
 log "sincronizando código en ${APP_DIR}"
-rsync -a --delete \
+# Lo que se borre o sustituya queda en releases/<fecha> por si acaso.
+rsync -a --delete --backup --backup-dir="${AETHER_ROOT}/releases/$(date -u +%Y%m%dT%H%M%SZ)-${PREV_VERSION:-inicial}" \
   --exclude '/.env*' \
+  --exclude '/.deployed-commit' \
   --exclude '/storage/app/private/' \
   --exclude '/storage/logs/' \
   "$STAGE/" "$APP_DIR/"
+echo "$SHA" > "$APP_DIR/.deployed-commit"
 
 export AETHER_VERSION="$NEW_VERSION"
 
@@ -63,15 +76,16 @@ log "aplicando migraciones"
 "$DC" run --rm --no-deps -e APP_VERSION="$NEW_VERSION" app php artisan migrate --force >&2 \
   || die "las migraciones fallaron; sigue corriendo ${PREV_VERSION:-la versión anterior} (revisa la copia previa)"
 
-# 5. Recrear contenedores y comprobar salud.
+# 5. Recrear contenedores y comprobar salud (status ok y la versión esperada).
 log "recreando contenedores"
-"$DC" up -d --remove-orphans >&2
+"$DC" up -d "${SERVICES[@]}" >&2
 
 healthy() {
   local i body
   for i in $(seq 1 30); do
     body="$(curl -fsS --max-time 5 "$HEALTH_URL" 2>/dev/null || true)"
-    if printf '%s' "$body" | grep -q '"status" *: *"ok"'; then
+    if printf '%s' "$body" | grep -q '"status" *: *"ok"' \
+      && printf '%s' "$body" | grep -q "\"version\" *: *\"${AETHER_VERSION}\""; then
       log "salud OK: ${body:0:200}"
       return 0
     fi
@@ -83,8 +97,9 @@ healthy() {
 if ! healthy; then
   log "la comprobación de salud falló"
   if [ -n "$PREV_VERSION" ]; then
+    export AETHER_VERSION="$PREV_VERSION"
     log "volviendo a ${PREV_VERSION} (las migraciones aplicadas NO se deshacen)"
-    AETHER_VERSION="$PREV_VERSION" "$DC" up -d --remove-orphans >&2 || true
+    "$DC" up -d "${SERVICES[@]}" >&2 || true
     healthy || log "la versión anterior tampoco responde: revisar a mano"
   fi
   die "despliegue de ${NEW_VERSION} fallido"
@@ -101,5 +116,6 @@ for repo in aether-backend aether-caddy aether-backup; do
     | while read -r tag; do docker image rm "${repo}:${tag}" >/dev/null 2>&1 || true; done
 done
 docker image prune -f >/dev/null 2>&1 || true
+find "${AETHER_ROOT}/releases" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} + 2>/dev/null || true
 
 log "desplegado ${NEW_VERSION}"

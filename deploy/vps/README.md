@@ -23,12 +23,21 @@ Para publicar una rama de trabajo: fusionarla en `vps` y hacer push.
 La versión desplegada queda en `/opt/aether/vps/backend.version` y el historial en `backend.history`.
 Volver atrás a mano: `AETHER_VERSION=<versión> /opt/aether/vps/dc up -d`.
 
+Servicios que se recrean: `app outbox consumers scheduler push-alarms reverb backup caddy`.
+`mail-listener` no está en la lista porque sigue parado a propósito; cuando se encienda,
+poner la lista completa en una línea en `/opt/aether/vps/backend.services`.
+
+## Configuración local del VPS (no versionada)
+
+`/opt/aether/vps/dc` envuelve `docker compose -f compose.prod.yml -f /opt/aether/vps/compose.vps.yml --env-file .env.production`.
+`compose.vps.yml` monta el `Caddyfile` local (sitios estáticos de `/srv/sites`) y relaja el healthcheck de RabbitMQ.
+
 ## Instalación (una vez, como root)
 
 ```sh
 install -m 755 -o root -g root deploy-hook deploy-backend deploy-site /opt/aether/vps/
-# rsync y flock deben estar instalados
-apt-get install -y rsync util-linux
+install -d -o aether -g aether /opt/aether/releases
+apt-get install -y rsync util-linux   # rsync y flock
 ```
 
 Llave (se genera fuera del repo; la privada solo va al secreto de GitHub):

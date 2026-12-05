@@ -34,7 +34,14 @@ jobs:
       - run: npm test --if-present
       - run: npm run build
         env:
+          # Valores públicos (acaban en el bundle).
           VITE_API_BASE_URL: https://api.aetherhub.es
+          VITE_REVERB_HOST: api.aetherhub.es
+          VITE_REVERB_PORT: '443'
+          VITE_REVERB_SCHEME: https
+          VITE_REVERB_APP_KEY: ${{ vars.VITE_REVERB_APP_KEY }}
+          VITE_AETHER_HUB_URL: https://aetherhub.es
+          # Flowt: VITE_DATA_BACKEND=api y VITE_FIREBASE_*; Zenith: VITE_DATA_SOURCE=api.
       - name: Configurar SSH
         env:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
