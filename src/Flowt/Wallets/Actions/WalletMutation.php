@@ -85,7 +85,7 @@ class WalletMutation
 
     /**
      * Como Flowt al guardar una cartera: si pasa a ser la principal, la principal activa anterior de la divisa
-     * vuelve a ser normal; si pasa a llevarse el resto, las demás carteras con resto pasan a aportación fija de 0.
+     * vuelve a ser normal; si pasa a llevarse el resto, la anterior activa de la divisa pasa a aportación fija de 0.
      * Debe llamarse antes de guardar la cartera, en la misma transacción.
      *
      * @param  Collection<int, Wallet>  $wallets
@@ -93,7 +93,8 @@ class WalletMutation
     public function takeOverUniqueRoles(Wallet $wallet, Collection $wallets): void
     {
         $changed = [];
-        if ($wallet->is_active && $wallet->wallet_type === 'primary' && $wallet->isDirty(['wallet_type', 'is_active'])) {
+        // Restaurar una principal archivada con el mismo tipo mantiene la comprobación de conflicto.
+        if ($wallet->is_active && $wallet->wallet_type === 'primary' && $wallet->isDirty('wallet_type')) {
             foreach ($wallets as $other) {
                 if ($other->id !== $wallet->id && $other->is_active && $other->wallet_type === 'primary' && $other->currency === $wallet->currency) {
                     $other->update(['wallet_type' => 'standard']);
@@ -101,9 +102,9 @@ class WalletMutation
                 }
             }
         }
-        if ($wallet->allocation_type === 'remainder' && $wallet->isDirty('allocation_type')) {
+        if ($wallet->is_active && $wallet->allocation_type === 'remainder' && $wallet->isDirty(['allocation_type', 'is_active'])) {
             foreach ($wallets as $other) {
-                if ($other->id !== $wallet->id && $other->allocation_type === 'remainder') {
+                if ($other->id !== $wallet->id && $other->is_active && $other->currency === $wallet->currency && $other->allocation_type === 'remainder') {
                     $other->update(['allocation_type' => 'fixed', 'fixed_allocation_minor' => 0, 'allocation_basis_points' => null]);
                     $changed[] = $other->id;
                 }
