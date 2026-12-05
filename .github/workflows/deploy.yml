@@ -1,0 +1,73 @@
+name: Desplegar en el VPS
+
+# Se publica en el VPS cada commit de main cuya CI ha pasado.
+# También se puede lanzar a mano (Actions → Desplegar en el VPS → Run workflow).
+#
+# Secretos (entorno "production"):
+#   VPS_HOST         IP o nombre del VPS
+#   VPS_USER         usuario SSH (aether)
+#   VPS_SSH_KEY      llave privada ed25519 restringida a /opt/aether/vps/deploy-hook
+#   VPS_KNOWN_HOSTS  línea de known_hosts del VPS (ssh-keyscan), para no aceptar cualquier servidor
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-vps-backend
+  cancel-in-progress: false
+
+jobs:
+  desplegar:
+    name: Desplegar backend
+    # Apagado hasta que la variable de repositorio VPS_DEPLOY_ENABLED valga "true".
+    if: >-
+      vars.VPS_DEPLOY_ENABLED == 'true' && (
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment:
+      name: production
+      url: https://api.aetherhub.es/api/v1/health
+
+    steps:
+      - name: Descargar el commit que pasó la CI
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Configurar SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Enviar el código y desplegar
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          sha="$(git rev-parse HEAD)"
+          git archive --format=tar.gz "$sha" \
+            | ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+                -o ServerAliveInterval=30 "$VPS_USER@$VPS_HOST" "backend $sha"
+
+      - name: Comprobar la salud pública
+        run: curl -fsS --retry 5 --retry-delay 5 https://api.aetherhub.es/api/v1/health
+
+      - name: Borrar la llave
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
