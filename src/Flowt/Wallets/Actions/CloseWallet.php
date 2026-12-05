@@ -24,7 +24,7 @@ use Platform\Realtime\Actions\NotifyChange;
  * - auto: reparto simple entre las demás activas (fijas, porcentajes y resto, sin topes ni devoluciones).
  * - manual: el saldo exacto, repartido como indica el usuario.
  * - debt: el saldo va a la cartera elegida y la deuda con la prestamista pasa a ella (hereda la cuota si no tenía deuda).
- *   Si la elegida es la prestamista, la deuda se cancela.
+ *   Si la elegida es la prestamista, el saldo debe cubrir toda la deuda para cancelarla.
  */
 class CloseWallet
 {
@@ -47,6 +47,10 @@ class CloseWallet
             if ($wallet->wallet_type === 'subscriptions') {
                 throw WalletException::field('wallet', 'Esta cartera la gestionan tus suscripciones.');
             }
+            $balance = $this->balances->forWallet($user->id, $wallet->id);
+            if ($balance < 0) {
+                throw WalletException::field('wallet', 'Cubre el descubierto de la cartera antes de cerrarla.');
+            }
             $others = $wallets->filter(fn (Wallet $other): bool => $other->id !== $wallet->id && $other->is_active);
             if ($wallet->is_active && $others->isEmpty()) {
                 throw WalletException::field('wallet', 'No puedes eliminar tu única cartera. Crea otra primero.');
@@ -61,7 +65,6 @@ class CloseWallet
             if ($debt !== null && $mode !== 'debt') {
                 throw WalletException::field('mode', 'La cartera debe dinero: elige a qué cartera pasa la deuda.');
             }
-            $balance = $this->balances->forWallet($user->id, $wallet->id);
             $transaction = null;
             if ($mode === 'debt') {
                 if ($debt === null) {
@@ -75,7 +78,8 @@ class CloseWallet
 
             $archived = $this->balances->hasHistory($wallet->id);
             if ($archived) {
-                $wallet->update(['is_active' => false, 'debt_installment_minor' => null]);
+                // Si se reactiva la cartera y se anula el cierre, su deuda conserva la cuota.
+                $wallet->update(['is_active' => false]);
                 $this->audit->execute('flowt.wallet.archived', $user, $wallet);
                 app(NotifyChange::class)->execute($user->id, 'flowt', 'wallets', 'updated', [$wallet->id]);
             } else {
@@ -93,7 +97,7 @@ class CloseWallet
     private function autoShares(User $user, Wallet $wallet, int $balance): array
     {
         try {
-            return $this->allocate->plain($user->id, $balance, $wallet->id);
+            return $this->allocate->plain($user->id, $balance, $wallet->id, $wallet->currency);
         } catch (TransactionRejected $exception) {
             throw WalletException::field('mode', $exception->getMessage());
         }
@@ -134,6 +138,9 @@ class CloseWallet
             throw WalletException::field('debt_assignee_wallet_id', 'Elige otra cartera propia, activa y de la misma divisa.');
         }
         $lenderId = $debt['lender_wallet_id'];
+        if ($assignee->id === $lenderId && $balance < $debt['outstanding_minor']) {
+            throw WalletException::field('debt_assignee_wallet_id', 'El saldo debe cubrir toda la deuda para cerrar la cartera a favor de su prestamista.');
+        }
         $assigneeDebt = $this->debts->forUser($user->id)[$assignee->id] ?? null;
         if ($assignee->id !== $lenderId && $assigneeDebt !== null && $assigneeDebt['lender_wallet_id'] !== $lenderId) {
             throw WalletException::field('debt_assignee_wallet_id', $assignee->name.' ya debe dinero a otra cartera; sáldalo antes.');

@@ -38,6 +38,8 @@ En `main` están integradas las fases 0 a 8 (Platform, Flowt y Zenith), la 7.5 d
 
 ## Pendiente
 
+- **Cierre y deuda de carteras Flowt (2026-12-05)**: el cambio local rechaza el cierre con descubierto o con saldo insuficiente para pagar a la prestamista, impide anular movimientos que dejarían deuda en carteras inactivas y conserva la cuota al deshacer una liquidación. El reparto de cierres y excedentes usa la divisa de la cartera y el rol de resto se asigna entre activas de la misma divisa. Regresiones añadidas en `WalletCloseTest` y `LoanInstallmentTest`, pendientes de ejecutar en PostgreSQL de pruebas.
+
 - **Integración (2026-10-15)**: los stacks de Flowt (7.1 a 7.4, 7.2, API del frontend y tiempo real), Zenith (8.1 a 8.4) y la 9.1, y las pruebas en paralelo, están fusionados en `main`. Las entregas de abajo marcadas como "pendiente de revisión" quedan integradas.
 - **Fase 6**: integrada; el backend se ejecuta de momento en el equipo del propietario y el despliegue público queda para cuando todo funcione en local. `reverb` (detrás de Caddy en `/app/*`) y `mail-listener` ya están en `compose.prod.yml`; sin desplegar.
 - **Fase 7 (Flowt)**: 7.5 correos bancarios integrada (PR #54): Gmail de solo lectura, IA con la clave de cada usuario, aviso instantáneo por Pub/Sub y sondeo de respaldo. Para usarla con un Gmail real faltan los pasos del propietario en Google Cloud (guía en [docs/flowt/correos-bancarios.md](docs/flowt/correos-bancarios.md)). La importación de los datos reales se hace completa y al final, cuando todo esté preparado.

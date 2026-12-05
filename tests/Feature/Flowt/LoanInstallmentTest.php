@@ -74,14 +74,28 @@ it('sin cuota se devuelve todo lo posible con cualquier ingreso, como antes', fu
     expect($entries)->toEqual([$lender->id => 20000])->and($repaid)->toEqual([$borrower->id => -10000]);
 });
 
-it('saldar la deuda borra la cuota, y subsanar sin deuda previa no hereda la de un préstamo anterior', function () {
+it('saldar la deuda oculta la cuota, y subsanar sin deuda previa no hereda la de un préstamo anterior', function () {
     [, $borrower] = loanWorld($this, 10400, 3467);
     $this->postJson('/api/v1/flowt/wallets/'.$borrower->id.'/debt/settle')->assertCreated()
         ->assertJsonPath('data.wallet.debt', null)->assertJsonPath('data.wallet.debt_installment_minor', null);
-    $borrower->refresh()->update(['debt_installment_minor' => 500]);
     $this->postJson('/api/v1/flowt/wallets/'.$borrower->id.'/top-up')->assertCreated()
         ->assertJsonPath('data.wallet.debt_installment_minor', null);
     expect(Wallet::query()->findOrFail($borrower->id)->debt_installment_minor)->toBeNull();
+});
+
+it('recupera la cuota y su límite por nómina al anular una liquidación', function () {
+    [$lender, $borrower] = loanWorld($this, 10400, 3467);
+    $url = '/api/v1/flowt/wallets/'.$borrower->id;
+    $settlement = $this->postJson($url.'/debt/settle')->assertCreated()
+        ->assertJsonPath('data.wallet.debt_installment_minor', null)->json('data.transaction.id');
+
+    $this->postJson('/api/v1/flowt/transactions/'.$settlement.'/void')->assertOk();
+    $this->getJson($url)->assertOk()->assertJsonPath('data.debt.outstanding_minor', 10400)
+        ->assertJsonPath('data.debt_installment_minor', 3467);
+
+    [$entries, $repaid] = incomeEntries($this, 'Nómina junio');
+    expect($entries)->toEqual([$borrower->id => 6533, $lender->id => 13467])
+        ->and($repaid)->toEqual([$borrower->id => -3467]);
 });
 
 it('expone la cuota en la cartera', function () {
