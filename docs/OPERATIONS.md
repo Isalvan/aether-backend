@@ -19,7 +19,7 @@ La infraestructura de producción se compone de 11 servicios orquestados en `com
 | `postgres` | `postgres:15.10-alpine` | `internal` | Ninguno | `postgres_data:/var/lib/postgresql/data` | Base de datos relacional principal (PostgreSQL 15.10). |
 | `redis` | `redis:7.4-alpine` | `internal` | Ninguno | `redis_data:/data` | Almacén en memoria con persistencia AOF para sesiones y caché (`--requirepass`). |
 | `rabbitmq` | `rabbitmq:3.13-alpine` | `internal` | Ninguno | `rabbitmq_data:/var/lib/rabbitmq` | Broker de mensajería AMQP para eventos de integración. Sin panel de gestión web. |
-| `backup` | `aether-backup:${AETHER_VERSION:-latest}` | `internal` | Ninguno | `backups:/backups` | Servicio periódico de copias de seguridad de PostgreSQL cifradas con `age`. |
+| `backup` | `aether-backup:${AETHER_VERSION:-latest}` | `internal` | Ninguno | `backups:/backups`, `app_storage:/data/storage:ro` | Servicio periódico de copias cifradas con `age`: volcado de PostgreSQL (`aether-*.dump.age`) y, si hay ficheros subidos, un tar de `storage/app` (`aether-*.files.tar.age`), cada uno con su `.sha256`. Restaurar ficheros: `age -d -i clave.key aether-*.files.tar.age \| tar -xf - -C <storage/app>`. |
 
 ### Segmentación de redes
 
