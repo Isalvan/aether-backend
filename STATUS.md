@@ -63,6 +63,12 @@ En `main` están integradas las fases 0 a 8 (Platform, Flowt y Zenith), la 7.5 d
 
 ## Verificaciones
 
+### Orden de bloqueos en Flowt (2026-12-05, cambios locales)
+
+- La retirada de efectivo y las revisiones asistidas siguen el orden usuario → carteras → movimientos existentes cuando coinciden esos bloqueos. Se alinearon las acciones relacionadas tras revisar las llamadas encadenadas, incluida la aprobación de un correo con un gasto y un reintegro.
+- Tres regresiones Pest registran las consultas de bloqueo con `DB::listen`. La revisión estática confirmó las inversiones. Quedan pendientes Pest sobre PostgreSQL aislado, Pint y Larastan.
+- El tope de objetivo se aplica antes de amortizar por paridad con `financeDomain.js`, según el [ADR-0008](docs/decisions/0008-flowt-deudas-y-compensaciones.md).
+
 ### Entrega 9.4: avisos, recordatorios e historial de multas (verificación local 2026-11-28)
 
 - Entorno: PHP 8.5.13 en el equipo de trabajo con PostgreSQL 15.10, Redis 7.4 y RabbitMQ 3.13 en Docker (la imagen `app` no se pudo construir sin acceso a los paquetes de Alpine).

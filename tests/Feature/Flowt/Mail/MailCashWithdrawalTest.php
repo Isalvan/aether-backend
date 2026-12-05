@@ -8,7 +8,9 @@ use Flowt\Mail\RegexBankEmailParser;
 use Flowt\Transactions\Models\Transaction;
 use Flowt\Wallets\Models\Wallet;
 use Flowt\Wallets\WalletBalances;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 
 require_once __DIR__.'/../../../Support/MailTesting.php';
 
@@ -84,6 +86,25 @@ it('aprueba a mano un reintegro desde la cartera elegida', function () {
     expect(Transaction::query()->sole()->kind)->toBe(Transaction::KIND_TRANSFER)
         ->and($balances->forWallet($this->owner->id, $source->id))->toBe(-5000)
         ->and($balances->forWallet($this->owner->id, $cash->id))->toBe(5000);
+});
+
+it('bloquea el usuario antes que el correo y las carteras al aprobar un gasto seguido de un reintegro', function () {
+    $email = mailRecord($this->owner);
+    mailLogin($this, $this->owner);
+
+    $locks = [];
+    DB::listen(function (QueryExecuted $query) use (&$locks): void {
+        if (preg_match('/from "(users|flowt_bank_emails|flowt_wallets)".*for (?:no key )?update$/i', $query->sql, $match) === 1) {
+            $locks[] = $match[1];
+        }
+    });
+
+    $this->postJson('/api/v1/flowt/mail/emails/'.$email->id.'/approve', ['movements' => [
+        mailCorrection(['concept' => 'Compra', 'amount_minor' => 1000, 'wallet_id' => $this->wallet->id]),
+        mailCorrection(['concept' => 'Cajero', 'amount_minor' => 5000, 'wallet_id' => $this->wallet->id, 'cash_withdrawal' => true]),
+    ]])->assertOk();
+    expect(array_values(array_unique($locks)))->toBe(['users', 'flowt_bank_emails', 'flowt_wallets'])
+        ->and(Transaction::query()->count())->toBe(2);
 });
 
 it('rechaza aprobar a mano un reintegro como ingreso o desde la cartera de Efectivo', function (Closure $changes) {

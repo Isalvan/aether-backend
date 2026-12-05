@@ -16,6 +16,7 @@ use Flowt\Transactions\TransactionChanges;
 use Flowt\Transactions\TransactionFinancialAccount;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Platform\Identity\Models\User;
 
 class UpdateTransaction
 {
@@ -40,6 +41,7 @@ class UpdateTransaction
     public function execute(string $userId, string $transactionId, array $data): ?Transaction
     {
         return DB::transaction(function () use ($userId, $transactionId, $data): ?Transaction {
+            User::query()->whereKey($userId)->lock('FOR NO KEY UPDATE')->firstOrFail();
             $this->ensureFinancialChangesAllowed($userId, $transactionId, $data);
             $transaction = Transaction::query()->where('user_id', $userId)->whereKey($transactionId)->lockForUpdate()->first();
             if ($transaction === null) {

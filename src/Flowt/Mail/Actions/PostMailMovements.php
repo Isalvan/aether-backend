@@ -23,7 +23,7 @@ class PostMailMovements
     public function __construct(private PostTransaction $post, private NotifyChange $notify, private CreateWallet $createWallet) {}
 
     /**
-     * El consumidor bloquea el correo y abre la transacción que contiene libro, recibos y estado.
+     * El consumidor bloquea la cuenta y el correo, en ese orden, en la transacción que contiene libro, recibos y estado.
      *
      * Las claves de $movements son el número del movimiento dentro del correo (el recibo que evita duplicarlo).
      * Con $partialReason se apuntan los válidos y el correo queda en revisión por los que se descartaron, como
@@ -42,6 +42,8 @@ class PostMailMovements
                 throw new MailReviewRequired('La extracción contiene movimientos duplicados.');
             }
         }
+        // El lote puede tocar varias carteras y crear la de efectivo tras otro movimiento.
+        Wallet::query()->where('user_id', $email->user_id)->orderBy('id')->lockForUpdate()->get();
         $ids = [];
         $posted = [];
         if ($manual) {
