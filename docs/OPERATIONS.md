@@ -390,3 +390,25 @@ docker compose exec app php artisan flowt:mail:prune
 
 El detalle del flujo OAuth de solo lectura, variables `FLOWT_GMAIL_REDIRECT_URI` y `FLOWT_GMAIL_RETURN_URL`, requisitos en Google Cloud y resolución de fallos se documenta en la [guía de correos bancarios de Flowt](flowt/correos-bancarios.md).
 
+
+## Copia externa en Google Drive
+
+El servicio `backup` puede subir cada copia (ya cifrada con `age`) a Google Drive con `rclone`. Google no puede leerlas; la clave privada `age` debe guardarse **fuera del VPS**.
+
+1. **Cliente OAuth propio** en Google Cloud (proyecto cualquiera): *API y servicios → Biblioteca* → activar **Google Drive API**. *Pantalla de consentimiento*: tipo externo, añadir solo el permiso `https://www.googleapis.com/auth/drive.file` y **publicar la app** (*Publicar aplicación* → «En producción»). `drive.file` no es sensible, así que no requiere verificación, y una app publicada no caduca el token a los 7 días como las de «Prueba». *Credenciales → Crear ID de cliente OAuth → Aplicación de escritorio*.
+2. **Token**, una vez, en un ordenador con navegador y `rclone` instalado:
+   ```sh
+   rclone authorize "drive" "<client_id>" "<client_secret>"
+   ```
+   Acepta en el navegador con la cuenta de Drive; `rclone` imprime un JSON con `access_token` y `refresh_token`: ese JSON completo es el token.
+3. **`.env.production`**:
+   ```env
+   BACKUP_REMOTE=gdrive:Aether/copias
+   BACKUP_REMOTE_RETENTION_DAYS=60
+   BACKUP_GDRIVE_CLIENT_ID=<client_id>
+   BACKUP_GDRIVE_CLIENT_SECRET=<client_secret>
+   BACKUP_GDRIVE_TOKEN='<JSON del paso 2>'
+   ```
+4. `docker compose -f compose.prod.yml up -d --build backup` y forzar una copia: `docker compose -f compose.prod.yml exec backup backup.sh`. Debe terminar con «Copia subida a gdrive:Aether/copias.» y verse la carpeta en Drive.
+
+Con `drive.file`, la app solo ve los ficheros que ha creado ella: no tiene acceso al resto de Drive. Si la subida falla, la copia local se conserva y el error queda en `docker compose logs backup`. Para restaurar desde Drive: descargar el `.age` y su `.sha256`, `sha256sum -c` y seguir el procedimiento de restauración habitual.

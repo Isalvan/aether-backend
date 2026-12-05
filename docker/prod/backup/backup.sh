@@ -15,6 +15,10 @@ BACKUP_DIR="${BACKUP_DIR:-/backups}"
 BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 # Ficheros subidos (volumen app_storage, montado en solo lectura). Si no existe, solo se copia la base de datos.
 FILES_DIR="${BACKUP_FILES_DIR:-/data/storage}"
+# Copia externa opcional con rclone (p. ej. «gdrive:Aether/copias»). El remoto se configura con variables
+# RCLONE_CONFIG_<NOMBRE>_*; las copias ya van cifradas con age, así que el destino nunca ve los datos.
+REMOTE="${BACKUP_REMOTE:-}"
+REMOTE_RETENTION_DAYS="${BACKUP_REMOTE_RETENTION_DAYS:-60}"
 
 # Validación de variables requeridas
 if [ -z "$PGHOST" ]; then
@@ -203,6 +207,25 @@ for sha in "${BACKUP_DIR}"/aether-*.dump.age.sha256 "${BACKUP_DIR}"/aether-*.fil
     rm -f "$sha"
   fi
 done
+
+# Subir la copia al destino externo. Va al final: si falla, la copia local ya está guardada y el error se ve en el log.
+if [ -n "$REMOTE" ]; then
+  case "$REMOTE_RETENTION_DAYS" in
+    ''|*[!0-9]*) echo "Error: BACKUP_REMOTE_RETENTION_DAYS debe ser un número entero." >&2; exit 1 ;;
+  esac
+  for upload in "$BASENAME" "${BASENAME}.sha256" ${FILES_BASENAME:+"$FILES_BASENAME" "${FILES_BASENAME}.sha256"}; do
+    if ! rclone copyto --retries 3 --low-level-retries 5 "${BACKUP_DIR}/${upload}" "${REMOTE%/}/${upload}"; then
+      echo "Error: No se pudo subir ${upload} a ${REMOTE}. La copia local sigue en ${BACKUP_DIR}." >&2
+      exit 1
+    fi
+  done
+  # Retención remota: nunca deja el destino sin copias (solo borra si queda alguna más reciente).
+  if [ "$REMOTE_RETENTION_DAYS" -gt 0 ]; then
+    rclone delete --min-age "${REMOTE_RETENTION_DAYS}d" --include "aether-*" "${REMOTE%/}" \
+      || echo "Aviso: no se pudo aplicar la retención en ${REMOTE}." >&2
+  fi
+  echo "Copia subida a ${REMOTE}."
+fi
 
 # Calcular duración y tamaño de la copia
 END_TIME="$(date +%s)"
