@@ -4783,7 +4783,7 @@ Web Push estándar (cifrado `aes128gcm` y VAPID), igual que el Worker de la apli
   - Responde `{"data": {"scheduled": true, "fire_at": "…"}}`.
   - El proceso `zenith:push:rest-alarms` (servicio `push-alarms`) lo envía en cuanto vence: «Descanso terminado», con el cuerpo «Press banca · 1:30 — a por la siguiente serie» o «A por la siguiente serie».
 - `DELETE /api/v1/zenith/push/rest`: cancela el aviso pendiente. Responde HTTP 204.
-- Recordatorio diario: `zenith:push:reminders` se ejecuta cada 5 minutos. Envía «Hora de entrenar» a los dispositivos con `internal_reminders_enabled`, en los días `reminder_days` (con `null`, todos) y dentro de los 10 minutos siguientes a `reminder_time` en la zona horaria de la cuenta. Se envía una vez al día, con las mismas reglas que el Worker original.
+- Recordatorio diario: `zenith:push:reminders` se ejecuta cada 5 minutos. Envía «Hora de entrenar» si `internal_reminders_enabled` está activado y han pasado menos de 10 minutos desde la última hora programada en la zona horaria de la cuenta. Se aplican `reminder_days` (`null` permite todos los días) y el límite de un envío a la fecha local de esa hora, incluso si ya pasó la medianoche.
 
 ## Automation
 

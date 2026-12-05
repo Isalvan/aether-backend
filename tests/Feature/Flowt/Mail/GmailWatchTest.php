@@ -210,5 +210,7 @@ it('programa la renovación diaria y conserva el sondeo de cinco minutos', funct
     $renew = $events->first(fn ($event): bool => str_contains($event->command ?? '', 'flowt:mail:watch-renew'));
     $poll = $events->first(fn ($event): bool => str_contains($event->command ?? '', 'flowt:mail:sync'));
     expect($renew)->not->toBeNull()->and($renew->expression)->toBe('30 3 * * *')->and($renew->withoutOverlapping)->toBeTrue()
-        ->and($poll)->not->toBeNull()->and($poll->expression)->toBe('*/5 * * * *');
+        ->and($renew->expiresAt)->toBe(30)->and($renew->runInBackground)->toBeTrue()
+        ->and($poll)->not->toBeNull()->and($poll->expression)->toBe('*/5 * * * *')->and($poll->withoutOverlapping)->toBeTrue()
+        ->and($poll->expiresAt)->toBe(15)->and($poll->runInBackground)->toBeTrue();
 });
