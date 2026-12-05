@@ -41,6 +41,7 @@ class PostMailMovements
             if (count($signatures) !== count(array_unique($signatures))) {
                 throw new MailReviewRequired('La extracción contiene movimientos duplicados.');
             }
+            $this->assertNoCrossEmailDuplicates($email, $movements);
         }
         $ids = [];
         $posted = [];
@@ -188,5 +189,34 @@ class PostMailMovements
         $byAmount = $subscriptions->filter(fn (Subscription $subscription): bool => $subscription->userAmountMinor() === $movement['amount_minor']);
 
         return $byAmount->count() === 1 ? $byAmount->first() : null;
+    }
+
+    /**
+     * Comprueba si algún movimiento coincide con otro ya contabilizado desde un correo distinto del mismo usuario
+     * en el mismo día natural (zona horaria de la cuenta), para mandar el correo entero a revisión sin apuntar nada.
+     *
+     * @param  array<int, array<string, mixed>>  $movements
+     */
+    private function assertNoCrossEmailDuplicates(BankEmail $email, array $movements): void
+    {
+        $timezone = UserPreference::forUser($email->user_id)->timezone;
+        foreach ($movements as $movement) {
+            $localDay = CarbonImmutable::parse($movement['occurred_at'])->setTimezone($timezone)->startOfDay();
+            $kind = ($movement['cash_withdrawal'] ?? false) === true ? Transaction::KIND_TRANSFER : $movement['kind'];
+            $duplicate = Transaction::query()
+                ->join('flowt_mail_movements', 'flowt_mail_movements.transaction_id', '=', 'flowt_transactions.id')
+                ->where('flowt_transactions.user_id', $email->user_id)
+                ->where('flowt_transactions.status', '!=', Transaction::STATUS_VOIDED)
+                ->where('flowt_transactions.kind', $kind)
+                ->where('flowt_transactions.amount_minor', $movement['amount_minor'])
+                ->where('flowt_transactions.currency', $movement['currency'])
+                ->where('flowt_transactions.occurred_at', '>=', $localDay->utc()->format('Y-m-d\TH:i:s\Z'))
+                ->where('flowt_transactions.occurred_at', '<', $localDay->addDay()->startOfDay()->utc()->format('Y-m-d\TH:i:s\Z'))
+                ->where('flowt_mail_movements.bank_email_id', '!=', $email->id)
+                ->exists();
+            if ($duplicate) {
+                throw new MailReviewRequired('Posible duplicado: ya hay un movimiento igual apuntado desde otro correo del banco.');
+            }
+        }
     }
 }

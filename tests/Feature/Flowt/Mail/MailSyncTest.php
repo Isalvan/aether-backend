@@ -189,9 +189,11 @@ it('propone una categoría propia válida sin asignarla y revisa si falta la car
     $this->wallet->update(['is_active' => false]);
     $this->gmail->ids = ['otro-mensaje'];
     $message = $this->gmail->messages['mensaje-sintetico'];
-    $this->gmail->messages['otro-mensaje'] = new GmailMessage('otro-mensaje', null, $message->sender, $message->subject, $message->receivedAt, $message->body, true);
+    $this->gmail->messages['otro-mensaje'] = new GmailMessage('otro-mensaje', null, $message->sender, $message->subject, $message->receivedAt, 'Compra confirmada de 19,90 EUR en Comercio de prueba.', true);
+    $this->parser->movements = [mailExtraction(['amount' => '19.90'])];
     $this->artisan('flowt:mail:sync')->assertSuccessful();
     expect(BankEmail::query()->where('gmail_message_id', 'otro-mensaje')->sole()->status)->toBe('needs_review')
+        ->and(BankEmail::query()->where('gmail_message_id', 'otro-mensaje')->sole()->error_reason)->toContain('cartera principal')
         ->and(Transaction::query()->count())->toBe(1);
 });
 
@@ -285,15 +287,19 @@ it('envía a revisión un remitente ambiguo y acepta remitente con nombre o dire
         ->and($this->parser->calls)->toBe(0)
         ->and(Transaction::query()->count())->toBe(0);
 
-    $this->gmail->ids = ['con-nombre', 'direccion-suelta'];
+    $this->gmail->ids = ['con-nombre'];
     $this->gmail->messages['con-nombre'] = new GmailMessage(
         'con-nombre', null, 'Banco <avisos@banco.test>', 'Compra confirmada',
         CarbonImmutable::now('UTC'), 'Compra confirmada de 12,50 EUR en Comercio de prueba.', true,
     );
+    $this->artisan('flowt:mail:sync')->assertSuccessful();
+
+    $this->gmail->ids = ['direccion-suelta'];
     $this->gmail->messages['direccion-suelta'] = new GmailMessage(
         'direccion-suelta', null, 'avisos@banco.test', 'Compra confirmada',
-        CarbonImmutable::now('UTC'), 'Compra confirmada de 12,50 EUR en Comercio de prueba.', true,
+        CarbonImmutable::now('UTC'), 'Compra confirmada de 15,00 EUR en Comercio de prueba.', true,
     );
+    $this->parser->movements = [mailExtraction(['amount' => '15.00'])];
     $this->artisan('flowt:mail:sync')->assertSuccessful();
     expect(BankEmail::query()->where('gmail_message_id', 'con-nombre')->sole()->status)->toBe('processed')
         ->and(BankEmail::query()->where('gmail_message_id', 'direccion-suelta')->sole()->status)->toBe('processed')

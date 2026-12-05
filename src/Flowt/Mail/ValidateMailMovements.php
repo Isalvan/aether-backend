@@ -36,7 +36,11 @@ class ValidateMailMovements
             return null;
         }
         $amount = self::amount($movement['amount'] ?? null);
-        if ($amount === null || ! self::digitsInBody($amount, $body)) {
+        if ($amount === null) {
+            return null;
+        }
+        $amountMinor = (int) round($amount * 100);
+        if ($amountMinor <= 0 || ! self::amountInBody($amountMinor, $body)) {
             return null;
         }
         $date = self::movementDate($movement['date'], $emailDate, $timezone);
@@ -50,7 +54,7 @@ class ValidateMailMovements
         return [
             // Un reintegro pasa a Efectivo: sale de la cuenta aunque la IA lo marque como ingreso.
             'kind' => $cashWithdrawal ? 'expense' : $kind,
-            'amount_minor' => (int) round($amount * 100),
+            'amount_minor' => $amountMinor,
             'currency' => 'EUR',
             'concept' => $concept === '' ? 'Sin concepto' : $concept,
             'occurred_at' => $date->utc()->toISOString(),
@@ -81,16 +85,53 @@ class ValidateMailMovements
         return $amount > 0 && $amount < 100000 ? $amount : null;
     }
 
-    /** Los dígitos del importe (como str(float) de Python, sin «.0») deben aparecer seguidos en los del cuerpo. */
-    private static function digitsInBody(float $amount, string $body): bool
+    /**
+     * Comprueba que el importe (en céntimos) aparece en el cuerpo como un número completo,
+     * en formato español (1.234,56), inglés (1,234.56) o con separador de miles por espacio (1 234,56).
+     */
+    public static function amountInBody(int $amountMinor, string $body): bool
     {
-        $text = (string) json_encode($amount, JSON_PRESERVE_ZERO_FRACTION);
-        if (str_ends_with($text, '.0')) {
-            $text = substr($text, 0, -2);
+        if ($amountMinor <= 0) {
+            return false;
         }
-        $digits = (string) preg_replace('/\D/', '', $text);
+        $pattern = '/(?<![\d.,])(?:(?<!\d[\/:-])[1-9]\d{0,2}(?:[\x20\x{00A0}\x{202F}]\d{3}(?!\d))+(?:[.,]\d+)*|\d+(?:[.,]\d+)*)/u';
+        if (preg_match_all($pattern, $body, $matches) < 1) {
+            return false;
+        }
+        foreach ($matches[0] as $token) {
+            if (self::parseAmountMinor($token) === $amountMinor) {
+                return true;
+            }
+        }
 
-        return $digits === '' || str_contains((string) preg_replace('/\D/u', '', $body), $digits);
+        return false;
+    }
+
+    private static function parseAmountMinor(string $token): ?int
+    {
+        if (preg_match('/^(\d+)$/', $token, $parts) === 1) {
+            return self::minorFromParts($parts[1], '00');
+        }
+        if (preg_match('/^(\d+)[.,](\d{1,2})$/', $token, $parts) === 1) {
+            return self::minorFromParts($parts[1], $parts[2]);
+        }
+        if (preg_match('/^([1-9]\d{0,2}(?:\.\d{3})+)(?:,(\d{1,2}))?$/', $token, $parts) === 1
+            || preg_match('/^([1-9]\d{0,2}(?:,\d{3})+)(?:\.(\d{1,2}))?$/', $token, $parts) === 1
+            || preg_match('/^([1-9]\d{0,2}(?:[\x20\x{00A0}\x{202F}]\d{3})+)(?:[.,](\d{1,2}))?$/u', $token, $parts) === 1) {
+            return self::minorFromParts((string) preg_replace('/\D+/u', '', $parts[1]), $parts[2] ?? '00');
+        }
+
+        return null;
+    }
+
+    private static function minorFromParts(string $whole, string $fraction): ?int
+    {
+        $digits = ltrim($whole, '0');
+        if (strlen($digits) > 9) {
+            return null;
+        }
+
+        return ((int) ($digits === '' ? '0' : $digits)) * 100 + (int) str_pad($fraction, 2, '0');
     }
 
     /**
