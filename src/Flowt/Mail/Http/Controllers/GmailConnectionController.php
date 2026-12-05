@@ -2,9 +2,11 @@
 
 namespace Flowt\Mail\Http\Controllers;
 
+use Flowt\Mail\Actions\DisconnectGmail;
 use Flowt\Mail\Actions\WatchGmailMailbox;
 use Flowt\Mail\Contracts\GmailClient;
 use Flowt\Mail\Models\MailConnection;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -60,7 +62,10 @@ class GmailConnectionController
             $grant = $gmail->exchangeCode($code);
             $previousAccount = null;
             $connection = DB::transaction(function () use ($grant, $userId, $notify, $gmail, &$previousAccount): MailConnection {
-                User::query()->whereKey($userId)->lock('FOR NO KEY UPDATE')->firstOrFail();
+                $user = User::query()->whereKey($userId)->lock('FOR NO KEY UPDATE')->firstOrFail();
+                if (! $user->isActive()) {
+                    throw new AuthorizationException;
+                }
                 // Conservar el cursor solo si se reconecta la misma cuenta Gmail.
                 $connection = MailConnection::query()->where('user_id', $userId)->lockForUpdate()->first();
                 $sameAccount = $connection !== null && strcasecmp($connection->gmail_account, $grant['account']) === 0;
@@ -110,29 +115,9 @@ class GmailConnectionController
         security: [['sessionCookie' => []]], tags: ['Flowt · Correos'],
         responses: [new OA\Response(response: 204, description: 'Token eliminado'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin acceso a Flowt')],
     )]
-    public function disconnect(Request $request, NotifyChange $notify, GmailClient $gmail, WatchGmailMailbox $watch): Response
+    public function disconnect(Request $request, DisconnectGmail $disconnect): Response
     {
-        $userId = (string) $request->user()->getAuthIdentifier();
-        $previousAccount = null;
-        DB::transaction(function () use ($userId, $notify, $gmail, &$previousAccount): void {
-            User::query()->whereKey($userId)->lock('FOR NO KEY UPDATE')->firstOrFail();
-            $connection = MailConnection::query()->where('user_id', $userId)->lockForUpdate()->first();
-            if ($connection !== null && $connection->status === 'active' && $connection->token !== null
-                && filled(config('flowt.mail.pubsub_topic'))) {
-                $previousAccount = $connection->gmail_account;
-                try {
-                    $gmail->stop($connection);
-                } catch (Throwable) {
-                    // Una caída de Google no debe impedir borrar las credenciales locales.
-                    Log::warning('No se pudo detener la vigilancia de Gmail al desconectar.');
-                }
-            }
-            $connection?->update(['status' => 'disconnected', 'token' => null, 'watch_history_id' => null, 'watch_expires_at' => null]);
-            $notify->execute($userId, 'flowt', 'mail_connection', 'disconnected');
-        });
-        if ($previousAccount !== null) {
-            $watch->restartMailbox($previousAccount);
-        }
+        $disconnect->execute((string) $request->user()->getAuthIdentifier());
         $request->session()->forget('flowt.gmail');
 
         return response()->noContent();
