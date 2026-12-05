@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Aether - punto de entrada de los despliegues automáticos (GitHub Actions → VPS)
+# ==============================================================================
+# Se instala en /opt/aether/vps/deploy-hook y es el ÚNICO comando que puede
+# ejecutar la llave de GitHub (authorized_keys del usuario aether):
+#
+#   restrict,command="/opt/aether/vps/deploy-hook" ssh-ed25519 AAAA... github-actions
+#
+# La orden llega en SSH_ORIGINAL_COMMAND y el paquete (tar.gz) por la entrada estándar:
+#
+#   backend <sha40>                 código de aether-backend (git archive)
+#   site <hub|flowt|zenith> <sha40> build estático de un front (contenido de dist/)
+#
+# Nunca acepta otra cosa: la llave no da una shell.
+# ==============================================================================
+set -euo pipefail
+
+AETHER_ROOT="${AETHER_ROOT:-/opt/aether}"
+VPS_DIR="${AETHER_ROOT}/vps"
+LOCK_FILE="${VPS_DIR}/deploy.lock"
+MAX_BYTES=$((300 * 1024 * 1024))
+
+log() { printf '[deploy %s] %s\n' "$(date -u +%H:%M:%S)" "$*" >&2; }
+die() { log "ERROR: $*"; exit 1; }
+
+read -r -a ARGS <<< "${SSH_ORIGINAL_COMMAND:-${*:-}}"
+ACTION="${ARGS[0]:-}"
+
+# Un despliegue cada vez (backend y fronts comparten el candado).
+exec 9>"$LOCK_FILE"
+flock -w 900 9 || die "otro despliegue lleva más de 15 minutos en marcha"
+
+receive_package() {
+  # Guarda la entrada estándar en un fichero, con tope de tamaño.
+  local target="$1"
+  head -c "$((MAX_BYTES + 1))" > "$target"
+  local size
+  size=$(stat -c %s "$target")
+  [ "$size" -gt 0 ] || die "paquete vacío"
+  [ "$size" -le "$MAX_BYTES" ] || die "paquete demasiado grande"
+  gzip -t "$target" || die "el paquete no es un tar.gz válido"
+  # Sin rutas absolutas ni '..' dentro del paquete.
+  if tar -tzf "$target" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
+    die "el paquete contiene rutas no permitidas"
+  fi
+}
+
+case "$ACTION" in
+  backend)
+    SHA="${ARGS[1]:-}"
+    [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || die "sha no válido"
+    PKG="$(mktemp "${VPS_DIR}/backend-XXXXXX.tar.gz")"
+    trap 'rm -f "$PKG"' EXIT
+    receive_package "$PKG"
+    "${VPS_DIR}/deploy-backend" "$SHA" "$PKG"
+    ;;
+  site)
+    SITE="${ARGS[1]:-}"
+    SHA="${ARGS[2]:-}"
+    case "$SITE" in hub|flowt|zenith) ;; *) die "sitio no válido" ;; esac
+    [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || die "sha no válido"
+    PKG="$(mktemp "${VPS_DIR}/site-XXXXXX.tar.gz")"
+    trap 'rm -f "$PKG"' EXIT
+    receive_package "$PKG"
+    "${VPS_DIR}/deploy-site" "$SITE" "$SHA" "$PKG"
+    ;;
+  *)
+    die "orden no permitida"
+    ;;
+esac
