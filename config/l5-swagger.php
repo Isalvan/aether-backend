@@ -3,6 +3,7 @@
 use L5Swagger\CustomGeneratorInterface;
 use L5Swagger\Generator;
 use OpenApi\scan;
+use Platform\System\Http\Middleware\EnsureApiDocsEnabled;
 
 return [
     'default' => 'default',
@@ -55,6 +56,11 @@ return [
         ],
     ],
     'defaults' => [
+        /*
+         * Swagger UI y la especificación solo se sirven si está activo. Por defecto, apagado en producción.
+         */
+        'enabled' => (bool) env('API_DOCS_ENABLED', env('APP_ENV') !== 'production'),
+
         'routes' => [
             /*
              * Route for accessing parsed swagger annotations.
@@ -70,10 +76,10 @@ return [
              * Middleware allows to prevent unexpected access to API documentation
              */
             'middleware' => [
-                'api' => [],
-                'asset' => [],
-                'docs' => [],
-                'oauth2_callback' => [],
+                'api' => [EnsureApiDocsEnabled::class],
+                'asset' => [EnsureApiDocsEnabled::class],
+                'docs' => [EnsureApiDocsEnabled::class],
+                'oauth2_callback' => [EnsureApiDocsEnabled::class],
             ],
 
             /*

@@ -336,7 +336,7 @@ El modelo de seguridad para el despliegue en servidor doméstico implementa defe
 
 ### Riesgos vigentes de seguridad (Fase 6)
 
-1. **Swagger UI público (`/api/documentation`)**: La interfaz Swagger UI y la especificación OpenAPI (`storage/api-docs/api-docs.json`) permanecen accesibles públicamente en producción. La documentación describe únicamente el contrato formal de la API; ninguna ruta sensible, administrativa o financiera puede ejecutarse sin sesión válida de usuario autenticado con los permisos correspondientes.
+1. ~~**Swagger UI público (`/api/documentation`)**~~: resuelto. En producción Swagger UI, sus recursos y la especificación responden 404 (`EnsureApiDocsEnabled`, `API_DOCS_ENABLED`, desactivado por defecto con `APP_ENV=production`).
 2. **Copias de seguridad confinadas localmente**: Las copias cifradas residen en el volumen Docker local `backups` del servidor doméstico. Mientras no se configure la sincronización periódica hacia un destino externo independiente fuera del servidor, existe riesgo de pérdida total de datos ante avería física, siniestro o robo del hardware doméstico.
 
 ## Verificación por cambio
