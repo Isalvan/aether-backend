@@ -1,7 +1,7 @@
 FROM postgres:15.10-alpine
 
 # Instalar age para cifrado y descifrado de copias de seguridad
-RUN apk add --no-cache age
+RUN apk add --no-cache age rclone ca-certificates
 
 # Crear usuario y grupo no privilegiados con UID y GID 1000
 RUN addgroup -g 1000 backup \
