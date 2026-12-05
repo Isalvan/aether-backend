@@ -4,7 +4,9 @@ namespace Flowt\Mail\Actions;
 
 use Carbon\CarbonImmutable;
 use Flowt\Mail\Contracts\TaxKindClassifier;
+use Flowt\Mail\MailUserAccess;
 use Flowt\Mail\Models\MailSettings;
+use Flowt\Mail\SanitizeBankEmail;
 use Flowt\Transactions\Models\Transaction;
 use Flowt\Transactions\TaxKind;
 use Platform\Accounts\Models\UserPreference;
@@ -21,13 +23,18 @@ class ReviewTaxKinds
 
     public const MAX_PER_RUN = 300;
 
-    public function __construct(private TaxKindClassifier $classifier, private NotifyChange $notify) {}
+    public function __construct(
+        private TaxKindClassifier $classifier,
+        private NotifyChange $notify,
+        private MailUserAccess $access,
+        private SanitizeBankEmail $sanitize,
+    ) {}
 
     /** @return int Movimientos revisados. */
     public function execute(string $userId): int
     {
         $settings = MailSettings::forUser($userId);
-        if (! $settings->enabled || blank($settings->gemini_api_key)) {
+        if (! $settings->enabled || blank($settings->gemini_api_key) || ! $this->access->allows($userId)) {
             return 0;
         }
         $timezone = UserPreference::forUser($userId)->timezone;
@@ -45,7 +52,7 @@ class ReviewTaxKinds
                 'id' => $transaction->id, 'kind' => $transaction->kind,
                 'amount' => number_format($transaction->amount_minor / 100, 2, '.', ''), 'currency' => $transaction->currency,
                 'date' => $transaction->occurred_at->copy()->setTimezone($timezone)->toDateString(),
-                'category' => $transaction->category?->label, 'concept' => mb_substr($transaction->concept, 0, 120),
+                'category' => $transaction->category?->label, 'concept' => mb_substr($this->sanitize->execute($transaction->concept), 0, 120),
             ])->values()->all();
             try {
                 $result = $this->classifier->classify($rows, (string) $settings->gemini_api_key, $settings->model);
