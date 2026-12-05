@@ -7,12 +7,14 @@ use Illuminate\Support\Facades\Storage;
 use InvalidArgumentException;
 use Platform\Applications\Enums\ApplicationImageKind;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
-/** Almacenamiento local de iconos y fondos del catálogo de aplicaciones. */
+/**
+ * Iconos y fondos del catálogo de aplicaciones, en el disco de medios (filesystems.media_disk / MEDIA_DISK):
+ * el volumen local hoy; un disco S3/R2 mañana sin tocar el código.
+ */
 class ApplicationImageStorage
 {
-    public const DISK = 'local';
-
     private const MIME_TO_EXTENSION = [
         'image/png' => 'png',
         'image/jpeg' => 'jpg',
@@ -76,11 +78,31 @@ class ApplicationImageStorage
         return $matches;
     }
 
-    public function findCurrent(string $applicationId, ApplicationImageKind $kind): ?string
+    /** El fichero vigente: el que cita la URL guardada (?v=), o el único que haya si no la cita. */
+    public function findCurrent(string $applicationId, ApplicationImageKind $kind, ?string $storedUrl = null): ?string
     {
         $paths = $this->pathsFor($applicationId, $kind);
+        parse_str((string) parse_url((string) $storedUrl, PHP_URL_QUERY), $query);
+        $hash = is_string($query['v'] ?? null) ? $query['v'] : null;
+        if ($hash !== null) {
+            foreach ($paths as $path) {
+                if (str_starts_with(basename($path), "{$kind->value}-{$hash}.")) {
+                    return $path;
+                }
+            }
+        }
 
         return $paths[0] ?? null;
+    }
+
+    /**
+     * Respuesta en streaming desde el disco (vale igual para el disco local que para S3/R2).
+     *
+     * @param  array<string, string>  $headers
+     */
+    public function response(string $path, array $headers): StreamedResponse
+    {
+        return $this->disk()->response($path, null, $headers);
     }
 
     public function put(string $path, string $contents): void
@@ -98,16 +120,8 @@ class ApplicationImageStorage
         }
     }
 
-    public function absolutePath(string $path): string
-    {
-        return $this->disk()->path($path);
-    }
-
     private function disk(): FilesystemAdapter
     {
-        $disk = Storage::disk(self::DISK);
-        assert($disk instanceof FilesystemAdapter);
-
-        return $disk;
+        return Storage::disk((string) config('filesystems.media_disk', 'local'));
     }
 }

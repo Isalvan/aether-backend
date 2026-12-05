@@ -16,6 +16,12 @@ return [
     'default' => env('FILESYSTEM_DISK', 'local'),
 
     /*
+     * Disco de los ficheros subidos por los usuarios (iconos y fondos del catálogo, imágenes...).
+     * Hoy el volumen local (storage/app/private, volumen app_storage en producción); un disco S3/R2 si crece.
+     */
+    'media_disk' => env('MEDIA_DISK', 'local'),
+
+    /*
     |--------------------------------------------------------------------------
     | Filesystem Disks
     |--------------------------------------------------------------------------
