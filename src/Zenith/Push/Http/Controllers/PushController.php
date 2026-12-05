@@ -51,7 +51,11 @@ class PushController
     public function subscribe(Request $request, PushSubscriptions $action): JsonResponse|Response
     {
         $data = $request->validate([
-            'endpoint' => ['required', 'string', 'max:2000', 'url:https', 'starts_with:https://'],
+            'endpoint' => ['bail', 'required', 'string', 'max:2000', function (string $attribute, mixed $value, Closure $fail): void {
+                if (! WebPush::allowsEndpoint((string) $value)) {
+                    $fail('El endpoint debe usar HTTPS en el puerto 443 y pertenecer a un proveedor de notificaciones push admitido.');
+                }
+            }],
             'keys' => ['required', 'array:p256dh,auth'],
             'keys.p256dh' => ['required', 'string', 'max:100', function (string $attribute, mixed $value, Closure $fail): void {
                 try {

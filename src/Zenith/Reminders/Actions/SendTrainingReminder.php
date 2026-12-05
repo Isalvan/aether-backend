@@ -16,7 +16,7 @@ class SendTrainingReminder
 
     public function __construct(private SendNotification $notifications) {}
 
-    /** Devuelve true si ha enviado el recordatorio de hoy. */
+    /** Devuelve true si ha enviado el recordatorio de la última hora programada. */
     public function execute(string $userId, ?CarbonImmutable $at = null): bool
     {
         $settings = UserSettings::query()->find($userId);
@@ -24,34 +24,39 @@ class SendTrainingReminder
             return false;
         }
         $now = ($at ?? CarbonImmutable::now())->setTimezone(UserPreference::forUser($userId)->timezone);
-        $days = $settings->reminder_days;
-        // Sin días elegidos (null) se avisa a diario; una lista vacía no avisa nunca. 0 es domingo.
-        if ($days !== null && ! in_array($now->dayOfWeek, $days, true)) {
-            return false;
-        }
         [$hour, $minute] = array_map('intval', explode(':', substr((string) $settings->reminder_time, 0, 5)));
         $due = $now->setTime($hour, $minute);
-        if ($now->lt($due) || $now->gte($due->addMinutes(self::WINDOW_MINUTES))) {
+        if ($now->lt($due)) {
+            $due = $now->subDay()->setTime($hour, $minute);
+        }
+        $days = $settings->reminder_days;
+        // Sin días elegidos (null) se avisa a diario; una lista vacía no avisa nunca. 0 es domingo.
+        if ($days !== null && ! in_array($due->dayOfWeek, $days, true)) {
             return false;
         }
-        $today = $now->toDateString();
-        if (DB::table('zenith_workouts')->where('user_id', $userId)->where('status', 'completed')->where('local_date', $today)->exists()) {
+        $elapsed = $due->diffInMinutes($now);
+        if ($elapsed < 0 || $elapsed >= self::WINDOW_MINUTES) {
             return false;
         }
+        $date = $due->toDateString();
+        if (DB::table('zenith_workouts')->where('user_id', $userId)->where('status', 'completed')->where('local_date', $date)->exists()) {
+            return false;
+        }
+        $isToday = $now->isSameDay($due);
 
-        return DB::transaction(function () use ($userId, $today): bool {
+        return DB::transaction(function () use ($userId, $date, $isToday): bool {
             // Reclamo atómico del día: dos procesos simultáneos no envían dos avisos.
             $claimed = UserSettings::query()->whereKey($userId)
-                ->where(fn ($query) => $query->whereNull('last_reminder_on')->orWhere('last_reminder_on', '<>', $today))
-                ->update(['last_reminder_on' => $today]);
+                ->where(fn ($query) => $query->whereNull('last_reminder_on')->orWhere('last_reminder_on', '<>', $date))
+                ->update(['last_reminder_on' => $date]);
             if ($claimed === 0) {
                 return false;
             }
             try {
                 $this->notifications->execute(
-                    $userId, 'zenith.training_reminder', 'Hoy toca entrenar',
-                    'Todavía no has registrado ningún entrenamiento hoy.',
-                    context: ['date' => $today],
+                    $userId, 'zenith.training_reminder', $isToday ? 'Hoy toca entrenar' : 'Ayer tocaba entrenar',
+                    $isToday ? 'Todavía no has registrado ningún entrenamiento hoy.' : 'Ayer no registraste ningún entrenamiento.',
+                    context: ['date' => $date],
                 );
             } catch (NotificationRecipientNotFound) {
                 return false;

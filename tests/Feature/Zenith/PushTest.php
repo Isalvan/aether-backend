@@ -1,10 +1,12 @@
 <?php
 
 use Carbon\CarbonImmutable;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Platform\Accounts\Models\UserPreference;
+use Zenith\Push\Actions\PushSubscriptions;
 use Zenith\Push\Actions\RestAlarms;
 use Zenith\Push\Models\PushSubscription;
 use Zenith\Push\Models\RestAlarm;
@@ -18,14 +20,18 @@ const PUSH_SENDER_PUBLIC = 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vC
 const PUSH_SENDER_PRIVATE = 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw';
 const PUSH_RECEIVER = ['p256dh' => 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', 'auth' => 'BTBZMqHH6r4Tts7J_aSIgg'];
 
-function pushDevice(string $endpoint = 'https://push.example.net/send/123'): array
+function pushDevice(string $endpoint = 'https://fcm.googleapis.com/send/123'): array
 {
     return ['endpoint' => $endpoint, 'keys' => PUSH_RECEIVER, 'user_agent' => 'Navegador de prueba'];
 }
 
 beforeEach(function () {
     $this->travelTo(CarbonImmutable::parse('2026-10-13T12:00:00Z'));
-    config(['zenith.push' => ['vapid_public_key' => PUSH_SENDER_PUBLIC, 'vapid_private_key' => PUSH_SENDER_PRIVATE, 'vapid_subject' => 'https://zenith.example']]);
+    config([
+        'zenith.push.vapid_public_key' => PUSH_SENDER_PUBLIC,
+        'zenith.push.vapid_private_key' => PUSH_SENDER_PRIVATE,
+        'zenith.push.vapid_subject' => 'https://zenith.example',
+    ]);
 });
 
 it('reproduces the RFC 8291 test vector byte for byte', function () {
@@ -37,10 +43,10 @@ it('reproduces the RFC 8291 test vector byte for byte', function () {
 });
 
 it('signs a verifiable ES256 VAPID token for the push service origin', function () {
-    $jwt = WebPush::vapidJwt('https://push.example.net/send/123', PUSH_SENDER_PUBLIC, PUSH_SENDER_PRIVATE, 'https://zenith.example', 1792310400);
+    $jwt = WebPush::vapidJwt('https://fcm.googleapis.com/send/123', PUSH_SENDER_PUBLIC, PUSH_SENDER_PRIVATE, 'https://zenith.example', 1792310400);
     [$header, $claims, $signature] = explode('.', $jwt);
     expect(json_decode(WebPush::fromBase64url($header), true))->toBe(['typ' => 'JWT', 'alg' => 'ES256'])
-        ->and(json_decode(WebPush::fromBase64url($claims), true))->toBe(['aud' => 'https://push.example.net', 'exp' => 1792310400 + 43200, 'sub' => 'https://zenith.example']);
+        ->and(json_decode(WebPush::fromBase64url($claims), true))->toBe(['aud' => 'https://fcm.googleapis.com', 'exp' => 1792310400 + 43200, 'sub' => 'https://zenith.example']);
     $raw = WebPush::fromBase64url($signature);
     expect(strlen($raw))->toBe(64);
     $integer = function (string $value): string {
@@ -69,8 +75,8 @@ it('subscribes, renews and unsubscribes devices without exposing their keys', fu
     loginZenith($this, $other);
     $this->putJson('/api/v1/zenith/push/subscriptions', pushDevice())->assertOk();
     expect(PushSubscription::query()->sole()->user_id)->toBe($other->id);
-    $this->deleteJson('/api/v1/zenith/push/subscriptions', ['endpoint' => 'https://push.example.net/send/123'])->assertNoContent();
-    $this->deleteJson('/api/v1/zenith/push/subscriptions', ['endpoint' => 'https://push.example.net/send/123'])->assertNoContent();
+    $this->deleteJson('/api/v1/zenith/push/subscriptions', ['endpoint' => 'https://fcm.googleapis.com/send/123'])->assertNoContent();
+    $this->deleteJson('/api/v1/zenith/push/subscriptions', ['endpoint' => 'https://fcm.googleapis.com/send/123'])->assertNoContent();
     expect(PushSubscription::query()->count())->toBe(0);
 });
 
@@ -79,31 +85,68 @@ it('rejects invalid subscriptions', function (array $body, string $field) {
     $this->putJson('/api/v1/zenith/push/subscriptions', $body)->assertUnprocessable()->assertJsonValidationErrors($field);
 })->with([
     [['keys' => PUSH_RECEIVER], 'endpoint'],
-    [[...pushDevice('http://push.example.net/1')], 'endpoint'],
-    [['endpoint' => 'https://push.example.net/1', 'keys' => ['p256dh' => 'AAAA', 'auth' => PUSH_RECEIVER['auth']]], 'keys.p256dh'],
-    [['endpoint' => 'https://push.example.net/1', 'keys' => ['p256dh' => PUSH_RECEIVER['p256dh'], 'auth' => 'x']], 'keys.auth'],
+    [[...pushDevice('http://fcm.googleapis.com/1')], 'endpoint'],
+    [['endpoint' => 'https://fcm.googleapis.com/1', 'keys' => ['p256dh' => 'AAAA', 'auth' => PUSH_RECEIVER['auth']]], 'keys.p256dh'],
+    [['endpoint' => 'https://fcm.googleapis.com/1', 'keys' => ['p256dh' => PUSH_RECEIVER['p256dh'], 'auth' => 'x']], 'keys.auth'],
 ]);
+
+it('rejects endpoints outside the allowed providers or HTTPS port', function (string $endpoint) {
+    loginZenith($this, zenithUser());
+    $this->putJson('/api/v1/zenith/push/subscriptions', pushDevice($endpoint))
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.endpoint.0', 'El endpoint debe usar HTTPS en el puerto 443 y pertenecer a un proveedor de notificaciones push admitido.');
+    expect(PushSubscription::query()->count())->toBe(0);
+})->with([
+    'https://127.0.0.1/push',
+    'https://fcm.googleapis.com:8443/push',
+    'https://fcm.googleapis.com.example.net/push',
+    'https://fakepush.apple.com/push',
+    'https://user@fcm.googleapis.com/push',
+]);
+
+it('accepts subscriptions from allowed providers', function (string $endpoint) {
+    loginZenith($this, zenithUser());
+    $this->putJson('/api/v1/zenith/push/subscriptions', pushDevice($endpoint))->assertOk();
+    expect(PushSubscription::query()->sole()->endpoint)->toBe($endpoint);
+})->with([
+    'https://fcm.googleapis.com:443/push',
+    'https://updates.push.services.mozilla.com/push',
+    'https://web.push.apple.com/push',
+    'https://web.notify.windows.com/push',
+]);
+
+it('removes previously stored subscriptions with a disallowed endpoint without sending a request', function () {
+    Http::fake();
+    $user = zenithUser();
+    loginZenith($this, $user);
+    app(PushSubscriptions::class)->save($user, pushDevice('https://127.0.0.1/push'));
+
+    $this->postJson('/api/v1/zenith/push/test')->assertOk()
+        ->assertExactJson(['data' => ['sent' => 0, 'failed' => 1, 'removed' => 1]]);
+    Http::assertNothingSent();
+    expect(PushSubscription::query()->count())->toBe(0);
+});
 
 it('limits the number of devices per account', function () {
     $user = zenithUser();
     loginZenith($this, $user);
     foreach (range(1, 20) as $i) {
-        $this->putJson('/api/v1/zenith/push/subscriptions', pushDevice('https://push.example.net/'.$i))->assertOk();
+        $this->putJson('/api/v1/zenith/push/subscriptions', pushDevice('https://fcm.googleapis.com/'.$i))->assertOk();
     }
-    $this->putJson('/api/v1/zenith/push/subscriptions', pushDevice('https://push.example.net/21'))->assertUnprocessable()->assertJsonValidationErrors('endpoint');
-    $this->putJson('/api/v1/zenith/push/subscriptions', pushDevice('https://push.example.net/20'))->assertOk();
+    $this->putJson('/api/v1/zenith/push/subscriptions', pushDevice('https://fcm.googleapis.com/21'))->assertUnprocessable()->assertJsonValidationErrors('endpoint');
+    $this->putJson('/api/v1/zenith/push/subscriptions', pushDevice('https://fcm.googleapis.com/20'))->assertOk();
 });
 
 it('sends a test notification to every device and removes the ones that no longer exist', function () {
-    Http::fake(['https://push.example.net/ok' => Http::response(null, 201), 'https://push.example.net/gone' => Http::response(null, 410), 'https://push.example.net/down' => Http::response(null, 503)]);
+    Http::fake(['https://fcm.googleapis.com/ok' => Http::response(null, 201), 'https://fcm.googleapis.com/gone' => Http::response(null, 410), 'https://fcm.googleapis.com/down' => Http::response(null, 503)]);
     $user = zenithUser();
     loginZenith($this, $user);
     foreach (['ok', 'gone', 'down'] as $name) {
-        $this->putJson('/api/v1/zenith/push/subscriptions', pushDevice('https://push.example.net/'.$name))->assertOk();
+        $this->putJson('/api/v1/zenith/push/subscriptions', pushDevice('https://fcm.googleapis.com/'.$name))->assertOk();
     }
     $this->postJson('/api/v1/zenith/push/test')->assertOk()->assertExactJson(['data' => ['sent' => 1, 'failed' => 2, 'removed' => 1]]);
     expect(PushSubscription::query()->count())->toBe(2);
-    Http::assertSent(fn (Request $request): bool => $request->url() === 'https://push.example.net/ok' && $request->method() === 'POST'
+    Http::assertSent(fn (Request $request): bool => $request->url() === 'https://fcm.googleapis.com/ok' && $request->method() === 'POST'
         && $request->header('Content-Encoding') === ['aes128gcm'] && $request->header('TTL') === ['3600'] && $request->header('Urgency') === ['high']
         && str_starts_with($request->header('Authorization')[0], 'vapid t=') && str_ends_with($request->header('Authorization')[0], ', k='.PUSH_SENDER_PUBLIC)
         && strlen($request->body()) > 86);
@@ -120,8 +163,11 @@ it('schedules, replaces, cancels and sends the rest alarm once', function () {
     $this->putJson('/api/v1/zenith/push/subscriptions', pushDevice())->assertOk();
     $this->putJson('/api/v1/zenith/push/rest', ['fire_at' => '2026-10-13T12:01:00Z', 'exercise_name' => '  Press banca ', 'target_seconds' => 90])->assertOk()
         ->assertExactJson(['data' => ['scheduled' => true, 'fire_at' => '2026-10-13T12:01:00.000000Z']]);
-    $this->putJson('/api/v1/zenith/push/rest', ['fire_at' => '2026-10-13T12:02:00Z', 'exercise_name' => 'Press banca', 'target_seconds' => 90])->assertOk();
-    expect(RestAlarm::query()->sole()->fire_at->toISOString())->toBe('2026-10-13T12:02:00.000000Z');
+    $this->putJson('/api/v1/zenith/push/rest', ['fire_at' => '2026-10-13T12:02:00Z', 'exercise_name' => 'Sentadilla', 'target_seconds' => 120])->assertOk();
+    $alarm = RestAlarm::query()->sole();
+    expect($alarm->fire_at->toISOString())->toBe('2026-10-13T12:02:00.000000Z')
+        ->and($alarm->exercise_name)->toBe('Sentadilla')
+        ->and($alarm->target_seconds)->toBe(120);
 
     expect(app(RestAlarms::class)->sendDue(CarbonImmutable::parse('2026-10-13T12:01:59Z')))->toBe(0);
     Http::assertNothingSent();
@@ -150,6 +196,25 @@ it('rejects rest alarms outside the five seconds to fifteen minutes window', fun
     [['fire_at' => '2026-10-13T12:01:00Z', 'exercise_name' => str_repeat('a', 121)], 'exercise_name'],
 ]);
 
+it('replaces an expired rest alarm that the daemon has not claimed yet', function () {
+    Http::fake();
+    $user = zenithUser();
+    loginZenith($this, $user);
+    $alarms = app(RestAlarms::class);
+    $alarms->schedule($user->id, CarbonImmutable::parse('2026-10-13T11:59:00Z'), 'Press banca', 60);
+
+    $this->putJson('/api/v1/zenith/push/rest', [
+        'fire_at' => '2026-10-13T12:02:00.123Z', 'exercise_name' => 'Sentadilla', 'target_seconds' => 120,
+    ])->assertOk()->assertJsonPath('data.fire_at', '2026-10-13T12:02:00.123000Z');
+
+    $alarm = RestAlarm::query()->sole();
+    expect($alarm->fire_at->toISOString())->toBe('2026-10-13T12:02:00.123000Z')
+        ->and($alarm->exercise_name)->toBe('Sentadilla')
+        ->and($alarm->target_seconds)->toBe(120)
+        ->and($alarms->sendDue())->toBe(0);
+    Http::assertNothingSent();
+});
+
 it('sends the daily push reminder within ten minutes of the chosen local time, once a day', function () {
     Http::fake(['*' => Http::response(null, 201)]);
     $user = zenithUser();
@@ -167,5 +232,30 @@ it('sends the daily push reminder within ten minutes of the chosen local time, o
     $this->travelTo(CarbonImmutable::parse('2026-10-21T16:31:00Z'));
     $this->artisan('zenith:push:reminders')->assertExitCode(0);
     Http::assertSentCount(2);
-    expect(UserSettings::query()->sole()->getAttribute('last_push_reminder_on'))->not->toBeNull();
+    expect(UserSettings::query()->sole()->getAttribute('last_push_reminder_on'))->toBe('2026-10-20');
+});
+
+it('sends a 23:58 push reminder at local midnight and claims the previous date', function () {
+    Http::fake(['*' => Http::response(null, 201)]);
+    $user = zenithUser();
+    UserPreference::query()->updateOrCreate(['user_id' => $user->id], ['timezone' => 'Europe/Madrid']);
+    loginZenith($this, $user);
+    $this->putJson('/api/v1/zenith/settings', ['internal_reminders_enabled' => true, 'reminder_time' => '23:58', 'reminder_days' => [2]])->assertOk();
+    $this->putJson('/api/v1/zenith/push/subscriptions', pushDevice())->assertOk();
+
+    // Tuesday 22:00 UTC is Wednesday 00:00 in Madrid.
+    $this->travelTo(CarbonImmutable::parse('2026-10-13T22:00:00Z'));
+    $this->artisan('zenith:push:reminders')->assertSuccessful();
+    $this->travelTo(CarbonImmutable::parse('2026-10-13T22:05:00Z'));
+    $this->artisan('zenith:push:reminders')->assertSuccessful();
+
+    Http::assertSentCount(1);
+    expect(UserSettings::query()->sole()->getAttribute('last_push_reminder_on'))->toBe('2026-10-13');
+});
+
+it('schedules push reminders in the background with a ten-minute overlap lock', function () {
+    $event = collect(app(Schedule::class)->events())->first(fn ($event): bool => str_contains($event->command ?? '', 'zenith:push:reminders'));
+    expect($event)->not->toBeNull()->and($event->expression)->toBe('*/5 * * * *')
+        ->and($event->withoutOverlapping)->toBeTrue()->and($event->expiresAt)->toBe(10)
+        ->and($event->runInBackground)->toBeTrue();
 });

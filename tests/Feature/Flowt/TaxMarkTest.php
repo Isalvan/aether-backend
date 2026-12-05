@@ -162,5 +162,6 @@ it('el clasificador de Gemini pide el tipo con esquema y descarta identificadore
 
 it('programa la revisión del histórico cada hora', function () {
     $event = collect(app(Schedule::class)->events())->first(fn ($event): bool => str_contains($event->command ?? '', 'flowt:tax:review'));
-    expect($event)->not->toBeNull()->and($event->expression)->toBe('0 * * * *')->and($event->withoutOverlapping)->toBeTrue();
+    expect($event)->not->toBeNull()->and($event->expression)->toBe('0 * * * *')->and($event->withoutOverlapping)->toBeTrue()
+        ->and($event->expiresAt)->toBe(30)->and($event->runInBackground)->toBeTrue();
 });

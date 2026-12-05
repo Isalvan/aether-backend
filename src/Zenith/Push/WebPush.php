@@ -99,8 +99,29 @@ class WebPush
         return $data.'.'.self::toBase64url(self::rawSignature($der));
     }
 
+    public static function allowsEndpoint(string $endpoint): bool
+    {
+        if (! str_starts_with($endpoint, 'https://') || filter_var($endpoint, FILTER_VALIDATE_URL) === false) {
+            return false;
+        }
+
+        $parts = parse_url($endpoint);
+        if (! isset($parts['host']) || isset($parts['user']) || isset($parts['pass']) || ($parts['port'] ?? 443) !== 443) {
+            return false;
+        }
+
+        $host = strtolower($parts['host']);
+        foreach (config('zenith.push.endpoint_hosts', []) as $allowed) {
+            if ($host === $allowed || (str_starts_with($allowed, '*.') && str_ends_with($host, substr($allowed, 1)))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
-     * Envía una notificación y clasifica la respuesta; 404 y 410 significan que el dispositivo ya no existe.
+     * Descarta endpoints no admitidos y dispositivos que el proveedor da por desaparecidos (404 y 410).
      *
      * @param  array{endpoint: string, p256dh: string, auth: string}  $device
      * @param  array<string, string>  $payload
@@ -108,8 +129,8 @@ class WebPush
      */
     public function send(array $device, array $payload, int $now): array
     {
-        if (! str_starts_with($device['endpoint'], 'https://')) {
-            throw new InvalidArgumentException('Endpoint push no válido.');
+        if (! self::allowsEndpoint($device['endpoint'])) {
+            return ['ok' => false, 'status' => 0, 'gone' => true];
         }
         $public = (string) config('zenith.push.vapid_public_key');
         $private = (string) config('zenith.push.vapid_private_key');
@@ -118,7 +139,7 @@ class WebPush
         $response = Http::withHeaders([
             'Authorization' => 'vapid t='.$jwt.', k='.$public,
             'Content-Encoding' => 'aes128gcm', 'TTL' => '3600', 'Urgency' => 'high',
-        ])->withOptions(['allow_redirects' => false])->timeout(10)->withBody($body, 'application/octet-stream')->post($device['endpoint']);
+        ])->withOptions(['allow_redirects' => false])->connectTimeout(3)->timeout(5)->withBody($body, 'application/octet-stream')->post($device['endpoint']);
         $status = $response->status();
 
         return ['ok' => $response->successful(), 'status' => $status, 'gone' => in_array($status, [404, 410], true)];
