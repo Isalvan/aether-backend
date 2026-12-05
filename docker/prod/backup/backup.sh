@@ -13,6 +13,8 @@ PGPASSWORD="${PGPASSWORD:-${DB_PASSWORD:-}}"
 BACKUP_AGE_RECIPIENT="${BACKUP_AGE_RECIPIENT:-}"
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
 BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
+# Ficheros subidos (volumen app_storage, montado en solo lectura). Si no existe, solo se copia la base de datos.
+FILES_DIR="${BACKUP_FILES_DIR:-/data/storage}"
 
 # Validación de variables requeridas
 if [ -z "$PGHOST" ]; then
@@ -140,27 +142,61 @@ if [ ! -s "$SHA_FILE" ]; then
   exit 1
 fi
 
-# Aplicar política de retención:
-# Borrar copias con más de BACKUP_RETENTION_DAYS días, pero NUNCA borrar la última copia válida
-LATEST_VALID_BACKUP=""
-for f in "${BACKUP_DIR}"/aether-*.dump.age; do
-  [ -f "$f" ] || continue
-  [ -s "$f" ] || continue
-  LATEST_VALID_BACKUP="$f"
-done
-
-if [ -n "$LATEST_VALID_BACKUP" ]; then
-  find "$BACKUP_DIR" -maxdepth 1 -name "aether-*.dump.age" -type f -mtime +"$BACKUP_RETENTION_DAYS" | while IFS= read -r old_backup; do
-    [ -f "$old_backup" ] || continue
-    if [ "$old_backup" != "$LATEST_VALID_BACKUP" ]; then
-      echo "Retención: eliminando copia antigua $(basename "$old_backup")..."
-      rm -f "$old_backup" "${old_backup}.sha256"
-    fi
-  done
+# Copia de los ficheros subidos (iconos, imágenes...): tar cifrado con la misma clave, aparte del volcado.
+# Va después del volcado para que un fallo aquí no impida guardar la base de datos.
+FILES_BASENAME=""
+if [ -d "$FILES_DIR" ] && [ -n "$(ls -A "$FILES_DIR" 2>/dev/null)" ]; then
+  FILES_BASENAME="aether-${TIMESTAMP}.files.tar.age"
+  FILES_TARGET="${BACKUP_DIR}/${FILES_BASENAME}"
+  FILES_PARTIAL="${FILES_TARGET}.partial"
+  TAR_STATUS_FILE="${STATUS_DIR}/tar.status"
+  set +e
+  (
+    set +e
+    tar -C "$FILES_DIR" -cf - .
+    echo "$?" > "$TAR_STATUS_FILE"
+  ) | age -r "$BACKUP_AGE_RECIPIENT" > "$FILES_PARTIAL"
+  FILES_AGE_STATUS=$?
+  set -e
+  TAR_STATUS=1
+  if [ -f "$TAR_STATUS_FILE" ]; then
+    TAR_STATUS="$(cat "$TAR_STATUS_FILE")"
+  fi
+  if [ "$TAR_STATUS" -ne 0 ] || [ "$FILES_AGE_STATUS" -ne 0 ] || [ ! -s "$FILES_PARTIAL" ]; then
+    echo "Error: Falló la copia de los ficheros (tar=$TAR_STATUS, age=$FILES_AGE_STATUS). La base de datos sí quedó copiada en ${BASENAME}." >&2
+    rm -f "$FILES_PARTIAL"
+    exit 1
+  fi
+  mv "$FILES_PARTIAL" "$FILES_TARGET"
+  (
+    cd "$BACKUP_DIR"
+    sha256sum "$FILES_BASENAME" > "${FILES_BASENAME}.sha256"
+  )
 fi
 
+# Aplicar política de retención:
+# Borrar copias con más de BACKUP_RETENTION_DAYS días, pero NUNCA borrar la última copia válida
+for kind in dump files.tar; do
+  LATEST_VALID_BACKUP=""
+  for f in "${BACKUP_DIR}"/aether-*."${kind}".age; do
+    [ -f "$f" ] || continue
+    [ -s "$f" ] || continue
+    LATEST_VALID_BACKUP="$f"
+  done
+
+  if [ -n "$LATEST_VALID_BACKUP" ]; then
+    find "$BACKUP_DIR" -maxdepth 1 -name "aether-*.${kind}.age" -type f -mtime +"$BACKUP_RETENTION_DAYS" | while IFS= read -r old_backup; do
+      [ -f "$old_backup" ] || continue
+      if [ "$old_backup" != "$LATEST_VALID_BACKUP" ]; then
+        echo "Retención: eliminando copia antigua $(basename "$old_backup")..."
+        rm -f "$old_backup" "${old_backup}.sha256"
+      fi
+    done
+  fi
+done
+
 # Limpiar archivos .sha256 huérfanos si existieran
-for sha in "${BACKUP_DIR}"/aether-*.dump.age.sha256; do
+for sha in "${BACKUP_DIR}"/aether-*.dump.age.sha256 "${BACKUP_DIR}"/aether-*.files.tar.age.sha256; do
   [ -f "$sha" ] || continue
   base_dump="${sha%.sha256}"
   if [ ! -f "$base_dump" ]; then
@@ -174,4 +210,4 @@ DURATION=$((END_TIME - START_TIME))
 FILE_SIZE="$(wc -c < "$TARGET_FILE" | tr -d ' ')"
 
 # Línea final informativa (sin contraseñas ni datos)
-echo "Copia completada con éxito: ${BASENAME} (${FILE_SIZE} bytes, duración: ${DURATION}s)"
+echo "Copia completada con éxito: ${BASENAME} (${FILE_SIZE} bytes, duración: ${DURATION}s)${FILES_BASENAME:+, ficheros en ${FILES_BASENAME}}"
