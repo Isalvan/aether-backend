@@ -36,7 +36,10 @@ class WalletReassignment
             throw new ReviewRejected('missing_original_hucha', 'El gasto no sale de una sola cartera: cámbialo a mano.', 'wallet_id');
         }
         $source = $this->usable($wallets, $old);
-        $this->usable($wallets, $target);
+        $destination = $this->usable($wallets, $target);
+        if ($destination->currency !== $transaction->currency) {
+            throw new ReviewRejected('currency_conflict', 'La cartera destino debe tener la divisa del movimiento.', 'wallet_id');
+        }
         $amount = $transaction->amount_minor;
         $balances = $this->balances->forUser($transaction->user_id);
         $debts = $this->debts->forUser($transaction->user_id);
@@ -46,7 +49,7 @@ class WalletReassignment
             }
         };
         $rejectDebt($source);
-        $rejectDebt($wallets->get($target));
+        $rejectDebt($destination);
         $deltas = [$target => -$amount];
         $capacity = function (string $id) use ($wallets, $balances, &$deltas, $amount): int {
             $wallet = $wallets->get($id);
@@ -59,10 +62,13 @@ class WalletReassignment
         $overflow = $amount - $accepted;
         if ($overflow > 0) {
             $rank = fn (Wallet $wallet): int => $wallet->allocation_type === 'remainder' ? 0 : ($wallet->wallet_type === 'primary' ? 1 : 2);
-            $rest = $wallets->filter(fn (Wallet $wallet): bool => self::takesExpenses($wallet))
+            $rest = $wallets->filter(fn (Wallet $wallet): bool => $wallet->currency === $transaction->currency && self::takesExpenses($wallet))
                 ->sortBy([fn (Wallet $a, Wallet $b): int => [$rank($a), $a->sort_order, $a->id] <=> [$rank($b), $b->sort_order, $b->id]])->first();
             if ($rest === null) {
                 throw new ReviewRejected('unallocated_overflow', 'No hay ninguna cartera a la que mandar lo que no cabe.', 'wallet_id');
+            }
+            if ($rest->id === $target) {
+                throw new ReviewRejected('unallocated_overflow', 'El excedente volvería a la cartera destino. Elige otra cartera.', 'wallet_id');
             }
             $rejectDebt($rest);
             $redirected = min($overflow, $capacity($rest->id));
