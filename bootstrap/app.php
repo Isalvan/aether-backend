@@ -4,12 +4,14 @@ use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery as BasePreventRequestForgery;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Platform\Applications\Http\Middleware\EnsureApplicationAccess;
 use Platform\Identity\Http\Middleware\EnsureAccountSessionIsValid;
 use Platform\Mcp\Http\Middleware\EnsureMcpAccess;
 use Platform\System\Http\Middleware\AssignCorrelationId;
+use Platform\System\Http\Middleware\PreventRequestForgery;
 use Sentry\Laravel\Integration;
 use Zenith\Shared\Http\Middleware\NotifyZenithChanges;
 
@@ -23,6 +25,8 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->statefulApi();
+        // Nombre de la cookie XSRF configurable (SESSION_XSRF_COOKIE); el grupo api lo toma de config/sanctum.php.
+        $middleware->web(replace: [BasePreventRequestForgery::class => PreventRequestForgery::class]);
         $middleware->prepend(AssignCorrelationId::class);
         // No hay página de login: un anónimo recibe 401 en lugar de una redirección.
         $middleware->redirectGuestsTo(fn (): ?string => null);
