@@ -25,7 +25,7 @@ class MailSettings extends Model
 
     protected $hidden = ['gemini_api_key'];
 
-    protected $attributes = ['model' => 'gemini-3.5-flash', 'senders' => '[]', 'retention_days' => 90, 'confidence_threshold' => 90, 'enabled' => false];
+    protected $attributes = ['model' => 'gemini-3.5-flash-lite', 'senders' => '[]', 'retention_days' => 90, 'confidence_threshold' => 90, 'enabled' => false];
 
     protected function casts(): array
     {
