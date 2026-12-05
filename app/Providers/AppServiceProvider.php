@@ -25,8 +25,16 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        RateLimiter::for('auth', function ($request) {
-            return Limit::perMinute(10)->by($request->ip());
+        RateLimiter::for('auth', function (Request $request) {
+            $limits = [Limit::perMinute(10)->by($request->ip())];
+            $email = $request->input('email');
+            $email = is_string($email) ? strtolower(trim($email)) : '';
+
+            if ($email !== '') {
+                $limits[] = Limit::perMinute(5)->by('email:'.hash('sha256', $email));
+            }
+
+            return $limits;
         });
 
         // Las rutas autenticadas se consultan a menudo: límite amplio y por cuenta, no por IP.

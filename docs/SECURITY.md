@@ -27,6 +27,7 @@ El flujo de autenticación federada con Google (`laravel/socialite`, Fase 4, ADR
 
 ### Política de credenciales y gestión de sesiones (Fase 4, ADR-0004)
 
+- **Reautenticación con Google**. La sesión guarda el identificador de la cuenta confirmada y el instante. La confirmación dura cinco minutos, se consume una vez y se elimina al iniciar sesión o registrarse. El flujo nativo comprueba `iat` en `intent=reauth` y reserva de forma atómica en caché el hash SHA-256 del ID token hasta `exp`.
 - **Complejidad y almacenamiento de contraseñas**: Longitud mínima de 12 caracteres y máxima de 255. Las contraseñas no pueden contener el byte nulo (`\0`) (HTTP 422). Almacenadas exclusivamente mediante los algoritmos de hash seguros del framework (Bcrypt con factor de coste adecuado).
 - **Cuentas federadas**: Cuentas registradas con Google se inicializan sin contraseña local (`has_password: false`). Pueden fijar una contraseña en cualquier momento mediante `PUT /api/v1/account/password` sin requerir contraseña previa.
 - **Modificación de contraseña**: Si la cuenta ya tiene contraseña, se exige la contraseña actual (`current_password`) y se valida que la nueva contraseña difiera de la anterior. Cambiar la contraseña anula de forma inmediata cualquier token de restablecimiento pendiente de esa cuenta en `password_reset_tokens`.
@@ -38,7 +39,7 @@ El flujo de autenticación federada con Google (`laravel/socialite`, Fase 4, ADR
   - Consumo público en `POST /api/v1/auth/password/reset`: valida token y correo, consume el token, actualiza la contraseña y cierra todas las sesiones. Ante cualquier token inválido, expirado, correo inexistente o cuenta no activa, responde con el mismo error de validación genérico en `token` para prevenir la enumeración de usuarios.
 - **Revocación de sesiones concurrentes y control bajo bloqueo**: Todo cambio de contraseña, restablecimiento administrativo o revocación explícita (`POST /api/v1/account/sessions/revoke-others`) incrementa `session_version` en base de datos, invalidando de manera instantánea cualquier otra sesión abierta en otros dispositivos o navegadores. Una sesión revocada no puede conservarse ni mantenerse activa mediante una petición simultánea: la versión de sesión se comprueba bajo bloqueo pesimista en la base de datos (`PUT /api/v1/account/password` y `POST /api/v1/account/sessions/revoke-others` responden HTTP 401 si la sesión que hace la petición ya había sido revocada previamente).
 - **Límites de peticiones (*rate limiting*)**:
-  - `throttle:auth`: 10 peticiones por minuto por IP para registro, inicio de sesión, invitación, redirección y callback de Google, y restablecimiento de contraseña.
+  - `throttle:auth`: 10 peticiones por minuto por IP y un límite independiente de 5 por minuto por correo normalizado cuando se recibe `email`. Aplica al registro, inicio de sesión, flujos de Google y restablecimiento de contraseña.
   - `throttle:session`: 120 peticiones por minuto por cuenta para operaciones estándar de sesión y cuenta propia.
   - `throttle:sensitive`: 6 peticiones por minuto por cuenta para operaciones de alto impacto (cambio de contraseña, desvinculación de proveedores de identidad y revocación de sesiones).
 
