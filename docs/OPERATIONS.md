@@ -1,6 +1,6 @@
 # Operación y despliegue
 
-Manual de operación y despliegue en producción para `aether-backend` en servidor doméstico. Basado en Docker Compose (`compose.prod.yml`), Caddy 2.8 como único punto de entrada público con terminación TLS/HTTPS, aislamiento estricto de los servicios de persistencia y copias de seguridad de PostgreSQL cifradas con `age`.
+Manual de operación y despliegue en producción para `aether-backend` en servidor doméstico. Basado en Docker Compose (`compose.prod.yml`), Caddy 2.8 como único punto de entrada público con terminación TLS/HTTPS, aislamiento estricto de los servicios de persistencia y copias de seguridad de PostgreSQL y `app_storage` cifradas con `age`.
 
 ## Arquitectura de producción
 
@@ -19,13 +19,13 @@ La infraestructura de producción se compone de 11 servicios orquestados en `com
 | `postgres` | `postgres:15.10-alpine` | `internal` | Ninguno | `postgres_data:/var/lib/postgresql/data` | Base de datos relacional principal (PostgreSQL 15.10). |
 | `redis` | `redis:7.4-alpine` | `internal` | Ninguno | `redis_data:/data` | Almacén en memoria con persistencia AOF para sesiones y caché (`--requirepass`). |
 | `rabbitmq` | `rabbitmq:3.13-alpine` | `internal` | Ninguno | `rabbitmq_data:/var/lib/rabbitmq` | Broker de mensajería AMQP para eventos de integración. Sin panel de gestión web. |
-| `backup` | `aether-backup:${AETHER_VERSION:-latest}` | `internal` | Ninguno | `backups:/backups`, `app_storage:/data/storage:ro` | Servicio periódico de copias cifradas con `age`: volcado de PostgreSQL (`aether-*.dump.age`) y, si hay ficheros subidos, un tar de `storage/app` (`aether-*.files.tar.age`), cada uno con su `.sha256`. Restaurar ficheros: `age -d -i clave.key aether-*.files.tar.age \| tar -xf - -C <storage/app>`. |
+| `backup` | `aether-backup:${AETHER_VERSION:-latest}` | `internal`, `egress` solo con el Compose de copia externa | Ninguno | `backups:/backups`, `app_storage:/data/storage:ro` | Copias periódicas cifradas con `age` de PostgreSQL y los ficheros de `storage/app`. Cada copia tiene su `.sha256`. |
 
 ### Segmentación de redes
 
 1. **`edge`** (driver `bridge`): Red puente pública. Conecta exclusivamente el proxy Caddy con el exterior a través de los puertos publicados en el host.
 2. **`internal`** (driver `bridge`, `internal: true`): Red puente aislada y sin salida a Internet. No publica puertos en el host ni permite tráfico saliente. Conecta todos los servicios de datos (`postgres`, `redis`, `rabbitmq`), el servicio `backup`, el servidor FastCGI `app` y Caddy. Garantiza que los almacenes de persistencia no sean accesibles desde Internet ni desde la red doméstica.
-3. **`egress`** (driver `bridge`): Red puente con acceso saliente a Internet. Conecta `app`, `outbox`, `consumers`, `scheduler`, `mail-listener` y `push-alarms` para posibilitar llamadas salientes hacia servicios externos (envío a Sentry, retorno de OAuth con Google), sin publicar ningún puerto hacia el host.
+3. **`egress`** (driver `bridge`): Red puente con acceso saliente a Internet. Conecta `app`, `outbox`, `consumers`, `scheduler`, `mail-listener` y `push-alarms` para posibilitar llamadas salientes hacia servicios externos (envío a Sentry, retorno de OAuth con Google), sin publicar ningún puerto hacia el host. `backup` se conecta solo al activar [la copia externa](#copia-externa-en-google-drive).
 
 ### Volúmenes y seguridad de contenedores
 
@@ -92,7 +92,7 @@ Procedimiento paso a paso para la primera puesta en marcha:
      ```sh
      age-keygen -y aether-backup.key
      ```
-   - Configurar **únicamente la clave pública** en la variable `BACKUP_AGE_RECIPIENT` de `.env.production`. La clave privada **nunca** debe alojarse en el servidor.
+   - Configurar **únicamente la clave pública** en la variable `BACKUP_AGE_RECIPIENT` de `.env.production`. La clave privada se monta temporalmente durante una restauración y se retira al terminar.
 
 4. **Construir las imágenes Docker**:
    ```sh
@@ -168,6 +168,8 @@ Procedimiento paso a paso para la primera puesta en marcha:
 
 Procedimiento para desplegar una nueva versión del backend:
 
+Si está activa la copia externa, añade `-f compose.prod.backup-remote.yml` después del fichero base en los comandos de Compose de esta sección, incluida la vuelta atrás.
+
 1. Etiquetar la versión en el repositorio Git (p. ej. `git tag v1.0.1`).
 2. Actualizar la variable `AETHER_VERSION` en `.env.production` (p. ej. `AETHER_VERSION=1.0.1`).
 3. Construir las imágenes con la nueva etiqueta:
@@ -207,20 +209,21 @@ Si la nueva versión presenta fallos críticos en producción:
 ## Copias de seguridad
 
 - **Qué se copia**:
-  - Exclusivamente la base de datos PostgreSQL mediante `pg_dump --format=custom --no-owner --no-privileges` canalizado en streaming directamente a `age` para cifrado asimétrico hacia un archivo temporal `.partial`, renombrándose a `aether-<TIMESTAMP>.dump.age` y generando su suma de verificación `aether-<TIMESTAMP>.dump.age.sha256`.
+  - El volcado de PostgreSQL con `pg_dump --format=custom --no-owner --no-privileges` y, si `app_storage` contiene ficheros, un archivo tar del volumen. Ambos se cifran en streaming con `age` y se publican como `aether-<TIMESTAMP>.dump.age` y `aether-<TIMESTAMP>.files.tar.age`, cada uno con su `.sha256`.
+  - Si falla la copia de ficheros, el servicio conserva el volcado, aplica la retención local e intenta subir el volcado si la copia externa está activa. La ejecución termina con error.
 - **Qué no se copia y por qué**:
   - Redis: Contiene datos volátiles de caché y sesiones web efímeras. No almacena datos canónicos de dominio; ante una pérdida, las sesiones simplemente expiran y se regeneran en el próximo inicio de sesión.
   - RabbitMQ: Broker de eventos en tránsito. Todos los eventos de integración se persisten previamente en PostgreSQL mediante el Transactional Outbox (`outbox_messages`). Ante una recuperación, la topología de colas se redeclara con `php artisan aether:events:setup` y el worker `outbox` republica los eventos pendientes desde la base de datos restaurada.
 - **Frecuencia y retención por defecto**:
   - Frecuencia: Cada 24 horas (`BACKUP_INTERVAL_HOURS=24`), ejecutando una copia automática al iniciar el contenedor.
   - Retención: 14 días (`BACKUP_RETENTION_DAYS=14`).
-  - Salvaguarda: El script de backup **nunca** borra la última copia válida existente, incluso si supera el límite de retención.
+  - La retención local conserva por separado el último volcado y el último archivo de ficheros no vacíos, aunque superen el límite de antigüedad.
 - **Cifrado con `age` y custodia de la clave privada**:
   - El script valida que `BACKUP_AGE_RECIPIENT` empiece por `age1`; se niega a escribir volcados sin cifrar.
   - El servidor de producción solo conoce la clave pública para cifrar. La clave privada se custodia fuera del servidor. Una intrusión en la máquina no permite al atacante descifrar los respaldos históricos.
 - **Ubicación y copia fuera del servidor**:
   - Las copias locales residen en el volumen Docker con nombre `backups` (`/backups`).
-  - **Deben copiarse además fuera del servidor**: Las copias en el propio host no protegen ante averías de disco, siniestros o robo del servidor doméstico. El destino externo (almacenamiento en la nube cifrado, NAS independiente o servidor secundario) está pendiente de definir por el propietario.
+  - [La copia externa opcional en Google Drive](#copia-externa-en-google-drive) protege ante la pérdida del servidor o del volumen local.
 - **Objetivos iniciales propuestos (a confirmar por el propietario)**:
   - RPO (Recovery Point Objective): Pérdida máxima de datos de 24 horas.
   - RTO (Recovery Time Objective): Recuperación operativa en menos de 1 hora.
@@ -230,7 +233,9 @@ Si la nueva versión presenta fallos críticos en producción:
 > [!CAUTION]
 > Nunca ejecute una restauración directamente sobre la base de producción sin haber validado previamente el volcado en una base de datos separada.
 
-La restauración se aplica en una sola transacción: o la base queda como la copia, o queda como estaba. Si la base de destino ya existe, su contenido se sustituye por el de la copia.
+La restauración de PostgreSQL se aplica en una sola transacción. Si la base de destino ya existe, su contenido se sustituye por el de la copia.
+
+Para recuperar la base de datos y los ficheros juntos, elige el mismo timestamp para ambos. Mantén detenidos los servicios de aplicación hasta terminar las dos restauraciones. Si el volcado procede de Drive, añade `-v /ruta/segura/descarga:/backups:ro` al comando `docker compose run`. Deja el volcado y su suma juntos y legibles por el UID 1000.
 
 ### Paso 1: Ensayo en base de datos separada
 
@@ -260,7 +265,7 @@ Si se confirma la necesidad de restaurar sobre la base de producción:
 
 1. Detener los servicios que escriben en la base de datos para garantizar consistencia transaccional:
    ```sh
-   docker compose -f compose.prod.yml --env-file .env.production stop app outbox consumers scheduler
+   docker compose -f compose.prod.yml --env-file .env.production stop app outbox consumers scheduler mail-listener push-alarms
    ```
 
 2. Ejecutar `restore.sh` sobre la base de producción (`aether_backend`) pasando obligatoriamente el indicador de seguridad `--force-overwrite-production`:
@@ -277,12 +282,48 @@ Si se confirma la necesidad de restaurar sobre la base de producción:
 
 4. Reiniciar los servicios detenidos:
    ```sh
-   docker compose -f compose.prod.yml --env-file .env.production up -d app outbox consumers scheduler
+   docker compose -f compose.prod.yml --env-file .env.production start app outbox consumers scheduler mail-listener push-alarms
    ```
 
 5. Comprobar la disponibilidad y salud del sistema:
    ```sh
    curl -s https://api.ejemplo.com/api/v1/health
+   ```
+
+### Restaurar los ficheros de `app_storage`
+
+1. Elige un nombre exacto de copia y reúne el `.files.tar.age` y su `.sha256`. Si proceden de Drive, descárgalos juntos en un directorio legible por el UID 1000. Prepara la clave privada en un soporte temporal, legible por ese mismo UID.
+2. Desde el directorio del proyecto desplegado, obtén los nombres reales de los volúmenes y la imagen local de `backup`. Detén los servicios que escriben en el volumen y la copia periódica antes de extraer.
+   ```sh
+   prod_compose() {
+     docker compose -f compose.prod.yml --env-file .env.production "$@"
+   }
+   app_id="$(prod_compose ps --all -q app)"
+   backup_id="$(prod_compose ps --all -q backup)"
+   storage_volume="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/www/html/storage/app"}}{{.Name}}{{end}}{{end}}' "$app_id")"
+   backups_volume="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/backups"}}{{.Name}}{{end}}{{end}}' "$backup_id")"
+   backup_image="$(docker inspect --format '{{.Image}}' "$backup_id")"
+   prod_compose stop app outbox consumers scheduler mail-listener backup
+   ```
+3. Ejecuta un contenedor puntual con la imagen local y el UID/GID 1000. Para una copia descargada, sustituye el montaje de `$backups_volume` por `/ruta/segura/descarga:/backups:ro`. Usa el nombre exacto elegido.
+   ```sh
+   copy_name=aether-20261012T220000Z.files.tar.age
+   docker run --rm --pull never --network none --user 1000:1000 \
+     --volume "${backups_volume:?}:/backups:ro" \
+     --volume "${storage_volume:?}:/data/storage:rw" \
+     --volume /ruta/segura/aether-backup.key:/keys/backup.key:ro \
+     "$backup_image" sh -euc '
+       set -o pipefail
+       cd /backups
+       sha256sum -c "$1.sha256"
+       age -d -i /keys/backup.key "$1" > /dev/null
+       age -d -i /keys/backup.key "$1" | tar -xf - -C /data/storage
+     ' sh "$copy_name"
+   ```
+   La extracción sobrescribe los ficheros con el mismo nombre y conserva los que están fuera del tar. Si el comando falla, mantén los servicios detenidos hasta completar la recuperación.
+4. Comprueba los ficheros restaurados, retira la clave privada y arranca los servicios que estaban activos antes de la restauración.
+   ```sh
+   prod_compose start app outbox consumers scheduler mail-listener backup
    ```
 
 ## Observabilidad
@@ -395,13 +436,13 @@ El detalle del flujo OAuth de solo lectura, variables `FLOWT_GMAIL_REDIRECT_URI`
 
 El servicio `backup` puede subir cada copia (ya cifrada con `age`) a Google Drive con `rclone`. Google no puede leerlas; la clave privada `age` debe guardarse **fuera del VPS**.
 
-1. **Cliente OAuth propio** en Google Cloud (proyecto cualquiera): *API y servicios → Biblioteca* → activar **Google Drive API**. *Pantalla de consentimiento*: tipo externo, añadir solo el permiso `https://www.googleapis.com/auth/drive.file` y **publicar la app** (*Publicar aplicación* → «En producción»). `drive.file` no es sensible, así que no requiere verificación, y una app publicada no caduca el token a los 7 días como las de «Prueba». *Credenciales → Crear ID de cliente OAuth → Aplicación de escritorio*.
-2. **Token**, una vez, en un ordenador con navegador y `rclone` instalado:
+1. En Google Cloud, activa **Google Drive API** para tu proyecto. Configura la pantalla de consentimiento como externa, añade únicamente `https://www.googleapis.com/auth/drive.file` y publica la app en «En producción» para evitar el vencimiento a los siete días de las apps en pruebas. Crea un cliente OAuth de tipo «Aplicación de escritorio».
+2. En un equipo con navegador, ejecuta `rclone config` y crea un remoto llamado `gdrive` de tipo Google Drive con el ID y el secreto de ese cliente. En la pregunta `scope`, elige explícitamente **`drive.file`** («Access to files created by rclone only»). Completa la autorización en el navegador y copia el JSON completo del campo `token` de la sección `[gdrive]` del archivo de configuración. Si ya autorizaste un token con un alcance mayor, revoca el acceso de la app en tu cuenta de Google y genera uno nuevo con este procedimiento.
+3. En el servidor, crea `.env.backup` con permisos `0600` desde la plantilla y rellénalo. Si las variables `BACKUP_GDRIVE_*` o `BACKUP_REMOTE*` estaban en `.env.production`, retíralas de ese fichero. Recrea los servicios de aplicación que lo cargaban para eliminar esas variables de sus contenedores.
    ```sh
-   rclone authorize "drive" "<client_id>" "<client_secret>"
+   test -e .env.backup || install -m 600 .env.backup.example .env.backup
+   chmod 600 .env.backup
    ```
-   Acepta en el navegador con la cuenta de Drive; `rclone` imprime un JSON con `access_token` y `refresh_token`: ese JSON completo es el token.
-3. **`.env.production`**:
    ```env
    BACKUP_REMOTE=gdrive:Aether/copias
    BACKUP_REMOTE_RETENTION_DAYS=60
@@ -409,6 +450,16 @@ El servicio `backup` puede subir cada copia (ya cifrada con `age`) a Google Driv
    BACKUP_GDRIVE_CLIENT_SECRET=<client_secret>
    BACKUP_GDRIVE_TOKEN='<JSON del paso 2>'
    ```
-4. `docker compose -f compose.prod.yml up -d --build backup` y forzar una copia: `docker compose -f compose.prod.yml exec backup backup.sh`. Debe terminar con «Copia subida a gdrive:Aether/copias.» y verse la carpeta en Drive.
+4. Aplica el Compose adicional. Solo el servicio `backup` carga `.env.backup` y se conecta a `egress` para la copia externa. El servicio hace una copia al arrancar.
+   ```sh
+   backup_compose() {
+     docker compose -f compose.prod.yml -f compose.prod.backup-remote.yml --env-file .env.production "$@"
+   }
+   backup_compose up -d --build backup
+   backup_compose logs -f backup
+   ```
+   Comprueba que se registra «Copia subida a gdrive:Aether/copias.» y que aparecen los ficheros y sus sumas en Drive. Para forzar otra copia tras terminar la inicial, usa `backup_compose exec backup backup.sh`. Para volver a las copias solo locales, ejecuta `docker compose -f compose.prod.yml --env-file .env.production up -d --force-recreate backup`.
 
-Con `drive.file`, la app solo ve los ficheros que ha creado ella: no tiene acceso al resto de Drive. Si la subida falla, la copia local se conserva y el error queda en `docker compose logs backup`. Para restaurar desde Drive: descargar el `.age` y su `.sha256`, `sha256sum -c` y seguir el procedimiento de restauración habitual.
+El alcance `drive.file` limita el acceso a los ficheros creados con la app o autorizados expresamente para ella. La retención remota se aplica solo a la carpeta configurada y solo a los tipos cuya copia y suma se subieron en el lote. Por defecto elimina las copias de más de 60 días (`0` desactiva la purga) y en el remoto `gdrive` las elimina definitivamente. Los demás remotos usan la política de borrado de su backend.
+
+Si la subida falla o agota el tiempo, las copias locales se conservan y no se ejecuta la retención remota en ese intento. El lote puede dejar ficheros sueltos en destino. Para recuperar desde Drive, elige una copia con su `.sha256` del mismo nombre y sigue el [procedimiento de restauración](#restauración), que verifica la suma antes de restaurar.
