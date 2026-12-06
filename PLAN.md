@@ -199,5 +199,3 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 **Siguiente: probar el backend en el equipo del propietario con Gmail, Gemini y Pub/Sub reales; después, pasar los frontends de Flowt y Zenith al backend e importar los datos de Firebase.**
 
 Las fases 0 a 9 están integradas en `main` (hasta la PR #93): Flowt y Zenith en paridad con las apps actuales, revisión asistida, tickets, Renta, multas, notificaciones push y servidores MCP con los contratos de los Workers y OAuth. El VPS se contrata cuando todo funcione en local. La importación de los datos reales se hace completa y al final, y después se retira el worker antiguo de multas.
-
-- **Mantenimiento de OAuth de MCP (2026-12-05)**: correcciones implementadas. Queda verificar en PostgreSQL aislado la revocación por cambios de cuenta, el rechazo de credenciales de cuentas inactivas y metadatos inválidos, y la lectura al renovar con escritura.
