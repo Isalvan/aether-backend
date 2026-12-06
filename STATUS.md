@@ -63,11 +63,6 @@ En `main` están integradas las fases 0 a 8 (Platform, Flowt y Zenith), la 7.5 d
 
 ## Verificaciones
 
-### Reasignación y resumen por cartera de Flowt (2026-12-05)
-
-- Implementado en el worktree de revisión. La reasignación rechaza con 422 el desbordamiento hacia su propio destino y los destinos en otra divisa. Solo registra el cambio de cartera cuando genera asientos.
-- El resumen por cartera conserva el signo de cada apunte y mantiene la suma del total, también con compensación parcial. `ReviewTest.php` cubre estos casos y la reversión de una reasignación con excedente parcial en la misma divisa. `git diff --check` correcto. Pest, Pint y Larastan pendientes de ejecución por el coordinador.
-
 ### Entrega 9.4: avisos, recordatorios e historial de multas (verificación local 2026-11-28)
 
 - Entorno: PHP 8.5.13 en el equipo de trabajo con PostgreSQL 15.10, Redis 7.4 y RabbitMQ 3.13 en Docker (la imagen `app` no se pudo construir sin acceso a los paquetes de Alpine).
