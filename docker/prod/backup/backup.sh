@@ -12,6 +12,7 @@ PGUSER="${PGUSER:-${DB_USERNAME:-}}"
 PGPASSWORD="${PGPASSWORD:-${DB_PASSWORD:-}}"
 BACKUP_AGE_RECIPIENT="${BACKUP_AGE_RECIPIENT:-}"
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
+BACKUP_DIR="${BACKUP_DIR%/}"
 BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 # Ficheros subidos (volumen app_storage, montado en solo lectura). Si no existe, solo se copia la base de datos.
 FILES_DIR="${BACKUP_FILES_DIR:-/data/storage}"
@@ -64,15 +65,15 @@ case "$BACKUP_RETENTION_DAYS" in
 esac
 
 # Comprobar o crear directorio de copias
-if [ ! -d "$BACKUP_DIR" ]; then
+if [ ! -d "${BACKUP_DIR:-/}" ]; then
   mkdir -p "$BACKUP_DIR" 2>/dev/null || {
     echo "Error: El directorio '$BACKUP_DIR' no existe y no se pudo crear." >&2
     exit 1
   }
 fi
 
-if [ ! -w "$BACKUP_DIR" ]; then
-  echo "Error: El directorio '$BACKUP_DIR' no tiene permisos de escritura." >&2
+if [ ! -w "${BACKUP_DIR:-/}" ]; then
+  echo "Error: El directorio '${BACKUP_DIR:-/}' no tiene permisos de escritura." >&2
   exit 1
 fi
 
@@ -82,21 +83,41 @@ export PGHOST PGPORT PGDATABASE PGUSER PGPASSWORD
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 BASENAME="aether-${TIMESTAMP}.dump.age"
 TARGET_FILE="${BACKUP_DIR}/${BASENAME}"
-PARTIAL_FILE="${BACKUP_DIR}/${BASENAME}.partial"
-SHA_FILE="${TARGET_FILE}.sha256"
+PARTIAL_FILE="${TARGET_FILE}.partial"
 
 START_TIME="$(date +%s)"
 STATUS_DIR="$(mktemp -d)"
 
 cleanup() {
-  if [ -f "$PARTIAL_FILE" ]; then
-    rm -f "$PARTIAL_FILE" 2>/dev/null || true
+  rm -f "$PARTIAL_FILE" "${PARTIAL_FILE}.sha256" 2>/dev/null || true
+  if [ -n "${FILES_PARTIAL:-}" ]; then
+    rm -f "$FILES_PARTIAL" "${FILES_PARTIAL}.sha256" 2>/dev/null || true
   fi
-  if [ -n "${STATUS_DIR:-}" ] && [ -d "$STATUS_DIR" ]; then
-    rm -rf "$STATUS_DIR" 2>/dev/null || true
+  if [ -n "${PENDING_TARGET:-}" ]; then
+    rm -f "$PENDING_TARGET" "${PENDING_TARGET}.sha256" 2>/dev/null || true
   fi
+  rm -rf "$STATUS_DIR" 2>/dev/null || true
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
+
+publish_backup() {
+  partial="$1"
+  target="$2"
+  checksum="$(sha256sum < "$partial")" || return 1
+  [ -n "$checksum" ] || return 1
+  printf '%s  %s\n' "${checksum%% *}" "${target##*/}" > "${partial}.sha256" || return 1
+  [ -s "${partial}.sha256" ] || return 1
+
+  PENDING_TARGET="$target"
+  if mv "$partial" "$target" && mv "${partial}.sha256" "${target}.sha256"; then
+    PENDING_TARGET=""
+    return 0
+  fi
+  rm -f "$target" "${target}.sha256" || return 1
+  PENDING_TARGET=""
+  return 1
+}
 
 PG_STATUS_FILE="${STATUS_DIR}/pg_dump.status"
 
@@ -131,25 +152,22 @@ if [ ! -s "$PARTIAL_FILE" ]; then
   exit 1
 fi
 
-# Renombrar únicamente tras validar la tubería completa y el tamaño
-mv "$PARTIAL_FILE" "$TARGET_FILE"
-
-# Generar fichero .sha256 junto a la copia con la suma del fichero cifrado
-(
-  cd "$BACKUP_DIR"
-  sha256sum "$BASENAME" > "${BASENAME}.sha256"
-)
-
-if [ ! -s "$SHA_FILE" ]; then
-  echo "Error: No se pudo generar el archivo de verificación SHA256." >&2
-  rm -f "$TARGET_FILE" "$SHA_FILE"
+# Publicar el volcado y su suma solo tras validar la tubería completa.
+if ! publish_backup "$PARTIAL_FILE" "$TARGET_FILE"; then
+  echo "Error: No se pudo guardar el volcado con su suma SHA256." >&2
   exit 1
 fi
 
 # Copia de los ficheros subidos (iconos, imágenes...): tar cifrado con la misma clave, aparte del volcado.
 # Va después del volcado para que un fallo aquí no impida guardar la base de datos.
 FILES_BASENAME=""
-if [ -d "$FILES_DIR" ] && [ -n "$(ls -A "$FILES_DIR" 2>/dev/null)" ]; then
+FILES_FAILED=0
+FILES_ENTRIES=""
+if [ -d "$FILES_DIR" ] && ! FILES_ENTRIES="$(ls -A "$FILES_DIR")"; then
+  echo "Error: No se pudo leer el directorio de ficheros." >&2
+  FILES_FAILED=1
+fi
+if [ "$FILES_FAILED" -eq 0 ] && [ -n "$FILES_ENTRIES" ]; then
   FILES_BASENAME="aether-${TIMESTAMP}.files.tar.age"
   FILES_TARGET="${BACKUP_DIR}/${FILES_BASENAME}"
   FILES_PARTIAL="${FILES_TARGET}.partial"
@@ -167,15 +185,16 @@ if [ -d "$FILES_DIR" ] && [ -n "$(ls -A "$FILES_DIR" 2>/dev/null)" ]; then
     TAR_STATUS="$(cat "$TAR_STATUS_FILE")"
   fi
   if [ "$TAR_STATUS" -ne 0 ] || [ "$FILES_AGE_STATUS" -ne 0 ] || [ ! -s "$FILES_PARTIAL" ]; then
-    echo "Error: Falló la copia de los ficheros (tar=$TAR_STATUS, age=$FILES_AGE_STATUS). La base de datos sí quedó copiada en ${BASENAME}." >&2
-    rm -f "$FILES_PARTIAL"
-    exit 1
+    echo "Error: Falló la copia de los ficheros (tar=$TAR_STATUS, age=$FILES_AGE_STATUS)." >&2
+    FILES_FAILED=1
+  elif ! publish_backup "$FILES_PARTIAL" "$FILES_TARGET"; then
+    echo "Error: No se pudo guardar la copia de los ficheros con su suma SHA256." >&2
+    FILES_FAILED=1
   fi
-  mv "$FILES_PARTIAL" "$FILES_TARGET"
-  (
-    cd "$BACKUP_DIR"
-    sha256sum "$FILES_BASENAME" > "${FILES_BASENAME}.sha256"
-  )
+  if [ "$FILES_FAILED" -eq 1 ]; then
+    rm -f "$FILES_PARTIAL" "${FILES_PARTIAL}.sha256" || true
+    FILES_BASENAME=""
+  fi
 fi
 
 # Aplicar política de retención:
@@ -189,7 +208,7 @@ for kind in dump files.tar; do
   done
 
   if [ -n "$LATEST_VALID_BACKUP" ]; then
-    find "$BACKUP_DIR" -maxdepth 1 -name "aether-*.${kind}.age" -type f -mtime +"$BACKUP_RETENTION_DAYS" | while IFS= read -r old_backup; do
+    find "${BACKUP_DIR:-/}" -maxdepth 1 -name "aether-*.${kind}.age" -type f -mtime +"$BACKUP_RETENTION_DAYS" | while IFS= read -r old_backup; do
       [ -f "$old_backup" ] || continue
       if [ "$old_backup" != "$LATEST_VALID_BACKUP" ]; then
         echo "Retención: eliminando copia antigua $(basename "$old_backup")..."
@@ -208,21 +227,54 @@ for sha in "${BACKUP_DIR}"/aether-*.dump.age.sha256 "${BACKUP_DIR}"/aether-*.fil
   fi
 done
 
-# Subir la copia al destino externo. Va al final: si falla, la copia local ya está guardada y el error se ve en el log.
+run_rclone() {
+  timeout -k 30 1800 rclone "$@" --contimeout 30s --timeout 2m --retries 3 --retries-sleep 10s
+}
+
+prune_remote() {
+  kind="$1"
+  current="$2"
+  run_rclone delete "$REMOTE" --max-depth 1 --min-age "${REMOTE_RETENTION_DAYS}d" \
+    --filter "- /${current}" --filter "- /${current}.sha256" \
+    --filter "+ /aether-*.${kind}.age" --filter "+ /aether-*.${kind}.age.sha256" --filter '- **' \
+    || echo "Aviso: no se pudo aplicar la retención de ${kind} en ${REMOTE}." >&2
+}
+
+# Subir la copia al destino externo. Si falla, la copia local ya está guardada.
 if [ -n "$REMOTE" ]; then
+  case "$REMOTE" in
+    *:*) ;;
+    *) echo "Error: BACKUP_REMOTE debe tener formato <remoto>:<ruta>." >&2; exit 1 ;;
+  esac
+  REMOTE="${REMOTE%/}"
   case "$REMOTE_RETENTION_DAYS" in
     ''|*[!0-9]*) echo "Error: BACKUP_REMOTE_RETENTION_DAYS debe ser un número entero." >&2; exit 1 ;;
   esac
-  for upload in "$BASENAME" "${BASENAME}.sha256" ${FILES_BASENAME:+"$FILES_BASENAME" "${FILES_BASENAME}.sha256"}; do
-    if ! rclone copyto --retries 3 --low-level-retries 5 "${BACKUP_DIR}/${upload}" "${REMOTE%/}/${upload}"; then
-      echo "Error: No se pudo subir ${upload} a ${REMOTE}. La copia local sigue en ${BACKUP_DIR}." >&2
-      exit 1
+
+  if [ "${REMOTE%%:*}" = gdrive ]; then
+    export RCLONE_CONFIG_GDRIVE_CLIENT_ID="${BACKUP_GDRIVE_CLIENT_ID:-${RCLONE_CONFIG_GDRIVE_CLIENT_ID:-}}"
+    export RCLONE_CONFIG_GDRIVE_CLIENT_SECRET="${BACKUP_GDRIVE_CLIENT_SECRET:-${RCLONE_CONFIG_GDRIVE_CLIENT_SECRET:-}}"
+    export RCLONE_CONFIG_GDRIVE_TOKEN="${BACKUP_GDRIVE_TOKEN:-${RCLONE_CONFIG_GDRIVE_TOKEN:-}}"
+  fi
+
+  UPLOAD_LIST="${STATUS_DIR}/upload.list"
+  {
+    printf '%s\n' "$BASENAME" "${BASENAME}.sha256"
+    if [ -n "$FILES_BASENAME" ]; then
+      printf '%s\n' "$FILES_BASENAME" "${FILES_BASENAME}.sha256"
     fi
-  done
-  # Retención remota: nunca deja el destino sin copias (solo borra si queda alguna más reciente).
+  } > "$UPLOAD_LIST"
+  if ! run_rclone copy "${BACKUP_DIR:-/}" "$REMOTE" --files-from "$UPLOAD_LIST"; then
+    echo "Error: No se pudo subir el lote a ${REMOTE}. Las copias locales siguen en ${BACKUP_DIR:-/}." >&2
+    exit 1
+  fi
+
+  # Purgar cada tipo solo si su copia y su suma estaban en el lote subido.
   if [ "$REMOTE_RETENTION_DAYS" -gt 0 ]; then
-    rclone delete --min-age "${REMOTE_RETENTION_DAYS}d" --include "aether-*" "${REMOTE%/}" \
-      || echo "Aviso: no se pudo aplicar la retención en ${REMOTE}." >&2
+    prune_remote dump "$BASENAME"
+    if [ -n "$FILES_BASENAME" ]; then
+      prune_remote files.tar "$FILES_BASENAME"
+    fi
   fi
   echo "Copia subida a ${REMOTE}."
 fi
@@ -233,4 +285,8 @@ DURATION=$((END_TIME - START_TIME))
 FILE_SIZE="$(wc -c < "$TARGET_FILE" | tr -d ' ')"
 
 # Línea final informativa (sin contraseñas ni datos)
+if [ "$FILES_FAILED" -eq 1 ]; then
+  echo "Volcado guardado en ${BASENAME} (${FILE_SIZE} bytes, duración: ${DURATION}s). Falló la copia de ficheros." >&2
+  exit 1
+fi
 echo "Copia completada con éxito: ${BASENAME} (${FILE_SIZE} bytes, duración: ${DURATION}s)${FILES_BASENAME:+, ficheros en ${FILES_BASENAME}}"

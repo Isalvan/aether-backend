@@ -308,22 +308,12 @@ services:
       BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
       BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
-      # Copia externa (opcional). Google Drive: remoto «gdrive» con permiso drive.file (ver docs/OPERATIONS.md).
-      BACKUP_REMOTE: ${BACKUP_REMOTE:-}
-      BACKUP_REMOTE_RETENTION_DAYS: ${BACKUP_REMOTE_RETENTION_DAYS:-60}
-      RCLONE_CONFIG_GDRIVE_TYPE: drive
-      RCLONE_CONFIG_GDRIVE_SCOPE: drive.file
-      RCLONE_CONFIG_GDRIVE_CLIENT_ID: ${BACKUP_GDRIVE_CLIENT_ID:-}
-      RCLONE_CONFIG_GDRIVE_CLIENT_SECRET: ${BACKUP_GDRIVE_CLIENT_SECRET:-}
-      RCLONE_CONFIG_GDRIVE_TOKEN: ${BACKUP_GDRIVE_TOKEN:-}
     volumes:
       - backups:/backups
       # Ficheros subidos (iconos e imágenes), en solo lectura: se copian cifrados junto al volcado.
       - app_storage:/data/storage:ro
     networks:
       - internal
-      # Salida a Internet solo para subir las copias cifradas al destino externo (BACKUP_REMOTE).
-      - egress
     depends_on:
       postgres:
         condition: service_healthy
