@@ -160,8 +160,6 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 5. **Importador desde Firebase**: Proceso dry-run, reiniciable e idempotente; informe de diferencias y conciliación exacta de saldos y recuentos sin borrado automático del origen.
 6. **Corte y entrega**: Conciliación aceptada explícitamente, pruebas financieras y de aislamiento, contrato frontend verificado y ventana de corte ensayada.
 
-**Corrección de carteras (2026-12-05)**: implementadas las validaciones de cierre y anulación con deuda, la conservación de la cuota y la selección por divisa y actividad. Pendiente verificar las regresiones de Flowt antes de cerrar la tarea.
-
 ---
 
 ## Fase 8 — Zenith
