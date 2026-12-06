@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
 use Platform\Applications\Http\Controllers\ApplicationImageController;
 use Platform\Identity\Http\Controllers\AuthController;
 
@@ -27,8 +28,10 @@ Route::prefix('v1/admin')
         require __DIR__.'/admin/events_failed.php';
     });
 
-// Imágenes públicas del catálogo de aplicaciones (sin sesión).
+// Imágenes públicas del catálogo de aplicaciones (sin sesión ni cookies).
 Route::get('v1/applications/{key}/images/{kind}', [ApplicationImageController::class, 'show'])
+    ->withoutMiddleware([EnsureFrontendRequestsAreStateful::class])
+    ->middleware('throttle:public-media')
     ->where('key', '[a-z][a-z0-9-]{1,31}')
     ->whereIn('kind', ['icon', 'background']);
 
