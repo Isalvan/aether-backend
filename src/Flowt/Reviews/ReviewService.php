@@ -14,6 +14,7 @@ use Flowt\Reviews\Models\ReviewJob;
 use Flowt\Reviews\Models\ReviewQuestion;
 use Flowt\Subscriptions\Actions\CreateSubscription;
 use Flowt\Subscriptions\Actions\DeleteSubscription;
+use Flowt\Subscriptions\Exceptions\SubscriptionRejected;
 use Flowt\Subscriptions\Models\Subscription;
 use Flowt\Transactions\Http\TransactionResource;
 use Flowt\Transactions\Models\Transaction;
@@ -187,7 +188,11 @@ class ReviewService
             $changes = $plan['changes'];
             $subscriptionId = null;
             if ($plan['new_subscription'] !== null) {
-                $subscriptionId = $this->createSubscription->execute($user, $plan['new_subscription'])->id;
+                try {
+                    $subscriptionId = $this->createSubscription->execute($user, $plan['new_subscription'])->id;
+                } catch (SubscriptionRejected $exception) {
+                    throw new ReviewRejected('invalid_subscription', $exception->getMessage(), 'new_subscription');
+                }
                 $changes['subscription_id'] = $subscriptionId;
             }
             $currentWallet = $transaction->kind === Transaction::KIND_EXPENSE ? ReviewFields::expenseWallet($transaction) : null;

@@ -49,6 +49,9 @@ class ReviewPlanner
         if (! is_string($proposal['operation_id'] ?? null) || trim($proposal['operation_id']) === '') {
             throw new ReviewRejected('invalid_operation', 'Falta el identificador de operación.', 'operation_id');
         }
+        if (mb_strlen(trim($proposal['operation_id'])) > 200) {
+            throw new ReviewRejected('invalid_operation', 'El identificador de operación no puede pasar de 200 caracteres.', 'operation_id');
+        }
         if (! is_string($proposal['reason'] ?? null) || trim($proposal['reason']) === '') {
             throw new ReviewRejected('missing_reason', 'La revisión necesita una explicación.', 'reason');
         }
