@@ -667,7 +667,7 @@ it('importa los datos de revisión, la Renta, los avisos descartados y las regla
     // Flowt marcaba como internos algunos traspasos (p. ej. las multas de ZenithFit); la tabla solo lo admite en ingresos y gastos.
     $movements['transfer-in'] = [...$movements['transfer-in'], 'review_version' => 9, 'es_interno' => true];
     $export['collections']['movimientos'] = $movements->values()->all();
-    $export['collections']['review_configuration'] = ['category_huchas' => ['restaurantes' => 'cash', 'desconocida' => 'cash', 'ocio' => 'nope']];
+    $export['collections']['review_configuration'] = ['category_huchas' => ['restaurantes' => 'primary', 'desconocida' => 'primary', 'ocio' => 'cash', 'hogar' => 'nope']];
     $this->paths[] = $file = importFile($export);
     $report = app(ImportFlowt::class)->execute($user, app(ExportReader::class)->read($file));
 
@@ -691,7 +691,7 @@ it('importa los datos de revisión, la Renta, los avisos descartados y las regla
         ->toEqual(collect([[$expense->id, $archived], [$archived, $expense->id]])->sort()->values()->all())
         ->and(TransactionDismissal::query()->where('kind', 'compensation')->sole()->only(['transaction_id', 'other_transaction_id']))
         ->toBe(['transaction_id' => $income->id, 'other_transaction_id' => $expense->id]);
-    expect(CategoryWallet::query()->where('user_id', $user->id)->sole()->wallet_id)->toBe(importedId($user->id, 'huchas', 'cash'))
+    expect(CategoryWallet::query()->where('user_id', $user->id)->sole()->wallet_id)->toBe(importedId($user->id, 'huchas', 'primary'))
         ->and($report->summary()['incidents']['descarte_referencia_inexistente'] ?? null)->not->toBeNull()
         ->and($report->summary()['incidents']['regla_categoria_cartera_invalida'] ?? null)->not->toBeNull();
 
