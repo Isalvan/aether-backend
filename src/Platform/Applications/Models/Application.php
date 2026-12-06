@@ -7,7 +7,9 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use LogicException;
+use Platform\Applications\ApplicationImageStorage;
 use Platform\Applications\Enums\ApplicationAvailability;
 use Platform\Applications\Enums\ApplicationStatus;
 use Platform\System\Traits\HasUuidV7;
@@ -58,6 +60,13 @@ class Application extends Model
             if ($application->isDirty('key')) {
                 throw new LogicException('La clave de una aplicación es inmutable.');
             }
+        });
+
+        static::deleted(function (Application $application): void {
+            $applicationId = $application->id;
+            DB::afterCommit(static function () use ($applicationId): void {
+                app(ApplicationImageStorage::class)->deleteDirectory($applicationId);
+            });
         });
     }
 

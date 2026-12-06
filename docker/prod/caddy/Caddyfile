@@ -7,9 +7,9 @@
 	root * /var/www/html/public
 	encode zstd gzip
 
-	# Límite de cuerpo de petición de 2 MB
+	# Límite de cuerpo de petición de 5 MB (admite imágenes de hasta 3 MB con multipart)
 	request_body {
-		max_size 2MB
+		max_size 5MB
 	}
 
 	# Cabeceras de seguridad
