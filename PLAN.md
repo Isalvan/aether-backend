@@ -106,8 +106,6 @@ Revisado: 2026-10-12. Define las fases 0 a 9 del proyecto, sustituyendo la numer
 1. **Google OAuth**: Mapeo `provider`/`subject`, admisión cerrada (Google no elude la invitación ni la autorización administrativa), validación de `state`/`callback`, vinculación explícita con cuenta local existente y gestión de conflictos probada.
 2. **Seguridad de cuenta**: Establecer y cambiar contraseña, recuperación y verificación de correo según D-03; caducidad, uso único de tokens y revocación probados.
 
-**Correcciones de autenticación del 2026-12-05**. Implementadas en el worktree local, con verificación pendiente en el contenedor. Cubren la confirmación de Google ligada a la cuenta, el límite de antigüedad y uso único del ID token nativo al reautenticar, los conflictos de registro y el límite por correo. Véase [STATUS.md](STATUS.md).
-
 ---
 
 ## Fase 5 — Eventos y notificaciones
