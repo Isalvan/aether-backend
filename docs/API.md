@@ -3553,6 +3553,22 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
   - Respuesta HTTP 204 No Content.
   - Errores: HTTP 401, HTTP 403, HTTP 404 (si no existe pesaje para ese día), HTTP 422 (fecha malformada).
 
+### Endpoints de salud diaria (`/api/v1/zenith/health/days`)
+
+Resumen por día que la app Android de Zenith lee de Health Connect (pasos, sueño, pulso, oxígeno en sangre…). Un registro por cuenta y día local; la noche cuenta para el día en que te despiertas. Toda métrica es opcional.
+
+- `GET /api/v1/zenith/health/days`: lista paginada por fecha descendente.
+  - Parámetros: `from`, `to` (`YYYY-MM-DD`, inclusivos), `per_page` (1–400, por defecto 90), `page`.
+  - Respuesta: `{ "data": [ZenithHealthDay], "meta": PaginationMeta }`.
+- `PUT /api/v1/zenith/health/days`: guarda hasta 400 días de una vez (`{ "days": [...] }`). Fusiona como Firestore con merge: un campo que no viene se conserva y uno a `null` se borra (`sleep: null` borra todo el bloque de sueño).
+  - Cada día: `date` (obligatoria, hasta mañana en la zona de la cuenta, sin repetir), `steps`, `distance_km`, `active_kcal`, `heart_rate {avg,min,max}`, `resting_heart_rate`, `hrv_ms`, `spo2 {avg,min}`, `respiratory_rate`, `vo2max`, `sleep {minutes, in_bed_minutes, deep_minutes, rem_minutes, light_minutes, awake_minutes, start, end}`.
+  - Rangos: pasos 0–200000; distancia 0–500 km (2 decimales); calorías 0–20000; pulso 20–250; reposo 20–200; VFC 1–500 ms; SpO2 50–100 % (1 decimal); respiración 3–80 (1 decimal); VO2 máx. 5–100 (1 decimal); minutos de sueño 0–1440 (en cama hasta 2880); `start`/`end` en ISO 8601 con zona (se devuelven en UTC).
+  - Respuesta HTTP 200: `{ "data": [ZenithHealthDay] }` con los días tal como quedan guardados.
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (clave desconocida, valor fuera de rango, día repetido o futuro).
+- `DELETE /api/v1/zenith/health/days/{date}`: borra un día. HTTP 204; HTTP 404 si no existe; HTTP 422 si la fecha está mal escrita.
+
+Tiempo real: cada escritura avisa con `resource.changed` (app `zenith`, recurso `health`).
+
 ---
 
 ### Formas de los recursos de entrenamientos y estadísticas
