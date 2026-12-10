@@ -6,6 +6,7 @@ use Zenith\Workouts\Http\Controllers\WorkoutController;
 Route::get('workouts', [WorkoutController::class, 'index']);
 Route::post('workouts', [WorkoutController::class, 'store']);
 Route::get('workouts/current', [WorkoutController::class, 'current']);
+Route::get('workouts/deleted', [WorkoutController::class, 'deleted']);
 Route::post('workouts/log', [WorkoutController::class, 'log']);
 Route::post('workouts/cardio', [WorkoutController::class, 'cardioStore']);
 Route::post('workouts/merge', [WorkoutController::class, 'merge']);

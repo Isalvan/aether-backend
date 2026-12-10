@@ -23,6 +23,10 @@ class DeleteWorkout
             }
             $affected = $workout->exercises()->whereNotNull('exercise_id')->pluck('exercise_id')->all();
             $workout->delete();
+            // Rastro del borrado para la sincronización por cambios de la app (GET workouts/deleted).
+            DB::table('zenith_workout_deletions')->insert([
+                'user_id' => $user->id, 'workout_id' => $workout->id, 'client_id' => $workout->client_id, 'deleted_at' => now(),
+            ]);
             $this->rebuild->execute($user->id, $affected);
             $this->audit->execute('zenith.workout.deleted', $user, $workout);
             if ($workout->status === 'completed') {
