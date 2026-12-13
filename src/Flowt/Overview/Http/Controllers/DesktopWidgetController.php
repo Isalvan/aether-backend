@@ -5,6 +5,7 @@ namespace Flowt\Overview\Http\Controllers;
 use Flowt\Overview\FlowtOverview;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use OpenApi\Attributes as OA;
 
 /** Resumen mínimo para un widget de escritorio: carteras activas con su saldo y totales del mes. */
@@ -12,8 +13,9 @@ class DesktopWidgetController
 {
     #[OA\Get(
         path: '/widget/flowt/summary', operationId: 'flowtDesktopWidgetSummary', summary: 'Saldos de las carteras para un widget de escritorio',
-        description: 'Se autentica solo con un token MCP de Flowt (basta de lectura), nunca con la cookie de sesión. Admite CORS desde cualquier origen sin credenciales para que lo use un webview de escritorio (por ejemplo, Seelen UI). Devuelve las carteras activas con su saldo, los totales por divisa y los totales del mes en curso.',
+        description: 'Se autentica solo con un token MCP de Flowt (basta de lectura), nunca con la cookie de sesión. Con `format=text` el mismo JSON sale como `text/plain`: la barra de Seelen UI 2.8.12 no puede usar respuestas `application/json` en `remoteData` (las convierte en estado reactivo y el sandbox falla). Admite CORS desde cualquier origen sin credenciales para que lo use un webview de escritorio (por ejemplo, Seelen UI). Devuelve las carteras activas con su saldo, los totales por divisa y los totales del mes en curso.',
         tags: ['Flowt · Movimientos'], security: [['bearerToken' => []]],
+        parameters: [new OA\Parameter(name: 'format', in: 'query', required: false, schema: new OA\Schema(type: 'string', enum: ['json', 'text']))],
         responses: [
             new OA\Response(response: 200, description: 'Resumen', content: new OA\JsonContent(type: 'object', properties: [new OA\Property(property: 'data', type: 'object', properties: [
                 new OA\Property(property: 'today', type: 'string', format: 'date'),
@@ -30,11 +32,11 @@ class DesktopWidgetController
             new OA\Response(response: 403, description: 'El token no es de Flowt o la cuenta no tiene acceso'),
         ]
     )]
-    public function show(Request $request, FlowtOverview $overview): JsonResponse
+    public function show(Request $request, FlowtOverview $overview): JsonResponse|Response
     {
         $data = $overview->forUser((string) $request->user()->getAuthIdentifier());
 
-        return response()->json(['data' => [
+        $payload = ['data' => [
             'today' => $data['today'],
             'base_currency' => $data['base_currency'],
             'wallets' => array_map(fn (array $wallet): array => [
@@ -43,6 +45,14 @@ class DesktopWidgetController
             ], $data['wallets']),
             'wallet_totals' => $data['wallet_totals'],
             'current_month' => $data['current_month']['totals'],
-        ]])->header('Cache-Control', 'no-store');
+        ]];
+
+        if ($request->query('format') === 'text') {
+            return response(json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), 200, [
+                'Content-Type' => 'text/plain; charset=UTF-8', 'Cache-Control' => 'no-store',
+            ]);
+        }
+
+        return response()->json($payload)->header('Cache-Control', 'no-store');
     }
 }
