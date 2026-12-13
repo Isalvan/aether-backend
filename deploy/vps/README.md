@@ -5,7 +5,7 @@ la llave de despliegue solo puede ejecutar `/opt/aether/vps/deploy-hook`.
 
 | Qué | Cuándo | Cómo |
 | --- | --- | --- |
-| Backend (`api.aetherhub.es`) | push a `main` con la CI en verde | `.github/workflows/deploy.yml` → `deploy-hook backend <sha>` → `deploy-backend` |
+| Backend (`api.aetherhub.es`) | push a `main` con la CI en verde | `.github/workflows/deploy.yml` construye las imágenes → `deploy-hook backend <sha>` (código + `docker save`) → `deploy-backend` |
 | Flowt, Zenith, Hub | push a la rama `vps` de cada repo | `site-workflow.yml` (copiado en esa rama) → `deploy-hook site <sitio> <sha>` → `deploy-site` |
 
 Los fronts se publican desde la rama `vps` porque sus cambios del backend viven en
@@ -16,7 +16,7 @@ Para publicar una rama de trabajo: fusionarla en `vps` y hacer push.
 
 1. Copia cifrada de PostgreSQL (`backup.sh`). Si falla, no despliega.
 2. Sincroniza el código en `/opt/aether/backend` (conserva `.env*`).
-3. Construye las imágenes con la etiqueta del commit mientras sigue corriendo la versión actual.
+3. Carga las imágenes (app, caddy, backup) que GitHub Actions construyó y envió en el paquete (`docker load`). **El VPS no construye nada**: compilar allí lo dejaba sin memoria.
 4. `migrate --force` con la imagen nueva. Las migraciones deben ser compatibles con la versión anterior.
 5. `up -d` y comprueba `/api/v1/health`. Si falla, vuelve a la imagen anterior (las migraciones no se deshacen).
 

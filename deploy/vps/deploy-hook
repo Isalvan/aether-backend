@@ -20,6 +20,8 @@ AETHER_ROOT="${AETHER_ROOT:-/opt/aether}"
 VPS_DIR="${AETHER_ROOT}/vps"
 LOCK_FILE="${VPS_DIR}/deploy.lock"
 MAX_BYTES=$((300 * 1024 * 1024))
+# El paquete del backend lleva las imágenes ya construidas (docker save).
+MAX_BACKEND_BYTES=$((2 * 1024 * 1024 * 1024))
 
 log() { printf '[deploy %s] %s\n' "$(date -u +%H:%M:%S)" "$*" >&2; }
 die() { log "ERROR: $*"; exit 1; }
@@ -33,12 +35,12 @@ flock -w 900 9 || die "otro despliegue lleva más de 15 minutos en marcha"
 
 receive_package() {
   # Guarda la entrada estándar en un fichero, con tope de tamaño.
-  local target="$1"
-  head -c "$((MAX_BYTES + 1))" > "$target"
+  local target="$1" max="${2:-$MAX_BYTES}"
+  head -c "$((max + 1))" > "$target"
   local size
   size=$(stat -c %s "$target")
   [ "$size" -gt 0 ] || die "paquete vacío"
-  [ "$size" -le "$MAX_BYTES" ] || die "paquete demasiado grande"
+  [ "$size" -le "$max" ] || die "paquete demasiado grande"
   gzip -t "$target" || die "el paquete no es un tar.gz válido"
   # Sin rutas absolutas ni '..' dentro del paquete.
   if tar -tzf "$target" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
@@ -52,7 +54,7 @@ case "$ACTION" in
     [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || die "sha no válido"
     PKG="$(mktemp "${VPS_DIR}/backend-XXXXXX.tar.gz")"
     trap 'rm -f "$PKG"' EXIT
-    receive_package "$PKG"
+    receive_package "$PKG" "$MAX_BACKEND_BYTES"
     "${VPS_DIR}/deploy-backend" "$SHA" "$PKG"
     ;;
   site)

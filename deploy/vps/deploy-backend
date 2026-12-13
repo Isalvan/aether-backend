@@ -4,7 +4,8 @@
 # ==============================================================================
 # 1. Copia de seguridad cifrada de PostgreSQL (si falla, no se despliega).
 # 2. Sustituye el código de /opt/aether/backend (conserva .env* y lo no versionado).
-# 3. Construye las imágenes con la etiqueta del commit; lo que corre sigue en marcha.
+# 3. Carga las imágenes que construyó GitHub Actions (docker load). El VPS no
+#    construye nada: compilar aquí lo dejaba sin memoria. Lo que corre sigue en marcha.
 # 4. Migra con la imagen nueva (las migraciones deben ser compatibles con la versión anterior).
 # 5. Recrea los contenedores y comprueba la salud. Si falla, vuelve a la imagen anterior.
 #
@@ -53,7 +54,9 @@ log "copia de seguridad previa de PostgreSQL"
 STAGE="$(mktemp -d "${VPS_DIR}/stage-XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 tar -xzf "$PKG" -C "$STAGE"
-[ -f "$STAGE/compose.prod.yml" ] || die "el paquete no parece aether-backend"
+# Paquete: src/ (git archive) + images.tar (docker save de app, caddy y backup).
+[ -f "$STAGE/src/compose.prod.yml" ] || die "el paquete no parece aether-backend"
+[ -f "$STAGE/images.tar" ] || die "el paquete no trae las imágenes construidas"
 
 log "sincronizando código en ${APP_DIR}"
 # Lo que se borre o sustituya queda en releases/<fecha> por si acaso.
@@ -62,14 +65,18 @@ rsync -a --delete --backup --backup-dir="${AETHER_ROOT}/releases/$(date -u +%Y%m
   --exclude '/.deployed-commit' \
   --exclude '/storage/app/private/' \
   --exclude '/storage/logs/' \
-  "$STAGE/" "$APP_DIR/"
+  "$STAGE/src/" "$APP_DIR/"
 echo "$SHA" > "$APP_DIR/.deployed-commit"
 
 export AETHER_VERSION="$NEW_VERSION"
 
-# 3. Construir sin parar nada.
-log "construyendo imágenes ${NEW_VERSION}"
-"$DC" build >&2
+# 3. Cargar las imágenes construidas en GitHub, sin parar nada.
+log "cargando imágenes ${NEW_VERSION}"
+docker load -i "$STAGE/images.tar" >&2
+rm -f "$STAGE/images.tar"
+for repo in aether-backend aether-caddy aether-backup; do
+  docker image inspect "${repo}:${NEW_VERSION}" >/dev/null 2>&1 || die "falta la imagen ${repo}:${NEW_VERSION}"
+done
 
 # 4. Migraciones con la imagen nueva antes de cambiar los contenedores.
 log "aplicando migraciones"
@@ -78,7 +85,7 @@ log "aplicando migraciones"
 
 # 5. Recrear contenedores y comprobar salud (status ok y la versión esperada).
 log "recreando contenedores"
-"$DC" up -d "${SERVICES[@]}" >&2
+"$DC" up -d --no-build "${SERVICES[@]}" >&2
 
 healthy() {
   local i body
@@ -99,7 +106,7 @@ if ! healthy; then
   if [ -n "$PREV_VERSION" ]; then
     export AETHER_VERSION="$PREV_VERSION"
     log "volviendo a ${PREV_VERSION} (las migraciones aplicadas NO se deshacen)"
-    "$DC" up -d "${SERVICES[@]}" >&2 || true
+    "$DC" up -d --no-build "${SERVICES[@]}" >&2 || true
     healthy || log "la versión anterior tampoco responde: revisar a mano"
   fi
   die "despliegue de ${NEW_VERSION} fallido"
