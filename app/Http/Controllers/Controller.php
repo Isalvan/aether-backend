@@ -20,6 +20,12 @@ use OpenApi\Attributes as OA;
     in: 'cookie',
     description: 'Cookie de sesión de primera parte gestionada por Laravel Sanctum. Su nombre efectivo se configura mediante SESSION_COOKIE (por defecto aetherbackend-session derivado de APP_NAME).'
 )]
+#[OA\SecurityScheme(
+    securityScheme: 'bearerToken',
+    type: 'http',
+    scheme: 'bearer',
+    description: 'Token personal MCP de una aplicación. Solo sirve en /mcp/* y /widget/*; el resto de la API lo ignora.'
+)]
 abstract class Controller
 {
     //

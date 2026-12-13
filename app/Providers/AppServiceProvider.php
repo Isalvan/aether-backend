@@ -49,10 +49,10 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(30)->by($request->ip());
         });
 
-        // Los tokens personales solo existen para los servidores MCP: en el resto de la API
-        // se ignoran y solo vale la sesión del frontend.
+        // Los tokens personales solo existen para los servidores MCP y los widgets de escritorio:
+        // en el resto de la API se ignoran y solo vale la sesión del frontend.
         Sanctum::getAccessTokenFromRequestUsing(
-            fn (Request $request): ?string => $request->is('mcp/*') ? $request->bearerToken() : null,
+            fn (Request $request): ?string => $request->is('mcp/*', 'widget/*') ? $request->bearerToken() : null,
         );
     }
 }
