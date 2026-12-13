@@ -1,11 +1,12 @@
 <?php
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\PersonalAccessToken;
 
 uses(RefreshDatabase::class);
 
-function widgetGet(string $token): Illuminate\Testing\TestResponse
+function widgetGet(string $token): TestResponse
 {
     app('auth')->forgetGuards();
 

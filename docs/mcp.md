@@ -52,9 +52,13 @@ Igual que en los Workers: el cliente se registra solo y el usuario aprueba la co
 
 Las aplicaciones conectadas se listan con `GET /api/v1/account/mcp-connections` (`?application=zenith` para filtrar) y se desconectan con `DELETE /api/v1/account/mcp-connections/{id}`. Un código usado dos veces, o un token de renovación antiguo usado después de rotar, termina la conexión.
 
+## Widgets de escritorio
+
+`GET /widget/flowt/summary` devuelve las carteras activas con su saldo (`balance_minor`), los totales por divisa y los totales del mes en curso, sin identificadores. Se usa con un token MCP de Flowt de solo lectura en `Authorization: Bearer <token>` y nunca con la cookie de sesión. Admite CORS desde cualquier origen y sin credenciales (`Access-Control-Allow-Origin: *`), porque lo llaman webviews de escritorio como la barra de Seelen UI (origen `http://tauri.localhost`); la petición previa `OPTIONS` se responde sin token. Comparte el límite de 120 llamadas por minuto y cuenta con los servidores MCP.
+
 ## Seguridad
 
-- Los tokens no sirven en el resto de la API, y el servidor MCP no acepta la cookie de sesión.
+- Los tokens no sirven en el resto de la API (solo en `/mcp/*` y `/widget/*`), y ni el servidor MCP ni los widgets aceptan la cookie de sesión.
 - Sin permiso de escritura, las herramientas que cambian datos ni siquiera aparecen.
 - Las herramientas usan los mismos controladores que la API: mismo filtrado por cuenta y mismas validaciones.
 - Límite de 120 llamadas por minuto y cuenta.
