@@ -1,0 +1,63 @@
+# Plantilla del workflow de los fronts (Flowt, Zenith, Hub). Va en la rama `vps`
+# de cada repo como .github/workflows/deploy-vps.yml; NUNCA en main.
+# Cambiar SITE, el directorio de salida y las variables VITE_* de cada front.
+name: Desplegar en el VPS
+
+on:
+  push:
+    branches: [vps]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-vps-site
+  cancel-in-progress: false
+
+env:
+  SITE: flowt   # hub | flowt | zenith
+
+jobs:
+  desplegar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test --if-present
+      - run: npm run build
+        env:
+          # Valores públicos (acaban en el bundle).
+          VITE_API_BASE_URL: https://api.aetherhub.es
+          VITE_REVERB_HOST: api.aetherhub.es
+          VITE_REVERB_PORT: '443'
+          VITE_REVERB_SCHEME: https
+          VITE_REVERB_APP_KEY: ${{ vars.VITE_REVERB_APP_KEY }}
+          VITE_AETHER_HUB_URL: https://aetherhub.es
+          # Flowt: VITE_DATA_BACKEND=api y VITE_FIREBASE_*; Zenith: VITE_DATA_SOURCE=api.
+      - name: Configurar SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Subir el build
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          tar -czf - -C dist . \
+            | ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+                "$VPS_USER@$VPS_HOST" "site $SITE $GITHUB_SHA"
+      - if: always()
+        run: rm -f ~/.ssh/deploy_key
