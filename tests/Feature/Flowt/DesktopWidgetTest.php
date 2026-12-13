@@ -29,6 +29,17 @@ it('devuelve las carteras activas propias con su saldo y cabeceras CORS', functi
         ->and($response->json('data.wallets.0'))->not->toHaveKey('id');
 });
 
+it('con format=text devuelve el mismo JSON como texto plano para Seelen UI', function () {
+    $user = flowtUser();
+    flowtWallet($user, ['name' => 'Principal', 'wallet_type' => 'primary']);
+    $token = mcpToken($user);
+    app('auth')->forgetGuards();
+    $response = $this->withHeaders(['Authorization' => 'Bearer '.$token])->get('/widget/flowt/summary?format=text')->assertOk()
+        ->assertHeader('Access-Control-Allow-Origin', '*');
+    expect($response->headers->get('Content-Type'))->toStartWith('text/plain')
+        ->and(json_decode($response->getContent(), true)['data']['wallets'][0]['name'])->toBe('Principal');
+});
+
 it('responde a la petición previa de CORS sin pedir token', function () {
     $this->call('OPTIONS', '/widget/flowt/summary', server: ['HTTP_ORIGIN' => 'http://tauri.localhost', 'HTTP_ACCESS_CONTROL_REQUEST_METHOD' => 'GET'])
         ->assertNoContent()

@@ -54,7 +54,7 @@ Las aplicaciones conectadas se listan con `GET /api/v1/account/mcp-connections` 
 
 ## Widgets de escritorio
 
-`GET /widget/flowt/summary` devuelve las carteras activas con su saldo (`balance_minor`), los totales por divisa y los totales del mes en curso, sin identificadores. Se usa con un token MCP de Flowt de solo lectura en `Authorization: Bearer <token>` y nunca con la cookie de sesión. Admite CORS desde cualquier origen y sin credenciales (`Access-Control-Allow-Origin: *`), porque lo llaman webviews de escritorio como la barra de Seelen UI (origen `http://tauri.localhost`); la petición previa `OPTIONS` se responde sin token. Comparte el límite de 120 llamadas por minuto y cuenta con los servidores MCP.
+`GET /widget/flowt/summary` devuelve las carteras activas con su saldo (`balance_minor`), los totales por divisa y los totales del mes en curso, sin identificadores. Se usa con un token MCP de Flowt de solo lectura en `Authorization: Bearer <token>` y nunca con la cookie de sesión. Admite CORS desde cualquier origen y sin credenciales (`Access-Control-Allow-Origin: *`), porque lo llaman webviews de escritorio como la barra de Seelen UI (origen `http://tauri.localhost`); la petición previa `OPTIONS` se responde sin token. Con `?format=text` el mismo JSON sale como `text/plain`, porque Seelen UI 2.8.12 rompe los elementos de la barra cuyo `remoteData` devuelve `application/json` (issue 2008 de Seelen UI). Comparte el límite de 120 llamadas por minuto y cuenta con los servidores MCP.
 
 ## Seguridad
 
