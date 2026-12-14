@@ -119,7 +119,7 @@ echo "$(date -u +%FT%TZ) ${SHA}" >> "${VPS_DIR}/backend.history"
 for repo in aether-backend aether-caddy aether-backup; do
   docker image ls "$repo" --format '{{.CreatedAt}}\t{{.Tag}}' \
     | sort -r | tail -n "+$((KEEP_IMAGES + 1))" | cut -f2 \
-    | grep -v -x -e latest -e "$NEW_VERSION" -e "${PREV_VERSION:-none}" \
+    | { grep -v -x -e latest -e "$NEW_VERSION" -e "${PREV_VERSION:-none}" || true; } \
     | while read -r tag; do docker image rm "${repo}:${tag}" >/dev/null 2>&1 || true; done
 done
 docker image prune -f >/dev/null 2>&1 || true
