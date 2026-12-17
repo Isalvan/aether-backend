@@ -2,7 +2,9 @@
 
 namespace Zenith\Workouts\Http;
 
+use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Zenith\Shared\Http\Validation;
 
 class ValidateWorkoutDocument
@@ -65,10 +67,50 @@ class ValidateWorkoutDocument
             $rules['routine_id'] = ['sometimes', 'nullable', 'uuid'];
             $rules['client_id'] = self::clientId();
             // Fusión de la aplicación: los entrenos sustituidos se borran en la misma transacción.
+            // Admite UUID sueltos (clientes actuales) u objetos {id, version} para comprobar concurrencia.
+            $seenReplaces = [];
             $rules['replaces'] = ['sometimes', 'array', 'list', 'max:10'];
-            $rules['replaces.*'] = ['required', 'uuid', 'distinct:ignore_case'];
+            $rules['replaces.*'] = ['bail', 'required', static function (string $attribute, mixed $value, Closure $fail) use (&$seenReplaces): void {
+                if (is_string($value)) {
+                    if (! Str::isUuid($value)) {
+                        $fail('El campo :attribute debe ser un UUID válido.');
+
+                        return;
+                    }
+                    $id = strtolower($value);
+                } elseif (is_array($value) && ! array_is_list($value)) {
+                    $idValue = $value['id'] ?? null;
+                    $version = $value['version'] ?? null;
+                    if (! is_string($idValue) || ! Str::isUuid($idValue)) {
+                        $fail('El campo :attribute debe indicar un UUID válido en id.');
+
+                        return;
+                    }
+                    if (! is_int($version) || $version < 1) {
+                        $fail('El campo :attribute debe indicar una versión entera positiva en version.');
+
+                        return;
+                    }
+                    $id = strtolower($idValue);
+                } else {
+                    $fail('El campo :attribute debe ser un UUID o un objeto con id y version.');
+
+                    return;
+                }
+                if (isset($seenReplaces[$id])) {
+                    $fail('El campo :attribute no puede repetirse.');
+
+                    return;
+                }
+                $seenReplaces[$id] = true;
+            }];
         }
         $data = $request->validate($rules, [...Validation::messages(), 'date' => 'El campo :attribute debe ser una fecha-hora ISO 8601 válida.']);
+        if (isset($data['replaces'])) {
+            $data['replaces'] = array_map(static fn (mixed $item): array => is_array($item)
+                ? ['id' => strtolower((string) $item['id']), 'version' => (int) $item['version']]
+                : ['id' => strtolower((string) $item), 'version' => null], $data['replaces']);
+        }
         $data['exercises'] ??= [];
         foreach ($data['exercises'] as $ei => &$exercise) {
             foreach (['id', 'exercise_id'] as $field) {
