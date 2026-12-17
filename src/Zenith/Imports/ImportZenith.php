@@ -18,6 +18,7 @@ use Zenith\Compliance\Actions\EvaluateAffectedWeeks;
 use Zenith\Compliance\Actions\SnapshotWeeklyTarget;
 use Zenith\Exercises\Models\Exercise;
 use Zenith\Imports\Collections\ExercisesImporter;
+use Zenith\Imports\Collections\HealthDaysImporter;
 use Zenith\Imports\Collections\RoutinesImporter;
 use Zenith\Imports\Collections\SettingsImporter;
 use Zenith\Imports\Collections\StreakProtectionsImporter;
@@ -49,6 +50,7 @@ class ImportZenith
         private WorkoutsImporter $workouts,
         private WeightEntriesImporter $weights,
         private StreakProtectionsImporter $protections,
+        private HealthDaysImporter $healthDays,
         private RebuildPersonalBests $bests,
         private RecordAuditEntry $audit,
         private EvaluateAffectedWeeks $compliance,
@@ -101,6 +103,9 @@ class ImportZenith
             }
             if (is_array($export['collections']['push_devices'] ?? null)) {
                 $this->importPushDevices($context, $export['collections']['push_devices']);
+            }
+            if (is_array($export['collections']['health_days'] ?? null)) {
+                $this->healthDays->import($context, $export['collections']['health_days']);
             }
             if (is_array($export['collections']['achievements_seen'] ?? null)) {
                 $this->importSeen($context, $export['collections']['achievements_seen']);

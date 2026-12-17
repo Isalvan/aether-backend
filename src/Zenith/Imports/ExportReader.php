@@ -61,8 +61,8 @@ class ExportReader
             $data['collections'][$collection] = $documents;
         }
         // Opcionales (las exportaciones anteriores no las tienen): historial del plan (un documento por lunes de entrada
-        // en vigor) y dispositivos con notificaciones push.
-        foreach (['weekly_plan_versions', 'push_devices'] as $optional) {
+        // en vigor), dispositivos con notificaciones push y salud diaria de Health Connect (un documento por día).
+        foreach (['weekly_plan_versions', 'push_devices', 'health_days'] as $optional) {
             if (! array_key_exists($optional, $data['collections'])) {
                 continue;
             }
