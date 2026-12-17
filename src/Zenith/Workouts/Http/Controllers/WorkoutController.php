@@ -10,6 +10,7 @@ use Platform\Identity\Models\User;
 use Platform\System\Http\Pagination;
 use Zenith\Shared\Http\HandlesZenithExceptions;
 use Zenith\Shared\Http\Validation;
+use Zenith\Shared\Support\ClientKey;
 use Zenith\Workouts\Actions\CancelWorkout;
 use Zenith\Workouts\Actions\CompleteWorkout;
 use Zenith\Workouts\Actions\DeleteWorkout;
@@ -248,6 +249,7 @@ class WorkoutController
             $rules['version'] = ['required', Validation::integer(), 'integer', 'min:1'];
         } else {
             $rules['client_id'] = ValidateWorkoutDocument::clientId();
+            $rules['id'] = ClientKey::rule();
         }
 
         return $request->validate($rules, Validation::messages());

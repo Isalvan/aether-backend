@@ -16,6 +16,7 @@ use Zenith\Exercises\Actions\UpdateExercise;
 use Zenith\Exercises\Models\Exercise;
 use Zenith\Shared\Http\HandlesZenithExceptions;
 use Zenith\Shared\Http\Validation;
+use Zenith\Shared\Support\ClientKey;
 
 #[OA\Tag(name: 'Zenith ejercicios')]
 class ExerciseController
@@ -106,6 +107,9 @@ class ExerciseController
         ];
         if ($partial) {
             $rules['is_active'] = ['sometimes', 'boolean'];
+        } else {
+            // Id generado en la app: el ejercicio propio tiene el mismo id en el dispositivo y en el backend.
+            $rules['id'] = ClientKey::rule();
         }
         $data = $request->validate([...$rules, ...Validation::rest()], Validation::messages());
         if (array_key_exists('rest', $data)) {

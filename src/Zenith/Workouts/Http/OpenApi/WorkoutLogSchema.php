@@ -8,6 +8,7 @@ use OpenApi\Attributes as OA;
     schema: 'ZenithWorkoutLog', type: 'object',
     required: ['name', 'exercises', 'started_at', 'completed_at'],
     properties: [
+        new OA\Property(property: 'id', type: 'string', format: 'uuid', description: 'Opcional: id generado en la app. Reintentar con el mismo id devuelve lo ya creado; un id de otra cuenta o borrado responde 409.'),
         new OA\Property(property: 'name', type: 'string', minLength: 1, maxLength: 200),
         new OA\Property(property: 'notes', type: 'string', nullable: true, maxLength: 5000),
         new OA\Property(property: 'started_at', type: 'string', format: 'date-time'),

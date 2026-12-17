@@ -2,9 +2,11 @@
 
 namespace Zenith\Workouts\Actions;
 
+use Illuminate\Support\Facades\DB;
 use Zenith\Routines\Models\Routine;
 use Zenith\Settings\Actions\GetSettings;
 use Zenith\Shared\Exceptions\ZenithException;
+use Zenith\Shared\Support\ClientKey;
 use Zenith\Workouts\Models\Workout;
 
 class CreateWorkoutHeader
@@ -24,8 +26,18 @@ class CreateWorkoutHeader
     /** La sesión ya registrada con ese identificador del cliente, para responder a un reintento sin duplicarla.
      * Caller holds the account lock in a transaction.
      */
-    public function existing(string $userId, ?string $clientId): ?Workout
+    public function existing(string $userId, ?string $clientId, ?string $id = null): ?Workout
     {
+        if ($id !== null) {
+            // Un id de una sesión ya borrada no se reutiliza: la app la daría por recuperada.
+            if (DB::table('zenith_workout_deletions')->where('workout_id', $id)->exists()) {
+                throw new ZenithException('Esa sesión se borró y su identificador no se puede reutilizar.', 409);
+            }
+            $found = ClientKey::existing(Workout::class, 'user_id', $userId, $id);
+            if ($found !== null) {
+                return $found->load(Workout::RELATIONS);
+            }
+        }
         if ($clientId === null || $clientId === '') {
             return null;
         }
@@ -39,6 +51,10 @@ class CreateWorkoutHeader
         $routine = $this->routine($userId, $data['routine_id'] ?? null);
         $workout = new Workout(['name' => $data['name'] ?? $routine->name ?? 'Entrenamiento', 'notes' => $data['notes'] ?? null]);
         $workout->user_id = $userId;
+        $requested = ClientKey::requested($data);
+        if ($requested !== null) {
+            $workout->id = $requested;
+        }
         $workout->routine_id = $routine?->id;
         $routineName = isset($data['routine_name']) && $data['routine_name'] !== '' ? $data['routine_name'] : null;
         $workout->routine_name = $routineName ?? $routine?->name;

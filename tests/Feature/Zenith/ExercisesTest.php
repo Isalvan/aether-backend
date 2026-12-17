@@ -10,20 +10,21 @@ require_once __DIR__.'/Fixtures.php';
 
 uses(RefreshDatabase::class);
 
-it('seeds exactly 35 system exercises idempotently using UUIDv7', function () {
+it('seeds the 35 original and 384 illustrated system exercises idempotently using UUIDv7', function () {
     $migration = require database_path('migrations/2026_10_14_100001_seed_zenith_system_exercises.php');
     $migration->up();
     loginZenith($this, zenithUser());
-    $this->getJson('/api/v1/zenith/exercises?scope=system')->assertOk()->assertJsonCount(35, 'data');
-    expect(Exercise::query()->whereNull('owner_user_id')->count())->toBe(35);
+    $this->getJson('/api/v1/zenith/exercises?scope=system&per_page=500')->assertOk()->assertJsonCount(419, 'data');
+    expect(Exercise::query()->whereNull('owner_user_id')->count())->toBe(419);
     foreach (Exercise::query()->whereNull('owner_user_id')->get() as $exercise) {
         expect($exercise->id[14])->toBe('7')->and($exercise->system_key)->not->toBeNull();
     }
     expect(Exercise::query()->where('system_key', 'cable-pulldown')->sole()->equipment_code)->toBe('machine');
     $migration->down();
-    expect(Exercise::query()->count())->toBe(0);
+    // Solo se van los 35 originales; la biblioteca ilustrada es otra migración.
+    expect(Exercise::query()->count())->toBe(384);
     $migration->up();
-    expect(Exercise::query()->count())->toBe(35);
+    expect(Exercise::query()->count())->toBe(419);
 });
 
 it('does not allow editing or deleting system exercises', function (string $method) {
@@ -91,7 +92,7 @@ it('counts archived exercises toward the configured limit and ignores protected 
     $fakeId = (string) Str::uuid7();
     $data = $this->postJson('/api/v1/zenith/exercises', [
         'name' => 'Propio', 'muscle_code' => 'core', 'equipment_code' => 'bodyweight',
-        'id' => $fakeId, 'user_id' => $fakeId, 'owner_user_id' => $fakeId, 'system_key' => 'forged',
+        'user_id' => $fakeId, 'owner_user_id' => $fakeId, 'system_key' => 'forged',
         'version' => 9, 'is_active' => false, 'normalized_name' => 'FORGED',
         'created_at' => '1900-01-01', 'updated_at' => '1900-01-01', 'deleted_at' => '1900-01-01',
     ])->assertCreated()->assertJsonPath('data.system_key', null)->assertJsonPath('data.is_active', true)->assertJsonMissingPath('data.owner_user_id')->json('data');

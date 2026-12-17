@@ -97,13 +97,13 @@ it('registra y edita cardio con los tipos de la app', function () {
 });
 
 it('gestiona rutinas, ejercicios propios y el catálogo', function () {
-    [$created, $exercise] = zenithCall($this->write, 'create_custom_exercise', ['name' => 'Remo Meadows', 'muscle' => 'ESPALDA', 'type' => 'BARRA', 'requestId' => 'ejercicio-01']);
-    expect($created)->toStartWith('Ejercicio creado: <user_data>REMO MEADOWS</user_data>')->and($exercise['exercise']['exerciseDocId'])->toBeString();
-    expect(mcpTool($this->write, 'create_custom_exercise', ['name' => 'remo  meadows', 'muscle' => 'ESPALDA', 'type' => 'BARRA'], 'zenith')->json('result.content.0.text'))
+    [$created, $exercise] = zenithCall($this->write, 'create_custom_exercise', ['name' => 'Remo Kroc Prueba', 'muscle' => 'ESPALDA', 'type' => 'BARRA', 'requestId' => 'ejercicio-01']);
+    expect($created)->toStartWith('Ejercicio creado: <user_data>REMO KROC PRUEBA</user_data>')->and($exercise['exercise']['exerciseDocId'])->toBeString();
+    expect(mcpTool($this->write, 'create_custom_exercise', ['name' => 'remo  kroc prueba', 'muscle' => 'ESPALDA', 'type' => 'BARRA'], 'zenith')->json('result.content.0.text'))
         ->toBe('Ya existe un ejercicio con ese nombre.');
     expect(mcpTool($this->write, 'update_custom_exercise', ['exerciseDocId' => 'bench-press', 'name' => 'X'], 'zenith')->json('result.content.0.text'))->toContain('Los ejercicios base no se pueden editar');
     zenithCall($this->write, 'update_custom_exercise', ['exerciseDocId' => $exercise['exercise']['exerciseDocId'], 'type' => 'MANCUERNA']);
-    [$catalog, $found] = zenithCall($this->read, 'get_exercise_catalog', ['search' => 'meadows']);
+    [$catalog, $found] = zenithCall($this->read, 'get_exercise_catalog', ['search' => 'kroc prueba']);
     expect($found['total'])->toBe(1)->and($catalog)->toContain('[Personalizado]; exerciseDocId: <user_data>'.$exercise['exercise']['exerciseDocId'].'</user_data>')
         ->and($found['exercises'][0]['type'])->toBe('MANCUERNA');
     expect(zenithCall($this->read, 'get_exercise_catalog', ['category' => 'pecho'])[1]['exercises'][0]['muscle'])->toBe('PECHO');
@@ -111,7 +111,7 @@ it('gestiona rutinas, ejercicios propios y el catálogo', function () {
     [$text, $routine] = zenithCall($this->write, 'create_routine', ['requestId' => 'rutina-0001', 'name' => 'Torso', 'exercises' => [
         ['exerciseId' => 'bench-press', 'name' => 'PRESS DE BANCA', 'alternatives' => [['exerciseId' => 'flat-db-press', 'name' => 'PRESS PLANO MANCUERNAS']],
             'sets' => [['reps' => '8-10', 'targetRpe' => 8], ['reps' => 8, 'setKind' => 'dropset', 'drops' => [['reps' => 6]]]]],
-        ['name' => 'REMO MEADOWS', 'muscle' => 'ESPALDA', 'type' => 'MANCUERNA', 'sets' => [['reps' => 12]]],
+        ['name' => 'REMO KROC PRUEBA', 'muscle' => 'ESPALDA', 'type' => 'MANCUERNA', 'sets' => [['reps' => 12]]],
     ]]);
     $id = $routine['routine']['id'];
     expect($text)->toBe("✅ Rutina '<user_data>Torso</user_data>' creada exitosamente con ID [".$id.'] y 2 ejercicios.');

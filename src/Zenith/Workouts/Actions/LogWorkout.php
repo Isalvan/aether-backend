@@ -8,6 +8,7 @@ use Platform\Identity\Models\User;
 use Zenith\Compliance\Actions\EvaluateAffectedWeeks;
 use Zenith\PersonalBests\Actions\RebuildPersonalBests;
 use Zenith\Shared\Exceptions\ZenithException;
+use Zenith\Shared\Support\ClientKey;
 use Zenith\Workouts\Exceptions\WorkoutVersionConflict;
 use Zenith\Workouts\Models\Workout;
 
@@ -20,7 +21,7 @@ class LogWorkout
     {
         return DB::transaction(function () use ($user, $data): Workout {
             User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
-            $existing = $this->header->existing($user->id, $data['client_id'] ?? null);
+            $existing = $this->header->existing($user->id, $data['client_id'] ?? null, ClientKey::requested($data));
             if ($existing !== null) {
                 return $existing;
             }

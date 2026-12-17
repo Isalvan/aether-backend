@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Zenith\Shared\Http\Validation;
+use Zenith\Shared\Support\ClientKey;
 
 class ValidateWorkoutDocument
 {
@@ -66,6 +67,8 @@ class ValidateWorkoutDocument
             $rules['completed_at'] = self::timestamp(true);
             $rules['routine_id'] = ['sometimes', 'nullable', 'uuid'];
             $rules['client_id'] = self::clientId();
+            // Id generado en la app: la sesión tiene el mismo id en el dispositivo y en el backend.
+            $rules['id'] = ClientKey::rule();
             // Fusión de la aplicación: los entrenos sustituidos se borran en la misma transacción.
             // Admite UUID sueltos (clientes actuales) u objetos {id, version} para comprobar concurrencia.
             $seenReplaces = [];
