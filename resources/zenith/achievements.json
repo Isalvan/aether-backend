@@ -53,597 +53,548 @@
   ],
   "achievements": [
     {
-      "id": "disciplina_de_acero",
-      "family": "constancia",
-      "icon": "Shield",
-      "name": "Disciplina de Acero",
-      "description": "Total de sesiones de entrenamiento (fuerza o cardio) completadas en tu trayectoria en ZenithFit.",
-      "thresholds": [
-        25,
-        75,
-        150,
-        300
-      ],
-      "unit": "sesiones"
-    },
-    {
-      "id": "fuego_semanal",
-      "family": "constancia",
-      "icon": "Flame",
-      "name": "Fuego Semanal",
-      "description": "Racha histórica de semanas consecutivas cumpliendo el plan de entrenamiento.",
-      "thresholds": [
-        4,
-        12,
-        26,
-        52
-      ],
-      "unit": "semanas"
-    },
-    {
-      "id": "arquitecto_del_habito",
+      "id": "discipline",
       "family": "constancia",
       "icon": "CalendarCheck",
-      "name": "Arquitecto del Hábito",
-      "description": "Semanas acumuladas cumpliendo o superando el número exacto de sesiones fijadas en tu plan semanal.",
+      "name": "Día a día",
+      "description": "Sesiones completadas de fuerza o cardio.",
       "thresholds": [
+        1,
         10,
-        25,
-        50,
+        40,
         100
       ],
-      "unit": "semanas"
+      "unit": "sesiones",
+      "decimals": 0
     },
     {
-      "id": "madrugon_espartano",
+      "id": "fire",
+      "family": "constancia",
+      "icon": "Flame",
+      "name": "En racha",
+      "description": "Mejor racha de semanas consecutivas cumpliendo la meta semanal.",
+      "thresholds": [
+        1,
+        4,
+        12,
+        26
+      ],
+      "unit": "semanas",
+      "decimals": 0
+    },
+    {
+      "id": "architect",
+      "family": "constancia",
+      "icon": "LayoutGrid",
+      "name": "Semana completa",
+      "description": "Semanas en las que igualas o superas las sesiones del plan.",
+      "thresholds": [
+        2,
+        8,
+        20,
+        52
+      ],
+      "unit": "semanas",
+      "decimals": 0
+    },
+    {
+      "id": "dawn",
       "family": "constancia",
       "icon": "Sunrise",
-      "name": "Madrugón Espartano",
-      "description": "Sesiones de entrenamiento iniciadas y registradas a primera hora de la mañana (antes de las 08:30).",
+      "name": "Antes del desayuno",
+      "description": "Sesiones iniciadas antes de las 08:30.",
       "thresholds": [
         5,
         20,
         50,
         100
       ],
-      "unit": "sesiones"
+      "unit": "sesiones",
+      "decimals": 0
     },
     {
-      "id": "bascula_implacable",
+      "id": "scale",
       "family": "constancia",
       "icon": "Scale",
-      "name": "Báscula Implacable",
-      "description": "Racha de días consecutivos registrando tu peso corporal en ZenithFit.",
+      "name": "Seguimiento de peso",
+      "description": "Días consecutivos registrando el peso.",
       "thresholds": [
         7,
         30,
         90,
         180
       ],
-      "unit": "días"
+      "unit": "días",
+      "decimals": 0
     },
     {
-      "id": "maestro_de_la_descarga",
+      "id": "deload",
       "family": "constancia",
       "icon": "BatteryCharging",
-      "name": "Maestro de la Descarga",
-      "description": "Semanas de descarga del plan cumpliendo la cuota reducida.",
+      "name": "Bajar el ritmo",
+      "description": "Semanas de descarga cumpliendo la cuota reducida (mitad del plan).",
       "thresholds": [
         1,
         3,
         6,
         12
       ],
-      "unit": "semanas"
+      "unit": "semanas",
+      "decimals": 0
     },
     {
-      "id": "escudo_tactico",
+      "id": "shield",
       "family": "constancia",
       "icon": "ShieldCheck",
-      "name": "Escudo Táctico",
-      "description": "Días del plan cubiertos con una protección justificada (enfermedad, vacaciones, lesión…).",
+      "name": "Pausa prevista",
+      "description": "Días del plan cubiertos con una protección justificada.",
       "thresholds": [
         2,
         6,
         12,
         24
       ],
-      "unit": "días"
+      "unit": "días",
+      "decimals": 0
     },
     {
-      "id": "trono_de_banca",
+      "id": "bench",
       "family": "fuerza",
-      "icon": "Crown",
-      "name": "Trono de Banca",
-      "description": "Carga máxima levantada en Press de Banca plano con barra en serie efectiva.",
+      "icon": "Dumbbell",
+      "name": "Press de banca",
+      "description": "Carga máxima en press de banca con barra, serie efectiva.",
       "thresholds": [
-        70,
-        90,
-        110,
-        130
-      ],
-      "unit": "kg"
-    },
-    {
-      "id": "pilar_de_la_tierra",
-      "family": "fuerza",
-      "icon": "Mountain",
-      "name": "Pilar de la Tierra",
-      "description": "Carga máxima levantada en Sentadilla trasera o delantera con barra en serie efectiva.",
-      "thresholds": [
-        90,
-        120,
-        150,
-        180
-      ],
-      "unit": "kg"
-    },
-    {
-      "id": "levantamiento_ancestral",
-      "family": "fuerza",
-      "icon": "Weight",
-      "name": "Levantamiento Ancestral",
-      "description": "Carga máxima levantada en Peso Muerto (convencional, sumo o rumano) en serie efectiva.",
-      "thresholds": [
-        110,
-        140,
-        180,
-        220
-      ],
-      "unit": "kg"
-    },
-    {
-      "id": "boveda_celeste",
-      "family": "fuerza",
-      "icon": "ArrowUpToLine",
-      "name": "Bóveda Celeste",
-      "description": "Carga máxima en Press Militar de pie con barra (Overhead Press).",
-      "thresholds": [
-        45,
+        20,
+        40,
         60,
-        75,
-        90
+        85
       ],
-      "unit": "kg"
+      "unit": "kg",
+      "decimals": 1
     },
     {
-      "id": "gravedad_cero",
+      "id": "squat",
       "family": "fuerza",
-      "icon": "Orbit",
-      "name": "Gravedad Cero",
-      "description": "Rendimiento en dominadas en una sola serie (repeticiones con peso corporal o lastre máximo añadido).",
-      "composite": true,
+      "icon": "Dumbbell",
+      "name": "Sentadilla",
+      "description": "Carga máxima en sentadilla con barra, serie efectiva.",
       "thresholds": [
-        1,
-        2,
-        3,
-        4
-      ],
-      "subs": [
-        {
-          "key": "reps",
-          "label": "Reps corporales",
-          "unit": "reps",
-          "thresholds": [
-            8,
-            15,
-            20,
-            25
-          ]
-        },
-        {
-          "key": "lastre",
-          "label": "Lastre",
-          "unit": "kg",
-          "thresholds": [
-            10,
-            20,
-            35,
-            50
-          ]
-        }
-      ],
-      "levelLabels": [
-        "8 reps o +10 kg",
-        "15 reps o +20 kg",
-        "20 reps o +35 kg",
-        "25 reps o +50 kg"
-      ]
-    },
-    {
-      "id": "traccion_pesada",
-      "family": "fuerza",
-      "icon": "Anchor",
-      "name": "Tracción Pesada",
-      "description": "Carga máxima levantada en Remo con Barra (Pendlay o 45°) en serie efectiva (3 reps o más).",
-      "thresholds": [
-        60,
+        30,
+        55,
         80,
-        100,
-        120
+        110
       ],
-      "unit": "kg"
+      "unit": "kg",
+      "decimals": 1
     },
     {
-      "id": "bastion_de_fondos",
+      "id": "deadlift",
       "family": "fuerza",
-      "icon": "Castle",
-      "name": "Bastión de Fondos",
-      "description": "Fondos en paralelas en una sola serie efectiva (repeticiones corporales o lastre añadido).",
-      "composite": true,
+      "icon": "Dumbbell",
+      "name": "Peso muerto",
+      "description": "Carga máxima en peso muerto (convencional, sumo o rumano).",
+      "thresholds": [
+        40,
+        70,
+        100,
+        140
+      ],
+      "unit": "kg",
+      "decimals": 1
+    },
+    {
+      "id": "ohp",
+      "family": "fuerza",
+      "icon": "Dumbbell",
+      "name": "Press militar",
+      "description": "Carga máxima en press militar de pie con barra.",
+      "thresholds": [
+        10,
+        20,
+        35,
+        50
+      ],
+      "unit": "kg",
+      "decimals": 1
+    },
+    {
+      "id": "pullups",
+      "family": "fuerza",
+      "icon": "ArrowUp",
+      "name": "Gravedad Cero",
+      "description": "Dominadas en una serie: repeticiones o lastre añadido.",
       "thresholds": [
         1,
         2,
         3,
         4
       ],
-      "subs": [
-        {
-          "key": "reps",
-          "label": "Reps corporales",
-          "unit": "reps",
-          "thresholds": [
-            12,
-            20,
-            25,
-            30
-          ]
-        },
-        {
-          "key": "lastre",
-          "label": "Lastre",
-          "unit": "kg",
-          "thresholds": [
-            15,
-            30,
-            45,
-            60
-          ]
-        }
-      ],
+      "unit": null,
+      "composite": true,
       "levelLabels": [
-        "12 reps o +15 kg",
-        "20 reps o +30 kg",
-        "25 reps o +45 kg",
-        "30 reps o +60 kg"
+        "1 reps o +5 kg",
+        "4 reps o +10 kg",
+        "8 reps o +15 kg",
+        "12 reps o +25 kg"
       ]
     },
     {
-      "id": "leviatan_del_volumen",
-      "family": "volumen",
-      "icon": "Waves",
-      "name": "Leviatán del Volumen",
-      "description": "Volumen total (tonelaje) movido en una sola sesión de fuerza.",
+      "id": "row",
+      "family": "fuerza",
+      "icon": "Dumbbell",
+      "name": "Remo con barra",
+      "description": "Carga máxima en remo con barra, serie efectiva de 3 o más repeticiones.",
       "thresholds": [
-        5000,
-        10000,
-        18000,
-        28000
+        20,
+        35,
+        55,
+        75
       ],
-      "unit": "kg"
+      "unit": "kg",
+      "decimals": 1
     },
     {
-      "id": "forja_milenaria",
+      "id": "dips",
+      "family": "fuerza",
+      "icon": "ArrowDown",
+      "name": "Bastión de Fondos",
+      "description": "Fondos en paralelas en una serie efectiva: repeticiones o lastre.",
+      "thresholds": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "unit": null,
+      "composite": true,
+      "levelLabels": [
+        "2 reps o +5 kg",
+        "6 reps o +10 kg",
+        "10 reps o +20 kg",
+        "15 reps o +30 kg"
+      ]
+    },
+    {
+      "id": "leviathan",
+      "family": "volumen",
+      "icon": "Weight",
+      "name": "Volumen de sesión",
+      "description": "Tonelaje en una sola sesión de fuerza.",
+      "thresholds": [
+        2500,
+        4500,
+        7000,
+        10000
+      ],
+      "unit": "kg",
+      "decimals": 0
+    },
+    {
+      "id": "forge",
       "family": "volumen",
       "icon": "Hammer",
-      "name": "Forja Milenaria",
-      "description": "Total de series completadas a lo largo de toda tu historia de entrenamiento en ZenithFit.",
+      "name": "Serie a serie",
+      "description": "Series completadas en toda tu historia.",
       "thresholds": [
-        250,
-        1000,
-        3000,
-        7500
-      ],
-      "unit": "series"
-    },
-    {
-      "id": "tonelaje_titanico",
-      "family": "volumen",
-      "icon": "Boxes",
-      "name": "Tonelaje Titánico",
-      "description": "Volumen total acumulado de por vida en ZenithFit (en toneladas métricas).",
-      "thresholds": [
-        100000,
-        500000,
-        1500000,
-        3500000
-      ],
-      "unit": "t",
-      "divisor": 1000
-    },
-    {
-      "id": "semana_de_acero",
-      "family": "volumen",
-      "icon": "CalendarRange",
-      "name": "Semana de Acero",
-      "description": "Volumen total acumulado movido en una sola semana natural (lunes a domingo).",
-      "thresholds": [
-        25000,
-        45000,
-        70000,
-        100000
-      ],
-      "unit": "kg"
-    },
-    {
-      "id": "densidad_implacable",
-      "family": "volumen",
-      "icon": "Layers",
-      "name": "Densidad Implacable",
-      "description": "Completar una sesión de fuerza de alto volumen con un gran número de series completadas en el mismo entrenamiento.",
-      "thresholds": [
-        18,
-        24,
-        30,
-        36
-      ],
-      "unit": "series"
-    },
-    {
-      "id": "devorador_de_asfalto",
-      "family": "cardio",
-      "icon": "Route",
-      "name": "Devorador de Asfalto",
-      "description": "Distancia máxima recorrida en una sola sesión de cardio.",
-      "thresholds": [
-        5,
-        10,
-        21,
-        42
-      ],
-      "unit": "km"
-    },
-    {
-      "id": "resistencia_zenith",
-      "family": "cardio",
-      "icon": "Timer",
-      "name": "Resistencia Zenith",
-      "description": "Tiempo total acumulado en sesiones de cardio en tu historial.",
-      "thresholds": [
-        300,
-        1200,
-        3000,
-        6000
-      ],
-      "unit": "min"
-    },
-    {
-      "id": "combustion_activa",
-      "family": "cardio",
-      "icon": "FlameKindling",
-      "name": "Combustión Activa",
-      "description": "Calorías quemadas en una sola sesión de cardio.",
-      "thresholds": [
-        300,
-        600,
-        1000,
+        25,
+        150,
+        500,
         1500
       ],
-      "unit": "kcal"
+      "unit": "series",
+      "decimals": 0
     },
     {
-      "id": "cadencia_infinita",
+      "id": "tonnage",
+      "family": "volumen",
+      "icon": "Layers",
+      "name": "Volumen acumulado",
+      "description": "Volumen acumulado de por vida.",
+      "thresholds": [
+        10,
+        75,
+        250,
+        750
+      ],
+      "unit": "t",
+      "decimals": 1
+    },
+    {
+      "id": "steelweek",
+      "family": "volumen",
+      "icon": "CalendarRange",
+      "name": "Volumen semanal",
+      "description": "Volumen en una semana natural de lunes a domingo.",
+      "thresholds": [
+        5000,
+        12000,
+        20000,
+        30000
+      ],
+      "unit": "kg",
+      "decimals": 0
+    },
+    {
+      "id": "density",
+      "family": "volumen",
+      "icon": "Gauge",
+      "name": "Series en una sesión",
+      "description": "Series completadas en un mismo entrenamiento de fuerza.",
+      "thresholds": [
+        4,
+        8,
+        12,
+        16
+      ],
+      "unit": "series",
+      "decimals": 0
+    },
+    {
+      "id": "asphalt",
+      "family": "cardio",
+      "icon": "Route",
+      "name": "Kilómetros de ruta",
+      "description": "Distancia máxima en una sesión de cardio.",
+      "thresholds": [
+        1,
+        3,
+        5,
+        10
+      ],
+      "unit": "km",
+      "decimals": 1
+    },
+    {
+      "id": "endurance",
+      "family": "cardio",
+      "icon": "Timer",
+      "name": "Minutos en movimiento",
+      "description": "Minutos acumulados de cardio.",
+      "thresholds": [
+        30,
+        180,
+        600,
+        1500
+      ],
+      "unit": "min",
+      "decimals": 0
+    },
+    {
+      "id": "combustion",
+      "family": "cardio",
+      "icon": "Zap",
+      "name": "Energía en movimiento",
+      "description": "Calorías en una sola sesión de cardio.",
+      "thresholds": [
+        75,
+        150,
+        300,
+        500
+      ],
+      "unit": "kcal",
+      "decimals": 0
+    },
+    {
+      "id": "cadence",
       "family": "cardio",
       "icon": "Footprints",
-      "name": "Cadencia Infinita",
-      "description": "Pasos totales acumulados en sesiones de cardio registradas.",
+      "name": "Paso a paso",
+      "description": "Pasos acumulados en sesiones de cardio.",
       "thresholds": [
-        50000,
-        200000,
-        500000,
-        1000000
+        5000,
+        25000,
+        100000,
+        300000
       ],
-      "unit": "pasos"
+      "unit": "pasos",
+      "decimals": 0
     },
     {
-      "id": "zona_aerobica_prolongada",
+      "id": "aerobic",
       "family": "cardio",
       "icon": "HeartPulse",
-      "name": "Zona Aeróbica Prolongada",
-      "description": "Sesión de cardio sostenida de larga duración con monitorización cardíaca real (110 bpm o más).",
+      "name": "Tiempo en zona",
+      "description": "Sesión de cardio más larga con pulso medio de 110 lpm o más.",
       "thresholds": [
-        45,
-        75,
-        105,
-        150
+        10,
+        20,
+        35,
+        60
       ],
-      "unit": "min"
+      "unit": "min",
+      "decimals": 0
     },
     {
-      "id": "cazador_de_records",
+      "id": "hunter",
       "family": "records",
-      "icon": "Target",
+      "icon": "Trophy",
       "name": "Cazador de Récords",
-      "description": "Total de récords personales superados a lo largo de tu trayectoria en cualquier ejercicio.",
+      "description": "Récords personales de máximo estimado superados.",
       "thresholds": [
+        1,
         5,
-        25,
-        75,
-        150
+        15,
+        40
       ],
-      "unit": "PRs"
+      "unit": "PR",
+      "decimals": 0
     },
     {
-      "id": "tormenta_de_prs",
+      "id": "storm",
       "family": "records",
       "icon": "CloudLightning",
-      "name": "Tormenta de PRs",
-      "description": "Batir múltiples marcas personales en una única sesión de entrenamiento.",
+      "name": "Día de marcas",
+      "description": "Récords batidos en una única sesión.",
       "thresholds": [
         2,
         3,
         4,
         5
       ],
-      "unit": "PRs"
+      "unit": "PR",
+      "decimals": 0
     },
     {
-      "id": "progresion_exponencial",
+      "id": "growth",
       "family": "records",
       "icon": "TrendingUp",
-      "name": "Progresión Exponencial",
-      "description": "Incrementar tu 1RM estimado en un ejercicio básico respecto a tu primera sesión registrada.",
+      "name": "Mejora personal",
+      "description": "Mejora del 1RM estimado en un básico frente a tu primera sesión.",
       "thresholds": [
-        15,
-        30,
-        50,
-        75
+        2,
+        5,
+        10,
+        20
       ],
-      "unit": "%"
+      "unit": "%",
+      "decimals": 1
     },
     {
-      "id": "fuerza_relativa_titan",
+      "id": "relative",
       "family": "records",
-      "icon": "Gauge",
-      "name": "Fuerza Relativa Titán",
-      "description": "Carga levantada en un ejercicio básico en proporción a tu peso corporal (peso levantado ÷ peso corporal).",
-      "composite": true,
+      "icon": "Scale",
+      "name": "Fuerza relativa",
+      "description": "Carga levantada ÷ peso corporal en un básico (basta uno).",
       "thresholds": [
         1,
         2,
         3,
         4
       ],
-      "subs": [
-        {
-          "key": "squat",
-          "label": "Sentadilla",
-          "unit": "×",
-          "thresholds": [
-            1.25,
-            1.5,
-            1.8,
-            2
-          ]
-        },
-        {
-          "key": "bench",
-          "label": "Banca",
-          "unit": "×",
-          "thresholds": [
-            1,
-            1.25,
-            1.5,
-            1.75
-          ]
-        },
-        {
-          "key": "deadlift",
-          "label": "Peso muerto",
-          "unit": "×",
-          "thresholds": [
-            1.5,
-            1.8,
-            2.2,
-            2.5
-          ]
-        }
-      ],
+      "unit": null,
+      "composite": true,
       "levelLabels": [
-        "Sentadilla 1.25× · Banca 1.0× · Peso muerto 1.5×",
-        "Sentadilla 1.5× · Banca 1.25× · Peso muerto 1.8×",
-        "Sentadilla 1.8× · Banca 1.5× · Peso muerto 2.2×",
-        "Sentadilla 2.0× · Banca 1.75× · Peso muerto 2.5×"
+        "Sentadilla 0,5× · Banca 0,3× · Peso muerto 0,6×",
+        "Sentadilla 0,75× · Banca 0,5× · Peso muerto 0,9×",
+        "Sentadilla 1× · Banca 0,75× · Peso muerto 1,2×",
+        "Sentadilla 1,4× · Banca 1× · Peso muerto 1,65×"
       ]
     },
     {
-      "id": "guardia_nocturna",
+      "id": "night",
       "family": "curiosos",
       "icon": "Moon",
       "name": "Guardia Nocturna",
-      "secret": true,
-      "description": "Entrenamientos de fuerza o cardio iniciados a altas horas de la noche (a partir de las 21:00).",
+      "description": "Sesiones iniciadas a partir de las 21:00.",
       "thresholds": [
         5,
         15,
         30,
         60
       ],
-      "unit": "sesiones"
+      "unit": "sesiones",
+      "decimals": 0,
+      "secret": true
     },
     {
-      "id": "guerrero_del_fin_de_semana",
+      "id": "weekend",
       "family": "curiosos",
-      "icon": "Swords",
+      "icon": "CalendarDays",
       "name": "Guerrero del Fin de Semana",
-      "description": "Entrenamientos completados durante el fin de semana (sábado o domingo).",
+      "description": "Sesiones completadas en sábado o domingo.",
       "thresholds": [
         5,
         15,
         35,
         70
       ],
-      "unit": "sesiones"
+      "unit": "sesiones",
+      "decimals": 0,
+      "secret": true
     },
     {
-      "id": "vacio_muscular",
+      "id": "effort",
       "family": "curiosos",
-      "icon": "ArrowDownWideNarrow",
-      "name": "Vacío Muscular",
-      "secret": true,
-      "description": "Serie llevada al límite absoluto mediante dropsets profundos con múltiples bajadas de carga consecutivas.",
-      "composite": true,
+      "icon": "Activity",
+      "name": "Con criterio",
+      "description": "Sesiones en las que anotaste el esfuerzo de al menos una serie efectiva.",
       "thresholds": [
         1,
-        2,
-        3,
-        4
+        5,
+        15,
+        40
       ],
-      "levelLabels": [
-        "Serie con 2 drops",
-        "Serie con 3 drops",
-        "Serie con 4 drops",
-        "10 series con 3+ drops"
-      ]
+      "unit": "sesiones",
+      "decimals": 0,
+      "secret": true
     },
     {
-      "id": "al_limite_del_fallo",
+      "id": "repeat",
       "family": "curiosos",
-      "icon": "Skull",
-      "name": "Al Límite del Fallo",
-      "description": "Series efectivas llevadas al fallo muscular absoluto (tipo F o RPE 10).",
+      "icon": "Repeat",
+      "name": "A tu medida",
+      "description": "Veces que has completado tu rutina más repetida.",
       "thresholds": [
-        10,
-        50,
-        150,
-        300
+        2,
+        5,
+        12,
+        25
       ],
-      "unit": "series"
+      "unit": "sesiones",
+      "decimals": 0,
+      "secret": true
     },
     {
-      "id": "sesion_relampago",
+      "id": "lightning",
       "family": "curiosos",
       "icon": "Zap",
-      "name": "Sesión Relámpago",
-      "secret": true,
-      "description": "Completar una sesión de fuerza con al menos 12 series efectivas en 45 minutos o menos.",
+      "name": "Un hueco en el día",
+      "description": "Sesiones de fuerza de hasta 45 minutos con al menos una serie efectiva.",
       "thresholds": [
         1,
         5,
         15,
         30
       ],
-      "unit": "sesiones"
+      "unit": "sesiones",
+      "decimals": 0,
+      "secret": true
     }
   ],
   "tree_branches": [
     {
-      "id": "titan",
-      "name": "Rama Titán",
+      "id": "fuerza",
+      "name": "Fuerza",
       "focus": "Fuerza y volumen",
       "icon": "Dumbbell"
     },
     {
-      "id": "centinela",
-      "name": "Rama Centinela",
+      "id": "constancia",
+      "name": "Constancia",
       "focus": "Constancia y disciplina",
       "icon": "ShieldHalf"
     },
     {
-      "id": "motor",
-      "name": "Rama Motor",
+      "id": "cardio",
+      "name": "Cardio",
       "focus": "Cardio y resistencia",
       "icon": "HeartPulse"
+    },
+    {
+      "id": "cima",
+      "name": "Cima",
+      "focus": "Dos ramas completas y cuatro logros de nivel IV",
+      "icon": "Mountain"
     }
   ],
   "themes": [
@@ -699,258 +650,53 @@
   "tree_nodes": [
     {
       "id": "T1",
-      "branch": "titan",
-      "name": "Iniciado del Hierro",
-      "requires": {
-        "all": [
-          [
-            "disciplina_de_acero",
-            1
-          ],
-          [
-            "leviatan_del_volumen",
-            1
-          ]
-        ]
-      },
-      "reward": {
-        "title": "Iniciado del Hierro",
-        "perks": [
-          "Tema visual «Obsidiana Cyan»"
-        ],
-        "theme": "obsidiana"
-      }
+      "branch": "fuerza",
+      "name": "Primeros pesos"
     },
     {
       "id": "T2",
-      "branch": "titan",
-      "name": "Forjador de Metales",
-      "requires": {
-        "after": "T1",
-        "all": [
-          [
-            "forja_milenaria",
-            2
-          ]
-        ],
-        "anyOf": {
-          "count": 2,
-          "level": 2,
-          "ids": [
-            "trono_de_banca",
-            "pilar_de_la_tierra",
-            "levantamiento_ancestral"
-          ]
-        }
-      },
-      "reward": {
-        "title": "Forjador de Metales",
-        "perks": [
-          "Badge metálico en la tarjeta de estadísticas"
-        ],
-        "perk": "metal_badge"
-      }
+      "branch": "fuerza",
+      "name": "Fuerza constante"
     },
     {
       "id": "T3",
-      "branch": "titan",
-      "name": "Coloso Zenith",
-      "requires": {
-        "after": "T2",
-        "all": [
-          [
-            "tonelaje_titanico",
-            3
-          ]
-        ],
-        "anyOf": {
-          "count": 1,
-          "level": 4,
-          "ids": [
-            "trono_de_banca",
-            "pilar_de_la_tierra",
-            "levantamiento_ancestral",
-            "boveda_celeste",
-            "gravedad_cero"
-          ]
-        }
-      },
-      "reward": {
-        "title": "Coloso Zenith",
-        "perks": [
-          "Tema visual «Forja Carmesí & Acero»"
-        ],
-        "theme": "forja"
-      }
+      "branch": "fuerza",
+      "name": "Fuerza consolidada"
     },
     {
       "id": "G1",
-      "branch": "centinela",
-      "name": "Guardián de la Racha",
-      "requires": {
-        "all": [
-          [
-            "fuego_semanal",
-            1
-          ]
-        ]
-      },
-      "reward": {
-        "title": "Guardián de la Racha",
-        "perks": [
-          "Llama activa en la barra de navegación"
-        ],
-        "perk": "nav_flame"
-      }
+      "branch": "constancia",
+      "name": "Primera semana"
     },
     {
       "id": "G2",
-      "branch": "centinela",
-      "name": "El Inflexible",
-      "requires": {
-        "after": "G1",
-        "all": [
-          [
-            "arquitecto_del_habito",
-            2
-          ],
-          [
-            "bascula_implacable",
-            2
-          ]
-        ]
-      },
-      "reward": {
-        "title": "El Inflexible",
-        "perks": [
-          "Tema visual «Monocromo Táctico»"
-        ],
-        "theme": "monocromo"
-      }
+      "branch": "constancia",
+      "name": "Hábito estable"
     },
     {
       "id": "G3",
-      "branch": "centinela",
-      "name": "Constancia de Titanio",
-      "requires": {
-        "after": "G2",
-        "all": [
-          [
-            "fuego_semanal",
-            3
-          ]
-        ]
-      },
-      "reward": {
-        "title": "Constancia de Titanio",
-        "perks": []
-      }
+      "branch": "constancia",
+      "name": "Tres meses en racha"
     },
     {
       "id": "M1",
-      "branch": "motor",
-      "name": "Ritmo Constante",
-      "requires": {
-        "all": [
-          [
-            "devorador_de_asfalto",
-            1
-          ],
-          [
-            "resistencia_zenith",
-            1
-          ]
-        ]
-      },
-      "reward": {
-        "title": "Ritmo Constante",
-        "perks": [
-          "Ritmo cardíaco destacado en el registro de cardio"
-        ],
-        "perk": "cardio_heart"
-      }
+      "branch": "cardio",
+      "name": "Ritmo Constante"
     },
     {
       "id": "M2",
-      "branch": "motor",
-      "name": "Motor Híbrido",
-      "requires": {
-        "after": "M1",
-        "all": [
-          [
-            "devorador_de_asfalto",
-            2
-          ],
-          [
-            "combustion_activa",
-            2
-          ],
-          [
-            "zona_aerobica_prolongada",
-            2
-          ]
-        ]
-      },
-      "reward": {
-        "title": "Motor Híbrido",
-        "perks": [
-          "Tema visual «Ciber-Verde Neón»"
-        ],
-        "theme": "neon"
-      }
+      "branch": "cardio",
+      "name": "Motor Híbrido"
     },
     {
       "id": "M3",
-      "branch": "motor",
-      "name": "Espartano Incansable",
-      "requires": {
-        "after": "M2",
-        "all": [
-          [
-            "devorador_de_asfalto",
-            3
-          ],
-          [
-            "resistencia_zenith",
-            3
-          ]
-        ]
-      },
-      "reward": {
-        "title": "Espartano Incansable",
-        "perks": [
-          "Corona en el resumen de cardio"
-        ],
-        "perk": "cardio_crown"
-      }
+      "branch": "cardio",
+      "name": "Fondo acumulado"
     },
     {
       "id": "APEX",
-      "branch": "apex",
-      "name": "Zenith Prime",
-      "requires": {
-        "nodes": {
-          "count": 2,
-          "ids": [
-            "T3",
-            "G3",
-            "M3"
-          ]
-        },
-        "levelCount": {
-          "count": 4,
-          "level": 4
-        }
-      },
-      "reward": {
-        "title": "Zenith Prime",
-        "perks": [
-          "Tema visual «Zenith Void & Gold»",
-          "Partículas doradas en el panel de inicio"
-        ],
-        "theme": "void_gold",
-        "perk": "gold_particles"
-      }
+      "branch": "cima",
+      "name": "Zenith Prime"
     }
   ]
 }

@@ -5,8 +5,8 @@ namespace Zenith\Achievements;
 use RuntimeException;
 
 /**
- * Catálogo de logros de la aplicación (src/utils/achievements/catalog.js de zenith-fit),
- * copiado tal cual en resources/zenith/achievements.json: 33 logros en 4 niveles y el árbol de habilidades.
+ * Catálogo de logros de la app (src/stat-logic.ts de zenith-fit) en resources/zenith/achievements.json:
+ * 33 logros en 6 familias y 4 niveles, y los diez nodos del árbol. `themes` se conserva para los ajustes.
  */
 class Catalog
 {
@@ -63,7 +63,7 @@ class Catalog
         return self::data()['themes'];
     }
 
-    /** @return list<array<string, mixed>> */
+    /** @return list<array{id: string, branch: string, name: string}> */
     public static function treeNodes(): array
     {
         return self::data()['tree_nodes'];

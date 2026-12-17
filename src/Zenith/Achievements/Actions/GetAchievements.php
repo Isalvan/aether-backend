@@ -8,8 +8,8 @@ use Zenith\Achievements\Catalog;
 use Zenith\Achievements\Models\Achievement;
 
 /**
- * Logros calculados desde el historial con el catálogo y el motor de la aplicación,
- * junto a los niveles ya guardados por la sincronización.
+ * Logros calculados desde el historial con el catálogo y el motor de la app (los mismos que su
+ * pantalla de logros), junto a los niveles ya guardados por la sincronización.
  */
 class GetAchievements
 {
@@ -31,8 +31,8 @@ class GetAchievements
             $data[] = [
                 'code' => $definition['id'], 'name' => $definition['name'], 'family' => $definition['family'], 'icon' => $definition['icon'],
                 'description' => $definition['description'], 'secret' => $definition['secret'] ?? false, 'composite' => $definition['composite'] ?? false,
-                'thresholds' => $definition['thresholds'], 'unit' => $definition['unit'] ?? null, 'divisor' => $definition['divisor'] ?? null,
-                'level_labels' => $definition['levelLabels'] ?? null,
+                'thresholds' => $definition['thresholds'], 'unit' => $definition['unit'] ?? null, 'divisor' => null,
+                'level_labels' => $item['tiers'],
                 'level' => $item['level'], 'max_level' => $item['maxLevel'], 'value' => $item['value'], 'level_dates' => $item['levelDates'],
                 'next_threshold' => $item['nextThreshold'], 'current' => $item['current'], 'target' => $item['target'],
                 'progress_unit' => $item['unit'], 'progress_label' => $item['progressLabel'], 'ratio' => $item['ratio'],
