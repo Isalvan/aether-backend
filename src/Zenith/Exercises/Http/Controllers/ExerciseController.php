@@ -2,6 +2,7 @@
 
 namespace Zenith\Exercises\Http\Controllers;
 
+use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -95,7 +96,11 @@ class ExerciseController
         }
         $presence = $partial ? 'sometimes' : 'required';
         $rules = [
-            'name' => [$presence, 'required', 'string', 'min:1', 'max:100'],
+            'name' => [$presence, 'required', 'string', 'min:1', 'max:100', static function (string $attribute, mixed $value, Closure $fail): void {
+                if (is_string($value) && mb_strlen(Exercise::normalize($value), 'UTF-8') > Exercise::MAX_NORMALIZED_LENGTH) {
+                    $fail('El nombre normalizado no puede superar '.Exercise::MAX_NORMALIZED_LENGTH.' caracteres.');
+                }
+            }],
             'muscle_code' => [$presence, 'required', 'string', 'in:'.implode(',', Exercise::MUSCLES)],
             'equipment_code' => [$presence, 'required', 'string', 'in:'.implode(',', Exercise::EQUIPMENT)],
         ];

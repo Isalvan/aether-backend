@@ -8,6 +8,7 @@ use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Models\User;
 use Zenith\Exercises\Exceptions\SystemExerciseImmutable;
 use Zenith\Exercises\Models\Exercise;
+use Zenith\Shared\Exceptions\ZenithException;
 
 class UpdateExercise
 {
@@ -28,6 +29,9 @@ class UpdateExercise
                 $exercise->rest = $changes['rest'];
             }
             $exercise->normalized_name = Exercise::normalize($exercise->name);
+            if (mb_strlen($exercise->normalized_name, 'UTF-8') > Exercise::MAX_NORMALIZED_LENGTH) {
+                throw ZenithException::invalid('name', 'El nombre normalizado no puede superar '.Exercise::MAX_NORMALIZED_LENGTH.' caracteres.');
+            }
             $this->unique->execute($exercise);
             $exercise->save();
             if ($wasActive && ! $exercise->is_active) {

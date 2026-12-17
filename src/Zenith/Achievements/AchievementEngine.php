@@ -32,15 +32,16 @@ class AchievementEngine
 
     /**
      * @param  array{workouts?: list<array<string, mixed>>, weightLogs?: list<array<string, mixed>>, protections?: list<array<string, mixed>>,
-     *     weeklyPlan?: array<string, mixed>|null, planVersions?: list<array<string, mixed>>, now?: string|null}  $input
+     *     weeklyPlan?: array<string, mixed>|null, planVersions?: list<array<string, mixed>>, now?: string|null, timezone?: string|null}  $input
      * @return array{achievements: array<string, array<string, mixed>>, list: list<array<string, mixed>>, tree: array<string, mixed>, summary: array<string, int>}
      */
     public function evaluate(array $input): array
     {
+        $timezone = self::timezone($input['timezone'] ?? null);
         $now = self::instant($input['now'] ?? null) ?? CarbonImmutable::createFromTimestampUTC(0);
-        $todayId = self::madridDateId($now);
+        $todayId = self::dateId($now, $timezone);
         $weightLogs = $input['weightLogs'] ?? [];
-        $prepared = array_values(array_filter(self::prepareWorkouts($input['workouts'] ?? []), fn (array $w): bool => $w['dayId'] <= $todayId));
+        $prepared = array_values(array_filter(self::prepareWorkouts($input['workouts'] ?? [], $timezone), fn (array $w): bool => $w['dayId'] <= $todayId));
         $events = $this->workoutEvents($prepared);
         $cardio = array_values(array_filter($prepared, fn (array $w): bool => $w['type'] === 'cardio'));
         $cardioEvents = fn (callable $pick): array => array_map(fn (array $w): array => ['date' => $w['dayId'], 'amount' => self::num($pick($w['cardio']))], $cardio);
@@ -101,7 +102,7 @@ class AchievementEngine
         ];
     }
 
-    // --- Calendario (Europe/Madrid, semanas de lunes a domingo) -------------------------------------------
+    // --- Calendario (zona de la cuenta o Europe/Madrid por defecto, semanas de lunes a domingo) -----------
 
     private static function instant(mixed $value): ?CarbonImmutable
     {
@@ -118,9 +119,21 @@ class AchievementEngine
         }
     }
 
-    private static function madridDateId(CarbonImmutable $instant): string
+    private static function timezone(mixed $value): DateTimeZone
     {
-        return $instant->setTimezone(new DateTimeZone(self::TIME_ZONE))->format('Y-m-d');
+        if (is_string($value) && trim($value) !== '') {
+            try {
+                return new DateTimeZone(trim($value));
+            } catch (\Throwable) {
+            }
+        }
+
+        return new DateTimeZone(self::TIME_ZONE);
+    }
+
+    private static function dateId(CarbonImmutable $instant, DateTimeZone $timezone): string
+    {
+        return $instant->setTimezone($timezone)->format('Y-m-d');
     }
 
     private static function shiftDay(string $id, int $days): string
@@ -209,8 +222,13 @@ class AchievementEngine
 
     // --- Entrenos ----------------------------------------------------------------------------------------
 
-    /** Fecha efectiva = date ?? createdAt, agrupada en el calendario de Madrid. @return list<array<string, mixed>> */
-    private static function prepareWorkouts(array $workouts): array
+    /**
+     * Fecha efectiva = date ?? createdAt; día de calendario = local_date guardado o calculado en la zona dada.
+     *
+     * @param  array<mixed>  $workouts
+     * @return list<array<string, mixed>>
+     */
+    private static function prepareWorkouts(array $workouts, DateTimeZone $timezone): array
     {
         $prepared = [];
         foreach (array_values($workouts) as $index => $raw) {
@@ -221,7 +239,8 @@ class AchievementEngine
             if ($at === null) {
                 continue;
             }
-            $dayId = self::madridDateId($at);
+            $localDate = $raw['localDate'] ?? $raw['local_date'] ?? null;
+            $dayId = is_string($localDate) && self::isDayId($localDate) ? $localDate : self::dateId($at, $timezone);
             $type = $raw['sessionType'] ?? null;
             $prepared[] = [
                 'raw' => $raw, 'index' => $index, 'time' => $at->getTimestampMs(), 'dayId' => $dayId, 'weekId' => self::mondayOf($dayId),

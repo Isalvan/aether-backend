@@ -46,21 +46,35 @@ class ImportPenaltyHistory
         ksort($weeks);
         foreach ($weeks as $weekStart => $fined) {
             ksort($fined);
-            $amounts = array_slice(array_values($fined), 0, 7);
-            $report['ignored'] += count($fined) - count($amounts);
+            $entries = array_slice($fined, 0, 7, true);
+            $report['ignored'] += count($fined) - count($entries);
             $report['weeks']++;
-            DB::transaction(function () use ($userId, $weekStart, $amounts, $dryRun, &$report): void {
+            DB::transaction(function () use ($userId, $weekStart, $entries, $dryRun, &$report): void {
                 // Mismo bloqueo que EvaluatePenalties: no se cruza con una evaluación simultánea.
                 User::withTrashed()->whereKey($userId)->lockForUpdate()->firstOrFail();
-                foreach ($amounts as $index => $amount) {
-                    $unit = $index + 1;
-                    if (Penalty::query()->where('user_id', $userId)->where('week_start', $weekStart)->where('unit', $unit)->exists()) {
+                $existing = Penalty::query()->where('user_id', $userId)->where('week_start', $weekStart)->get()->keyBy('unit');
+                $usedDates = [];
+                foreach ($existing as $penalty) {
+                    if ($penalty->missed_date !== null) {
+                        $usedDates[$penalty->missed_date->toDateString()] = true;
+                    }
+                }
+                $unit = 0;
+                foreach ($entries as $finedDate => $amount) {
+                    $unit++;
+                    if ($existing->has($unit)) {
                         $report['existing']++;
 
                         continue;
                     }
+                    $dateKey = (string) $finedDate;
+                    $missedDate = isset($usedDates[$dateKey]) ? null : $dateKey;
+                    if ($missedDate !== null) {
+                        $usedDates[$missedDate] = true;
+                    }
                     if (! $dryRun) {
                         Penalty::query()->create(['user_id' => $userId, 'week_start' => $weekStart, 'unit' => $unit,
+                            'missed_date' => $missedDate,
                             'amount_minor' => $amount, 'currency' => 'EUR', 'status' => Penalty::IMPORTED]);
                     }
                     $report['imported']++;

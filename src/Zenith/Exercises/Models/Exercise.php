@@ -30,6 +30,8 @@ class Exercise extends Model
 
     public const EQUIPMENT = ['barbell', 'dumbbell', 'cable', 'machine', 'bodyweight', 'other'];
 
+    public const MAX_NORMALIZED_LENGTH = 160;
+
     protected $table = 'zenith_exercises';
 
     protected $fillable = ['name', 'muscle_code', 'equipment_code', 'is_active'];
