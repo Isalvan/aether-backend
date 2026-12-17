@@ -2,6 +2,7 @@
 
 namespace Zenith\Planning\Models;
 
+use Closure;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -9,6 +10,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 use Platform\System\Traits\HasUuidV7;
 use Zenith\Planning\Actions\ActiveScheduleWeek;
+use Zenith\Routines\Models\Routine;
 
 /**
  * @property string $id
@@ -45,14 +47,41 @@ class TrainingSchedule extends Model
         return $this->hasMany(TrainingScheduleDay::class, 'schedule_id');
     }
 
+    /**
+     * Limita la carga de días a las asignaciones cuya rutina sigue viva y pertenece a la misma cuenta.
+     *
+     * @return array<string, Closure>
+     */
+    public static function validDaysRelation(string $userId): array
+    {
+        return ['days' => static function ($query) use ($userId): void {
+            $query->whereHas('routine', static fn ($routine) => $routine->where('user_id', $userId));
+        }];
+    }
+
+    /**
+     * Asignaciones válidas del plan: dentro del ciclo y con una rutina viva de la misma cuenta.
+     *
+     * @return list<array{week_index: int, day_of_week: int, routine: Routine}>
+     */
+    public function validAssignments(): array
+    {
+        $assignments = [];
+        foreach ($this->days as $day) {
+            if ($day->week_index < $this->weeks_count && $day->routine !== null && $day->routine->user_id === $this->user_id) {
+                $assignments[] = ['week_index' => $day->week_index, 'day_of_week' => $day->day_of_week, 'routine' => $day->routine];
+            }
+        }
+
+        return $assignments;
+    }
+
     /** @return list<array<int, string|null>> */
     public function routineWeeks(): array
     {
         $weeks = array_fill(0, $this->weeks_count, array_fill(0, 7, null));
-        foreach ($this->days as $day) {
-            if ($day->week_index < $this->weeks_count && $day->routine !== null && $day->routine->user_id === $this->user_id) {
-                $weeks[$day->week_index][$day->day_of_week] = $day->routine->id;
-            }
+        foreach ($this->validAssignments() as $assignment) {
+            $weeks[$assignment['week_index']][$assignment['day_of_week']] = $assignment['routine']->id;
         }
 
         return $weeks;
@@ -80,11 +109,9 @@ class TrainingSchedule extends Model
     {
         $weeks = array_fill(0, $this->weeks_count, array_fill(0, 7, null));
         $assigned = 0;
-        foreach ($this->days as $day) {
-            if ($day->week_index < $this->weeks_count && $day->routine !== null && $day->routine->user_id === $this->user_id) {
-                $weeks[$day->week_index][$day->day_of_week] = ['id' => $day->routine->id, 'name' => $day->routine->name];
-                $assigned++;
-            }
+        foreach ($this->validAssignments() as $assignment) {
+            $weeks[$assignment['week_index']][$assignment['day_of_week']] = ['id' => $assignment['routine']->id, 'name' => $assignment['routine']->name];
+            $assigned++;
         }
         if ($this->kind === 'template') {
             $result = ['id' => $this->id, 'name' => $this->name, 'weeks_count' => $this->weeks_count,

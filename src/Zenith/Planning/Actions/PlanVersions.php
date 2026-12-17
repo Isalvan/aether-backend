@@ -6,14 +6,13 @@ use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Platform\Identity\Models\User;
 use Zenith\Planning\Models\PlanVersion;
 use Zenith\Planning\Models\TrainingSchedule;
 
 /** Plan pendiente e historial de versiones, con las mismas reglas que la aplicación original. */
 class PlanVersions
 {
-    public function __construct(private WriteScheduleDocument $write) {}
+    public function __construct(private EffectivePlan $effectivePlan) {}
 
     public function monday(string $date): string
     {
@@ -28,22 +27,7 @@ class PlanVersions
     /** Pasa a vigente el plan pendiente cuya fecha ya llegó. Abre su propia transacción con la cuenta bloqueada. */
     public function promoteDue(string $userId, string $today): void
     {
-        if (! TrainingSchedule::query()->where('user_id', $userId)->where('kind', 'pending')->where('effective_from', '<=', $today)->exists()) {
-            return;
-        }
-        DB::transaction(function () use ($userId, $today): void {
-            User::query()->whereKey($userId)->lockForUpdate()->firstOrFail();
-            $pending = $this->pending($userId);
-            if ($pending === null || $pending->effective_from->toDateString() > $today) {
-                return;
-            }
-            $active = TrainingSchedule::query()->where('user_id', $userId)->where('kind', 'active')->first() ?? new TrainingSchedule;
-            $active->user_id = $userId;
-            $active->kind = 'active';
-            // Las rutinas borradas mientras esperaba quedan como descanso.
-            $this->write->execute($active, $pending->document());
-            $pending->forceDelete();
-        });
+        $this->effectivePlan->promoteDue($userId, $today);
     }
 
     /** La primera edición guarda como versión inicial el plan que había hasta entonces. Caller holds the account lock. */

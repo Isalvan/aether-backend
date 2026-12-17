@@ -130,3 +130,35 @@ it('no toma instantáneas al actualizar ajustes o importar el antiguo objetivo',
     expect($second['issues'])->toBe([])->and($second['collections']['user_settings']['unchanged'])->toBe(1)
         ->and(UserSettings::query()->sole()->getAttributes())->toEqual($before);
 });
+
+it('ignora rutinas borradas lógicamente al calcular días planificados sin alterar instantáneas ya fijadas', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-10-05T10:00:00Z'));
+    $user = zenithUser();
+    $kept = fixtureZenithRoutine($user);
+    $deleted = fixtureZenithRoutine($user);
+    loginZenith($this, $user);
+    $this->putJson('/api/v1/zenith/plan', ['weeks_count' => 1, 'start_date' => '2026-10-05',
+        'weeks' => [(object) ['1' => $kept->id, '3' => $deleted->id, '5' => $deleted->id]]])->assertOk();
+
+    // Se fija la instantánea de la semana del 12 antes de borrar la rutina.
+    $this->travelTo(CarbonImmutable::parse('2026-10-12T10:00:00Z'));
+    expect(app(SnapshotWeeklyTarget::class)->execute($user->id, '2026-10-12')->goal)->toBe(3);
+
+    $this->deleteJson('/api/v1/zenith/routines/'.$deleted->id)->assertNoContent();
+    $this->getJson('/api/v1/zenith/plan')->assertOk()
+        ->assertJsonPath('data.weeks.0.1.id', $kept->id)
+        ->assertJsonPath('data.weeks.0.3', null)
+        ->assertJsonPath('data.weeks.0.5', null);
+
+    $plannedDays = app(PlannedDaysForWeek::class);
+    expect($plannedDays->execute($user->id, '2026-10-19'))->toBe(1)
+        ->and($plannedDays->dates($user->id, '2026-10-19'))->toBe(['2026-10-19']);
+
+    // La semana ya fijada conserva su instantánea; la siguiente toma solo las asignaciones válidas.
+    expect(WeeklyTarget::query()->where('user_id', $user->id)->where('week_start', '2026-10-12')->sole()->goal)->toBe(3)
+        ->and(app(EvaluateWeek::class)->execute($user->id, '2026-10-12')->goal)->toBe(3);
+
+    $this->travelTo(CarbonImmutable::parse('2026-10-19T12:00:00Z'));
+    expect(app(EvaluateWeek::class)->execute($user->id, '2026-10-19')->goal)->toBe(1);
+    $this->getJson('/api/v1/zenith/streak')->assertOk()->assertJsonPath('data.weekly_goal', 1);
+});
