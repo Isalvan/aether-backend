@@ -112,12 +112,13 @@ it('imports the optional health_days collection from Firestore, dropping only ou
                 'start' => '2026-12-06T22:30:00.000Z', 'end' => '2026-12-07T06:30:00.000Z'], 'source' => 'health_connect'],
         ['id' => 'no-es-un-dia', 'steps' => 10],
     ];
-    $report = runZenithImport($this, $user, $export);
+    // El día no válido se omite, así que el comando termina con 2 (completado con omisiones).
+    $report = runZenithImport($this, $user, $export, [], 2);
     $day = HealthDay::query()->where('user_id', $user->id)->sole();
     expect($day->steps)->toBe(9123)->and($day->heart_rate_max)->toBeNull()->and($day->heart_rate_avg)->toBe(72)
         ->and($day->spo2_avg)->toBe(96.4)->and($day->sleep_deep_minutes)->toBe(90)->and($day->source)->toBe('import')
         ->and($report['issues']['health_days: día no válido']['count'])->toBe(1);
     // Repetible: volver a importar no duplica.
-    runZenithImport($this, $user, $export);
+    runZenithImport($this, $user, $export, [], 2);
     expect(HealthDay::query()->where('user_id', $user->id)->count())->toBe(1);
 });
