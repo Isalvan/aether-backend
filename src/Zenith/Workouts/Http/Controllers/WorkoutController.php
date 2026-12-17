@@ -15,6 +15,7 @@ use Zenith\Workouts\Actions\CompleteWorkout;
 use Zenith\Workouts\Actions\DeleteWorkout;
 use Zenith\Workouts\Actions\GetCurrentWorkout;
 use Zenith\Workouts\Actions\GetWorkout;
+use Zenith\Workouts\Actions\ListDeletedWorkouts;
 use Zenith\Workouts\Actions\ListWorkouts;
 use Zenith\Workouts\Actions\LogWorkout;
 use Zenith\Workouts\Actions\MergeWorkouts;
@@ -187,6 +188,18 @@ class WorkoutController
 
             return response()->json(['data' => $action->execute($user, $this->validateCardio($request, true), $workout)->payload()]);
         });
+    }
+
+    #[OA\Get(path: '/api/v1/zenith/workouts/deleted', operationId: 'zenithWorkoutsDeleted', tags: ['Zenith entrenamientos'], security: [['sessionCookie' => []]], parameters: [
+        new OA\Parameter(name: 'since', in: 'query', required: true, description: 'Borradas desde ese instante (para completar updated_since)', schema: new OA\Schema(type: 'string', format: 'date-time')),
+    ], responses: [new OA\Response(response: 200, description: 'Sesiones borradas, de la más antigua a la más reciente (máx. 1000)', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', type: 'array', items: new OA\Items(properties: [
+        new OA\Property(property: 'id', type: 'string', format: 'uuid'), new OA\Property(property: 'client_id', type: 'string', nullable: true), new OA\Property(property: 'deleted_at', type: 'string', format: 'date-time'),
+    ]))])), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith'), new OA\Response(response: 422, description: 'Fecha no válida')])]
+    public function deleted(Request $request, ListDeletedWorkouts $action): JsonResponse
+    {
+        $data = $request->validate(['since' => ValidateWorkoutDocument::timestamp(true)], Validation::messages());
+
+        return response()->json(['data' => $action->execute((string) $request->user()->getAuthIdentifier(), $data['since'])]);
     }
 
     #[OA\Delete(path: '/api/v1/zenith/workouts/{workout}', operationId: 'zenithWorkoutsDestroy', tags: ['Zenith entrenamientos'], security: [['sessionCookie' => []]], parameters: [new OA\Parameter(name: 'workout', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))], responses: [new OA\Response(response: 204, description: 'Borrado y marcas recalculadas'), new OA\Response(response: 409, description: 'Sesión en curso'), new OA\Response(response: 404, description: 'No encontrado'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith')])]

@@ -48,6 +48,10 @@ class ValidateRoutineDocument
             ...self::entryRules('slots.*.sets.*.drops.*', true),
             ...Validation::rest(),
         ];
+        if (! $replacing) {
+            // Id que pone la app al crear sin conexión: reintentar el alta no duplica la rutina.
+            $rules['client_id'] = \Zenith\Workouts\Http\ValidateWorkoutDocument::clientId();
+        }
         if ($replacing) {
             $rules['version'] = ['required', Validation::integer(), 'integer'];
             $rules['slots.*.id'] = ['sometimes', 'uuid', 'distinct:strict'];
