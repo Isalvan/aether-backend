@@ -5,7 +5,7 @@ Flowt y Zenith tienen cada uno un servidor MCP para que un asistente (Claude Cod
 | Aplicación | URL | Herramientas |
 | --- | --- | --- |
 | Flowt | `http://localhost:8000/mcp/flowt` | Las 46 herramientas del Worker MCP de Flowt, con su contrato exacto: movimientos, huchas, suscripciones, categorías, Renta, correos pendientes e historial, y revisión programada |
-| Zenith | `http://localhost:8000/mcp/zenith` | Las 32 herramientas y el prompt `disenar_mesociclo` del Worker MCP de Zenith, con su contrato exacto: entrenos (registrar, editar por operaciones, fusionar, borrar), rutinas, ejercicios propios, plan semanal y plantillas, perfil, peso, racha, récords, logros y análisis |
+| Zenith | `http://localhost:8000/mcp/zenith` | Las 32 herramientas y el prompt `disenar_mesociclo` del Worker MCP de Zenith, con su contrato exacto: entrenos (registrar, editar por operaciones, fusionar, borrar), rutinas, ejercicios propios, plan semanal y plantillas, perfil, peso, racha, récords, logros y análisis; más `get_health_data` (Salud: pasos, sueño, pulso, SpO2… de Health Connect) |
 
 Los cambios hechos por MCP llegan en directo a la aplicación abierta, como con Firestore: Flowt avisa desde sus acciones y, en Zenith, cada herramienta de escritura que termina bien emite `resource.changed` con recurso `*` (las lecturas y los errores no avisan).
 
@@ -19,7 +19,7 @@ Diferencias de fondo que no cambian el contrato: `delete_movement` anula el movi
 
 ## Zenith: el contrato del Worker
 
-`/mcp/zenith` publica exactamente el contrato del Worker antiguo (`zenith-fit/src/mcp`): las mismas 32 herramientas (copiadas en `resources/mcp/zenith-worker-tools.json`) y el prompt `disenar_mesociclo` con su texto. Los argumentos son los de la app (camelCase y forma de Firestore: `exerciseId` es la clave del sistema como `bench-press`, `exerciseDocId` el ejercicio propio, `expectedUpdatedAt` la versión leída) y cada respuesta lleva el mismo texto (Markdown en las lecturas, con `<user_data>`) y `structuredContent` con la forma que ve la app.
+`/mcp/zenith` publica exactamente el contrato del Worker antiguo (`zenith-fit/src/mcp`): las mismas 32 herramientas (copiadas en `resources/mcp/zenith-worker-tools.json`) y el prompt `disenar_mesociclo` con su texto. Además publica `get_health_data` (solo lectura, no existía en el Worker): los días de `GET /api/v1/zenith/health/days` en camelCase, filtrables por `startDate`/`endDate` y `limit` (14 por defecto, 180 como máximo). Los argumentos son los de la app (camelCase y forma de Firestore: `exerciseId` es la clave del sistema como `bench-press`, `exerciseDocId` el ejercicio propio, `expectedUpdatedAt` la versión leída) y cada respuesta lleva el mismo texto (Markdown en las lecturas, con `<user_data>`) y `structuredContent` con la forma que ve la app.
 
 `Platform\Mcp\Worker\ZenithWorkerTools` traduce cada herramienta a la API con las mismas reglas que el frontend (`src/data/api/mappers.js`, portado en `ZenithShapes`): las horas `HH:mm` van en la zona horaria de la cuenta, los ejercicios que no existen se crean como propios antes de guardar y `requestId` evita duplicados durante 30 días. Las escrituras avisan en directo a la app abierta (`resource.changed` con recurso `*`).
 

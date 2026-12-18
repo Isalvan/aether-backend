@@ -14,7 +14,7 @@ use RuntimeException;
 use Throwable;
 
 /**
- * Las 32 herramientas del Worker MCP antiguo de Zenith (zenith-fit/src/mcp), con el mismo nombre, descripción,
+ * Las 32 herramientas del Worker MCP antiguo de Zenith (zenith-fit/src/mcp) más get_health_data (Salud), con el mismo nombre, descripción,
  * argumentos (camelCase, forma de Firestore) y respuesta (texto + structuredContent), sobre la API del backend.
  * Los contratos están copiados tal cual en resources/mcp/zenith-worker-tools.json.
  */
@@ -122,6 +122,27 @@ class ZenithWorkerTools
                     .($e['note'] !== '' ? ' - "<user_data>'.ZenithShapes::sanitize($e['note'], 200).'</user_data>"' : '')."\n", $entries));
 
                 return new ToolResult($md, ['entries' => $entries, 'count' => count($entries), 'securityNote' => 'Untrusted weight log notes.']);
+            },
+            'get_health_data' => function (array $a, InternalApi $api) {
+                $limit = is_int($a['limit'] ?? null) ? max(1, min($a['limit'], 180)) : 14;
+                $query = ['per_page' => $limit];
+                foreach (['startDate' => 'from', 'endDate' => 'to'] as $arg => $param) {
+                    $value = $a[$arg] ?? null;
+                    if ($value === null || $value === '') {
+                        continue;
+                    }
+                    if (! is_string($value) || preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) !== 1) {
+                        throw new ToolFailure('Invalid '.$arg.' format');
+                    }
+                    $query[$param] = $value;
+                }
+                if (isset($query['from'], $query['to']) && $query['from'] > $query['to']) {
+                    throw new ToolFailure('startDate cannot be greater than endDate');
+                }
+                $days = array_map(self::healthDay(...), self::data($api->call('GET', self::Z.'health/days', $query)));
+
+                return new ToolResult(self::healthMarkdown($days), ['days' => $days, 'count' => count($days),
+                    'securityNote' => 'Untrusted health data synced from the user devices.']);
             },
             'get_streak_protections' => function (array $a, InternalApi $api) {
                 $streak = self::data($api->call('GET', self::Z.'streak'));
@@ -663,6 +684,68 @@ class ZenithWorkerTools
     }
 
     /** Fecha del Worker (YYYY-MM-DD o ISO) como milisegundos; un día solo llega hasta el final del día. */
+    /**
+     * Día de salud de la API en camelCase, sin ids internos.
+     *
+     * @param  array<string, mixed>  $d
+     * @return array<string, mixed>
+     */
+    private static function healthDay(array $d): array
+    {
+        $hr = is_array($d['heart_rate'] ?? null) ? $d['heart_rate'] : [];
+        $spo2 = is_array($d['spo2'] ?? null) ? $d['spo2'] : [];
+        $sleep = is_array($d['sleep'] ?? null) ? $d['sleep'] : [];
+
+        return [
+            'date' => $d['date'] ?? null,
+            'steps' => $d['steps'] ?? null,
+            'distanceKm' => $d['distance_km'] ?? null,
+            'activeKcal' => $d['active_kcal'] ?? null,
+            'heartRate' => ['avg' => $hr['avg'] ?? null, 'min' => $hr['min'] ?? null, 'max' => $hr['max'] ?? null],
+            'restingHeartRate' => $d['resting_heart_rate'] ?? null,
+            'hrvMs' => $d['hrv_ms'] ?? null,
+            'spo2' => ['avg' => $spo2['avg'] ?? null, 'min' => $spo2['min'] ?? null],
+            'respiratoryRate' => $d['respiratory_rate'] ?? null,
+            'vo2max' => $d['vo2max'] ?? null,
+            'sleep' => [
+                'minutes' => $sleep['minutes'] ?? null, 'inBedMinutes' => $sleep['in_bed_minutes'] ?? null,
+                'deepMinutes' => $sleep['deep_minutes'] ?? null, 'remMinutes' => $sleep['rem_minutes'] ?? null,
+                'lightMinutes' => $sleep['light_minutes'] ?? null, 'awakeMinutes' => $sleep['awake_minutes'] ?? null,
+                'start' => $sleep['start'] ?? null, 'end' => $sleep['end'] ?? null,
+            ],
+            'source' => $d['source'] ?? null,
+            'syncedAt' => $d['synced_at'] ?? null,
+        ];
+    }
+
+    /** @param  list<array<string, mixed>>  $days */
+    private static function healthMarkdown(array $days): string
+    {
+        $md = '# ❤️ Datos de Salud ('.count($days)." días)\n\n";
+        if ($days === []) {
+            return $md."No hay datos de salud sincronizados en ese periodo. Se sincronizan desde la app Android de Zenith (Health Connect).\n";
+        }
+        $n = fn (mixed $v, string $unit = ''): ?string => is_int($v) || is_float($v) ? ZenithShapes::js($v).$unit : null;
+        $hm = fn (mixed $m): ?string => is_int($m) ? intdiv($m, 60).'h '.str_pad((string) ($m % 60), 2, '0', STR_PAD_LEFT).'m' : null;
+        foreach ($days as $d) {
+            $parts = array_filter([
+                ($v = $n($d['steps'])) !== null ? 'Pasos: '.$v : null,
+                ($v = $n($d['distanceKm'], ' km')) !== null ? 'Distancia: '.$v : null,
+                ($v = $n($d['activeKcal'], ' kcal')) !== null ? 'Activas: '.$v : null,
+                ($v = $hm($d['sleep']['minutes'])) !== null ? 'Sueño: '.$v.(($deep = $hm($d['sleep']['deepMinutes'])) !== null ? ' (profundo '.$deep.(($rem = $hm($d['sleep']['remMinutes'])) !== null ? ', REM '.$rem : '').')' : '') : null,
+                ($v = $n($d['heartRate']['avg'], ' lpm')) !== null ? 'Pulso medio: '.$v.' ('.($n($d['heartRate']['min']) ?? '?').'–'.($n($d['heartRate']['max']) ?? '?').')' : null,
+                ($v = $n($d['restingHeartRate'], ' lpm')) !== null ? 'Reposo: '.$v : null,
+                ($v = $n($d['hrvMs'], ' ms')) !== null ? 'HRV: '.$v : null,
+                ($v = $n($d['spo2']['avg'], '%')) !== null ? 'SpO2: '.$v : null,
+                ($v = $n($d['respiratoryRate'], ' rpm')) !== null ? 'Respiración: '.$v : null,
+                ($v = $n($d['vo2max'])) !== null ? 'VO2 máx: '.$v : null,
+            ]);
+            $md .= '- **<user_data>'.ZenithShapes::sanitize((string) $d['date'], 20).'</user_data>**: '.($parts === [] ? 'sin datos' : implode(' · ', $parts))."\n";
+        }
+
+        return $md;
+    }
+
     private static function bound(mixed $value, string $field, bool $end = false): ?int
     {
         if ($value === null || $value === '') {
