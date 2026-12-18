@@ -4,6 +4,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Platform\Realtime\Events\ResourceChanged;
+use Zenith\Health\Actions\PutHealthDays;
 use Zenith\Workouts\Models\Workout;
 
 uses(RefreshDatabase::class);
@@ -35,7 +36,7 @@ function benchWorkout(array $changes = []): array
     ], ...$changes];
 }
 
-it('publica exactamente las 32 herramientas y el prompt del Worker de Zenith', function () {
+it('publica las 32 herramientas y el prompt del Worker de Zenith, más get_health_data', function () {
     $contracts = json_decode(file_get_contents(resource_path('mcp/zenith-worker-tools.json')), true);
     $tools = collect(mcpCall($this->write, 'tools/list', [], 'zenith')->json('result.tools'));
     expect($tools->pluck('name')->all())->toBe(array_column($contracts['tools'], 'name'));
@@ -211,4 +212,25 @@ it('avisa a la aplicación abierta cuando una herramienta escribe, no al leer ni
     Event::assertNotDispatched(ResourceChanged::class);
     zenithCall($this->write, 'log_weight', ['weight' => 80]);
     Event::assertDispatched(ResourceChanged::class, fn (ResourceChanged $event): bool => $event->app === 'zenith' && $event->resource === '*');
+});
+
+it('devuelve los datos de Salud sincronizados desde Health Connect', function () {
+    app(PutHealthDays::class)->execute($this->user, [
+        ['date' => '2026-11-18', 'steps' => 8500, 'distance_km' => 6.2, 'heart_rate' => ['avg' => 72, 'min' => 51, 'max' => 140], 'resting_heart_rate' => 55,
+            'sleep' => ['minutes' => 452, 'deep_minutes' => 80, 'rem_minutes' => 95]],
+        ['date' => '2026-11-19', 'steps' => 12000],
+    ]);
+
+    [$text, $structured] = zenithCall($this->read, 'get_health_data', ['startDate' => '2026-11-18', 'endDate' => '2026-11-18']);
+    expect($structured['count'])->toBe(1)
+        ->and($structured['days'][0]['date'])->toBe('2026-11-18')
+        ->and($structured['days'][0]['restingHeartRate'])->toBe(55)
+        ->and($structured['days'][0]['sleep']['minutes'])->toBe(452)
+        ->and($text)->toContain('# ❤️ Datos de Salud (1 días)')
+        ->toContain('Pasos: 8500')->toContain('Sueño: 7h 32m (profundo 1h 20m, REM 1h 35m)')->toContain('Pulso medio: 72 lpm (51–140)');
+
+    [, $all] = zenithCall($this->read, 'get_health_data');
+    expect(array_column($all['days'], 'date'))->toBe(['2026-11-19', '2026-11-18']);
+
+    expect(mcpTool($this->read, 'get_health_data', ['startDate' => '19-11-2026'], 'zenith')->json('result.isError'))->toBeTrue();
 });
