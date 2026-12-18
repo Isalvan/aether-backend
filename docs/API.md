@@ -3569,6 +3569,16 @@ Resumen por día que la app Android de Zenith lee de Health Connect (pasos, sue�
 
 Tiempo real: cada escritura avisa con `resource.changed` (app `zenith`, recurso `health`).
 
+### Series por minuto, fases del sueño y salud de cada entreno
+
+Series de Health Connect (24/7) agrupadas por minuto en UTC, en `zenith_health_minutes`: `heart_rate`, `hrv`, `spo2`, `respiratory_rate` (media del minuto) y `steps`, `active_kcal` (suma del minuto).
+
+- `PUT /api/v1/zenith/health/minutes`: `{ "series": [{ "metric": "heart_rate", "points": [["2026-12-18T10:31:00Z", 72, 68, 77, 6], ...] }] }`. Cada punto es `[instante, valor, mínimo?, máximo?, muestras?]`; el instante se redondea al minuto y un minuto repetido se sustituye. Hasta 20000 puntos por petición. Rangos: pulso 20–250, HRV 1–500, SpO2 50–100, respiración 3–80, pasos 0–5000 y kcal 0–500 por minuto. HTTP 200 `{ "data": { "saved": { "heart_rate": 1440 } } }`; HTTP 422 con los puntos no válidos.
+- `GET /api/v1/zenith/health/minutes?metric=&from=&to=&bucket=`: tramos de `bucket` minutos (1–1440, por defecto 1) entre dos instantes ISO; como mucho 20000 tramos. Cada tramo: `{ t, value, min, max, samples }` (media ponderada; en pasos y kcal, suma y `min`/`max` nulos).
+- `PUT /api/v1/zenith/health/sleep-stages`: `{ from, to, stages: [{ start, end, stage }] }` sustituye las fases que empiezan en `[from, to)`. Fases: `in_bed`, `asleep`, `awake`, `light`, `deep`, `rem`.
+- `GET /api/v1/zenith/health/sleep-stages?from=&to=`: fases que se solapan con el rango.
+- `GET /api/v1/zenith/health/workouts?workout_id=|from=&to=&limit=`: cada entreno terminado (del más reciente; `limit` 1–30, por defecto 5) con `heart_rate {avg,min,max,minutes_with_data,coverage_pct}`, `zones` (minutos en Z1–Z5 sobre el pulso máximo por edad, 208 − 0,7 × edad, o el máximo registrado en 180 días si es mayor), `curve` (`[minuto, lpm]`, hasta 90 puntos), `recovery` (pico de los últimos 5 minutos frente a la media 1–3 minutos después), `steps`, `active_kcal` y `day` (sueño, reposo y HRV de ese día).
+
 ---
 
 ### Formas de los recursos de entrenamientos y estadísticas

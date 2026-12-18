@@ -5,6 +5,7 @@ namespace Platform\Mcp\Worker;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 use Platform\Accounts\Models\UserPreference;
 use Platform\Mcp\Tools\ContractTool;
 use Platform\Mcp\Tools\InternalApi;
@@ -12,9 +13,10 @@ use Platform\Mcp\Tools\ToolFailure;
 use Platform\Mcp\Tools\ToolResult;
 use RuntimeException;
 use Throwable;
+use Zenith\Health\Series\Metric;
 
 /**
- * Las 32 herramientas del Worker MCP antiguo de Zenith (zenith-fit/src/mcp) más get_health_data (Salud), con el mismo nombre, descripción,
+ * Las 32 herramientas del Worker MCP antiguo de Zenith (zenith-fit/src/mcp) más las de Salud (get_health_data, get_workout_health_data, get_health_timeline), con el mismo nombre, descripción,
  * argumentos (camelCase, forma de Firestore) y respuesta (texto + structuredContent), sobre la API del backend.
  * Los contratos están copiados tal cual en resources/mcp/zenith-worker-tools.json.
  */
@@ -142,6 +144,60 @@ class ZenithWorkerTools
                 $days = array_map(self::healthDay(...), self::data($api->call('GET', self::Z.'health/days', $query)));
 
                 return new ToolResult(self::healthMarkdown($days), ['days' => $days, 'count' => count($days),
+                    'securityNote' => 'Untrusted health data synced from the user devices.']);
+            },
+            'get_workout_health_data' => function (array $a, InternalApi $api) {
+                $query = ['limit' => is_int($a['limit'] ?? null) ? max(1, min($a['limit'], 20)) : 5];
+                if (($a['workoutId'] ?? '') !== '') {
+                    if (! is_string($a['workoutId']) || ! Str::isUuid($a['workoutId'])) {
+                        throw new ToolFailure('Invalid workoutId');
+                    }
+                    $query['workout_id'] = $a['workoutId'];
+                }
+                foreach (['startDate' => 'from', 'endDate' => 'to'] as $arg => $param) {
+                    if (($a[$arg] ?? '') !== '') {
+                        $query[$param] = self::day($a[$arg], $arg);
+                    }
+                }
+                $tz = UserPreference::forUser($api->user()->id)->timezone;
+                $items = self::data($api->call('GET', self::Z.'health/workouts', $query));
+
+                return new ToolResult(self::workoutHealthMarkdown($items, $tz), ['workouts' => $items, 'count' => count($items),
+                    'securityNote' => 'Untrusted workout names and health data synced from the user devices.']);
+            },
+            'get_health_timeline' => function (array $a, InternalApi $api) {
+                $tz = UserPreference::forUser($api->user()->id)->timezone;
+                if (($a['date'] ?? '') !== '') {
+                    $from = CarbonImmutable::parse(self::day($a['date'], 'date'), $tz)->startOfDay();
+                    $to = $from->addDay();
+                } else {
+                    try {
+                        $from = CarbonImmutable::parse((string) ($a['startTime'] ?? ''));
+                        $to = CarbonImmutable::parse((string) ($a['endTime'] ?? ''));
+                    } catch (Throwable) {
+                        throw new ToolFailure('Use date or startTime/endTime (ISO 8601)');
+                    }
+                    if (($a['startTime'] ?? '') === '' || ($a['endTime'] ?? '') === '') {
+                        throw new ToolFailure('Use date or startTime/endTime (ISO 8601)');
+                    }
+                }
+                if ($to <= $from || $from->diffInDays($to) > 7) {
+                    throw new ToolFailure('The range must be positive and at most 7 days');
+                }
+                $bucket = is_int($a['bucketMinutes'] ?? null) ? max(1, min($a['bucketMinutes'], 240)) : 15;
+                $metrics = is_array($a['metrics'] ?? null) && $a['metrics'] !== [] ? array_values(array_unique($a['metrics'])) : ['heart_rate', 'steps'];
+                $range = ['from' => $from->utc()->toIso8601ZuluString(), 'to' => $to->utc()->toIso8601ZuluString()];
+                $series = [];
+                foreach ($metrics as $metric) {
+                    if (! is_string($metric) || ! array_key_exists($metric, Metric::ALL)) {
+                        throw new ToolFailure('Unknown metric '.(is_string($metric) ? $metric : ''));
+                    }
+                    $series[$metric] = self::data($api->call('GET', self::Z.'health/minutes', [...$range, 'metric' => $metric, 'bucket' => $bucket]));
+                }
+                $stages = self::data($api->call('GET', self::Z.'health/sleep-stages', $range));
+
+                return new ToolResult(self::timelineMarkdown($series, $stages, $tz, $from, $to, $bucket), ['from' => $range['from'], 'to' => $range['to'],
+                    'bucketMinutes' => $bucket, 'timezone' => $tz, 'series' => $series, 'sleepStages' => $stages,
                     'securityNote' => 'Untrusted health data synced from the user devices.']);
             },
             'get_streak_protections' => function (array $a, InternalApi $api) {
@@ -683,7 +739,6 @@ class ZenithWorkerTools
         return $workouts;
     }
 
-    /** Fecha del Worker (YYYY-MM-DD o ISO) como milisegundos; un día solo llega hasta el final del día. */
     /**
      * Día de salud de la API en camelCase, sin ids internos.
      *
@@ -746,6 +801,90 @@ class ZenithWorkerTools
         return $md;
     }
 
+    private static function day(mixed $value, string $field): string
+    {
+        if (! is_string($value) || preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) !== 1) {
+            throw new ToolFailure('Invalid '.$field.' format');
+        }
+
+        return $value;
+    }
+
+    private static function minutesText(mixed $m): ?string
+    {
+        return is_int($m) ? intdiv($m, 60).'h '.str_pad((string) ($m % 60), 2, '0', STR_PAD_LEFT).'m' : null;
+    }
+
+    /** @param  list<array<string, mixed>>  $items */
+    private static function workoutHealthMarkdown(array $items, string $tz): string
+    {
+        $md = '# 💓 Entrenos con datos de salud ('.count($items)." entrenos)\n\n";
+        if ($items === []) {
+            return $md."No hay entrenos terminados en ese periodo.\n";
+        }
+        $hhmm = fn (string $iso): string => CarbonImmutable::parse($iso)->setTimezone($tz)->format('H:i');
+        foreach ($items as $item) {
+            $w = $item['workout'];
+            $md .= '## <user_data>'.ZenithShapes::sanitize($w['name'], 100).'</user_data> · '.$w['local_date'].' '.$hhmm($w['started_at']).'–'.$hhmm($w['completed_at'])
+                .' ('.$w['duration_minutes'].' min)'."\n- **workoutId:** `".$w['id']."`\n";
+            $hr = $item['heart_rate'];
+            if ($hr === null) {
+                $md .= "- Sin pulso registrado durante el entreno (¿reloj puesto y sincronizado?).\n";
+            } else {
+                $md .= '- **Pulso:** media '.$hr['avg'].' · mín '.$hr['min'].' · máx '.$hr['max'].' lpm (datos en '.$hr['minutes_with_data'].' min, '.$hr['coverage_pct']."%)\n";
+                $z = $item['zones'];
+                $md .= '- **Zonas** (máx '.$z['max_heart_rate'].' lpm, '.$z['max_heart_rate_source'].'): '.implode(' · ', array_map(fn (string $k): string => strtoupper($k).' '.$z['minutes'][$k].' min', ['z1', 'z2', 'z3', 'z4', 'z5'])).' · por debajo '.$z['minutes']['below']." min\n";
+                $md .= '- **Curva** (min:lpm): '.implode(', ', array_map(fn (array $p): string => $p[0].':'.$p[1], $item['curve']))."\n";
+            }
+            if ($item['recovery'] !== null) {
+                $r = $item['recovery'];
+                $md .= '- **Recuperación:** de '.$r['peak_last_5_min'].' a '.$r['avg_1_to_3_min_after'].' lpm 1-3 min después (−'.$r['drop_bpm']." lpm)\n";
+            }
+            if ($item['steps'] !== null || $item['active_kcal'] !== null) {
+                $md .= '- **Durante el entreno:** '.implode(' · ', array_filter([$item['steps'] !== null ? $item['steps'].' pasos' : null, $item['active_kcal'] !== null ? $item['active_kcal'].' kcal activas' : null]))."\n";
+            }
+            if (is_array($w['cardio'] ?? null) && ($w['cardio']['average_heart_rate'] ?? null)) {
+                $md .= '- Pulso medio guardado en el cardio: '.$w['cardio']['average_heart_rate']." lpm\n";
+            }
+            $d = $item['day'];
+            if ($d !== null) {
+                $parts = array_filter([
+                    ($s = self::minutesText($d['sleep_minutes'])) !== null ? 'sueño '.$s.(($deep = self::minutesText($d['sleep_deep_minutes'])) !== null ? ' (profundo '.$deep.(($rem = self::minutesText($d['sleep_rem_minutes'])) !== null ? ', REM '.$rem : '').')' : '') : null,
+                    $d['resting_heart_rate'] !== null ? 'reposo '.$d['resting_heart_rate'].' lpm' : null,
+                    $d['hrv_ms'] !== null ? 'HRV '.$d['hrv_ms'].' ms' : null,
+                    $d['steps'] !== null ? $d['steps'].' pasos en el día' : null,
+                ]);
+                $md .= '- **Ese día:** '.($parts === [] ? 'sin resumen' : implode(' · ', $parts))."\n";
+            }
+            $md .= "\n";
+        }
+
+        return $md;
+    }
+
+    /**
+     * @param  array<string, list<array<string, mixed>>>  $series
+     * @param  list<array<string, mixed>>  $stages
+     */
+    private static function timelineMarkdown(array $series, array $stages, string $tz, CarbonImmutable $from, CarbonImmutable $to, int $bucket): string
+    {
+        $fmt = fn (string $iso): string => CarbonImmutable::parse($iso)->setTimezone($tz)->format('d/m H:i');
+        $md = '# 📈 Salud intradía · '.$fmt($from->toISOString()).' → '.$fmt($to->toISOString()).' (tramos de '.$bucket." min, $tz)\n\n";
+        $labels = ['heart_rate' => 'Pulso (lpm)', 'hrv' => 'HRV (ms)', 'spo2' => 'SpO2 (%)', 'respiratory_rate' => 'Respiración (rpm)', 'steps' => 'Pasos', 'active_kcal' => 'Kcal activas'];
+        foreach ($series as $metric => $points) {
+            $md .= '## '.$labels[$metric].' ('.count($points)." tramos)\n";
+            $md .= $points === [] ? "Sin datos.\n\n" : implode(', ', array_map(fn (array $p): string => CarbonImmutable::parse($p['t'])->setTimezone($tz)->format('H:i').' '.ZenithShapes::js($p['value'])
+                .($p['min'] !== null && $p['max'] !== null && $p['min'] != $p['max'] ? ' ('.ZenithShapes::js($p['min']).'–'.ZenithShapes::js($p['max']).')' : ''), $points))."\n\n";
+        }
+        if ($stages !== []) {
+            $names = ['in_bed' => 'en cama', 'asleep' => 'dormido', 'awake' => 'despierto', 'light' => 'ligero', 'deep' => 'profundo', 'rem' => 'REM'];
+            $md .= '## Fases del sueño ('.count($stages)." tramos)\n".implode(', ', array_map(fn (array $s): string => $fmt($s['start']).'–'.CarbonImmutable::parse($s['end'])->setTimezone($tz)->format('H:i').' '.$names[$s['stage']], $stages))."\n";
+        }
+
+        return $md;
+    }
+
+    /** Fecha del Worker (YYYY-MM-DD o ISO) como milisegundos; un día solo llega hasta el final del día. */
     private static function bound(mixed $value, string $field, bool $end = false): ?int
     {
         if ($value === null || $value === '') {
