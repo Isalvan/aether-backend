@@ -12,6 +12,7 @@ use Zenith\Planning\Actions\ScheduleTemplates;
 use Zenith\Planning\Http\ValidateScheduleDocument;
 use Zenith\Shared\Http\HandlesZenithExceptions;
 use Zenith\Shared\Http\Validation;
+use Zenith\Shared\Support\ClientKey;
 
 class PlanTemplateController
 {
@@ -29,6 +30,7 @@ class PlanTemplateController
     public function store(Request $request, ValidateScheduleDocument $validate, ScheduleTemplates $action): JsonResponse|Response
     {
         $data = $validate->execute($request, true);
+        $data += $request->validate(['id' => ClientKey::rule()], Validation::messages());
         /** @var User $user */
         $user = $request->user();
 

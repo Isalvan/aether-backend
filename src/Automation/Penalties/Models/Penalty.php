@@ -11,6 +11,7 @@ use Platform\System\Traits\HasUuidV7;
  * @property string $user_id
  * @property Carbon $week_start
  * @property int $unit
+ * @property Carbon|null $missed_date
  * @property int $amount_minor
  * @property string $currency
  * @property string|null $source_wallet_id
@@ -44,10 +45,10 @@ class Penalty extends Model
 
     protected $table = 'automation_penalties';
 
-    protected $fillable = ['user_id', 'week_start', 'unit', 'amount_minor', 'currency', 'source_wallet_id', 'target_wallet_id', 'status', 'rejection_reason', 'transaction_id', 'requested_at', 'posted_at', 'refund_requested_at', 'refunded_at'];
+    protected $fillable = ['user_id', 'week_start', 'unit', 'missed_date', 'amount_minor', 'currency', 'source_wallet_id', 'target_wallet_id', 'status', 'rejection_reason', 'transaction_id', 'requested_at', 'posted_at', 'refund_requested_at', 'refunded_at'];
 
     protected function casts(): array
     {
-        return ['week_start' => 'date', 'unit' => 'integer', 'amount_minor' => 'integer', 'requested_at' => 'datetime', 'posted_at' => 'datetime', 'refund_requested_at' => 'datetime', 'refunded_at' => 'datetime'];
+        return ['week_start' => 'date', 'unit' => 'integer', 'missed_date' => 'date', 'amount_minor' => 'integer', 'requested_at' => 'datetime', 'posted_at' => 'datetime', 'refund_requested_at' => 'datetime', 'refunded_at' => 'datetime'];
     }
 }

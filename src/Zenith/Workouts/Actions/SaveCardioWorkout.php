@@ -9,6 +9,7 @@ use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Models\User;
 use Zenith\Compliance\Actions\EvaluateAffectedWeeks;
 use Zenith\Shared\Exceptions\ZenithException;
+use Zenith\Shared\Support\ClientKey;
 use Zenith\Workouts\Exceptions\WorkoutVersionConflict;
 use Zenith\Workouts\Models\CardioDetail;
 use Zenith\Workouts\Models\Workout;
@@ -22,7 +23,7 @@ class SaveCardioWorkout
     {
         return DB::transaction(function () use ($user, $data, $id): Workout {
             User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
-            $existing = $id === null ? $this->header->existing($user->id, $data['client_id'] ?? null) : null;
+            $existing = $id === null ? $this->header->existing($user->id, $data['client_id'] ?? null, ClientKey::requested($data)) : null;
             if ($existing !== null) {
                 return $existing;
             }

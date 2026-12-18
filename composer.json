@@ -9,7 +9,7 @@
         "php": "^8.5",
         "darkaonline/l5-swagger": "^11.1",
         "laravel/framework": "^13.0",
-        "laravel/mcp": "1.1.2",
+        "laravel/mcp": "1.2.1",
         "laravel/reverb": "^1.12",
         "laravel/sanctum": "^4.0",
         "laravel/socialite": "^5.31",

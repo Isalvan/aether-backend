@@ -3248,7 +3248,7 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
 
 ### Endpoints de ejercicios (`/api/v1/zenith/exercises`)
 
-- `GET /api/v1/zenith/exercises`: catálogo de ejercicios visibles para el usuario autenticado (los 35 ejercicios predefinidos globales y los ejercicios propios no eliminados).
+- `GET /api/v1/zenith/exercises`: catálogo de ejercicios visibles para el usuario autenticado (los 419 ejercicios del sistema: los 35 originales y los 384 de la biblioteca ilustrada de la aplicación, más los ejercicios propios no eliminados).
   - Parámetros de consulta:
     - `scope`: `"all"` (por defecto), `"system"`, `"custom"`.
     - `status`: `"active"` (por defecto), `"archived"`, `"all"`.
@@ -3552,6 +3552,22 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
   - Parámetros de ruta: `date` (`YYYY-MM-DD`).
   - Respuesta HTTP 204 No Content.
   - Errores: HTTP 401, HTTP 403, HTTP 404 (si no existe pesaje para ese día), HTTP 422 (fecha malformada).
+
+### Endpoints de salud diaria (`/api/v1/zenith/health/days`)
+
+Resumen por día que la app Android de Zenith lee de Health Connect (pasos, sueño, pulso, oxígeno en sangre…). Un registro por cuenta y día local; la noche cuenta para el día en que te despiertas. Toda métrica es opcional.
+
+- `GET /api/v1/zenith/health/days`: lista paginada por fecha descendente.
+  - Parámetros: `from`, `to` (`YYYY-MM-DD`, inclusivos), `per_page` (1–400, por defecto 90), `page`.
+  - Respuesta: `{ "data": [ZenithHealthDay], "meta": PaginationMeta }`.
+- `PUT /api/v1/zenith/health/days`: guarda hasta 400 días de una vez (`{ "days": [...] }`). Fusiona como Firestore con merge: un campo que no viene se conserva y uno a `null` se borra (`sleep: null` borra todo el bloque de sueño).
+  - Cada día: `date` (obligatoria, hasta mañana en la zona de la cuenta, sin repetir), `steps`, `distance_km`, `active_kcal`, `heart_rate {avg,min,max}`, `resting_heart_rate`, `hrv_ms`, `spo2 {avg,min}`, `respiratory_rate`, `vo2max`, `sleep {minutes, in_bed_minutes, deep_minutes, rem_minutes, light_minutes, awake_minutes, start, end}`.
+  - Rangos: pasos 0–200000; distancia 0–500 km (2 decimales); calorías 0–20000; pulso 20–250; reposo 20–200; VFC 1–500 ms; SpO2 50–100 % (1 decimal); respiración 3–80 (1 decimal); VO2 máx. 5–100 (1 decimal); minutos de sueño 0–1440 (en cama hasta 2880); `start`/`end` en ISO 8601 con zona (se devuelven en UTC).
+  - Respuesta HTTP 200: `{ "data": [ZenithHealthDay] }` con los días tal como quedan guardados.
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (clave desconocida, valor fuera de rango, día repetido o futuro).
+- `DELETE /api/v1/zenith/health/days/{date}`: borra un día. HTTP 204; HTTP 404 si no existe; HTTP 422 si la fecha está mal escrita.
+
+Tiempo real: cada escritura avisa con `resource.changed` (app `zenith`, recurso `health`).
 
 ---
 
@@ -4658,15 +4674,15 @@ El cálculo se ejecuta en memoria mediante `StreakCalculator` a partir de consul
 
 ### Endpoints de logros
 
-Son los 33 logros de la aplicación ZenithFit (rediseño del 2026-10-21, `docs/LOGROS.md` de zenith-fit): 6 familias, 4 niveles (Bronce, Plata, Oro y Zenith) y un árbol de habilidades de 10 nodos. El progreso se deriva siempre del historial completo y la tabla solo guarda cuándo se guardó cada nivel, así que cambiar las definiciones no exige migrar datos.
+Son los 33 logros de la nueva aplicación de Zenith (React + TypeScript, `src/stat-logic.ts`, 2026-12-17): 6 familias, 4 niveles (Bronce, Plata, Oro y Zenith) y un árbol de 10 nodos (ramas fuerza, constancia, cardio y cima). El progreso se deriva siempre del historial completo y la tabla solo guarda cuándo se guardó cada nivel, así que cambiar las definiciones no exige migrar datos. Los niveles guardados con los códigos del catálogo anterior (`trono_de_banca`…) se ignoran.
 
 #### Catálogo y cálculo
 
-- El catálogo está copiado tal cual de `src/utils/achievements/catalog.js` de zenith-fit en `resources/zenith/achievements.json` (`Zenith\Achievements\Catalog`).
-- `Zenith\Achievements\AchievementEngine` es el port del motor de la aplicación (`src/utils/achievements/engine.js`): mismas series efectivas (sin calentamiento), mismo reconocimiento de los básicos por clave del sistema o por nombre, mismas semanas del plan (versión vigente en cada semana, semanas de descarga, justificantes y semana en curso fuera) y el mismo calendario de Europe/Madrid.
-- `AchievementHistory` monta la entrada como la aplicación desde la API: entrenos terminados con ejercicios, pesajes, todos los justificantes, plan con su cambio pendiente y `/plan/versions`.
-- `tests/Unit/Zenith/AchievementEngineParityTest.php` pasa siete historiales sintéticos por los dos motores y exige el mismo resultado; la fixture se regenera con `tools/zenith/achievements-parity.mjs`.
-- Las recompensas del árbol (títulos, temas, etc.) son solo texto, como en la aplicación.
+- El catálogo (`id`, familia, umbrales, unidad, decimales, secreto, icono, etiquetas por nivel) está copiado de `stat-logic.ts` en `resources/zenith/achievements.json` (`Zenith\Achievements\Catalog`). Los temas antiguos se conservan porque los valida el ajuste `theme`.
+- `Zenith\Achievements\AchievementEngine` es el port de `computeAchievements` y del árbol de la aplicación: series efectivas sin calentamiento, básicos por clave de la biblioteca o por nombre, semanas de lunes a domingo con la meta semanal (días disponibles del perfil, si no `weekly_workout_goal`, si no 4), semanas de descarga y justificantes, y la semana en curso fuera.
+- `AchievementHistory` monta la entrada como la aplicación desde la API: entrenos terminados con su `local_date` y horas en la zona de la cuenta, pesajes, justificantes y plan (`0` = domingo en la API, lunes primero en la app).
+- `tests/Unit/Zenith/AchievementEngineParityTest.php` pasa ocho historiales sintéticos por los dos motores y exige el mismo resultado; la fixture se regenera con `tools/zenith/achievements-parity.mjs` sobre `stat-logic.ts` empaquetado con esbuild.
+- Los nodos del árbol no dan recompensas (`reward: null`), como en la aplicación nueva.
 
 #### Niveles ya celebrados (`/achievements/seen`)
 
@@ -4690,11 +4706,11 @@ La aplicación calcula sus logros y guarda el nivel que ya ha celebrado de cada 
     {
       "data": [
         {
-          "code": "trono_de_banca",
-          "name": "Trono de Banca",
+          "code": "bench",
+          "name": "Press de banca",
           "family": "fuerza",
-          "icon": "Crown",
-          "description": "Carga máxima levantada en Press de Banca plano con barra en serie efectiva.",
+          "icon": "Dumbbell",
+          "description": "Carga máxima en press de banca en serie efectiva.",
           "secret": false,
           "composite": false,
           "thresholds": [70, 90, 110, 130],
@@ -4729,10 +4745,10 @@ La aplicación calcula sus logros y guarda el nivel que ya ha celebrado de cada 
   - Respuesta HTTP 200 OK con lo mismo que el `GET` y además `meta.newly_unlocked`, los niveles guardados en esta llamada:
     ```json
     {
-      "data": [{ "code": "trono_de_banca", "level": 2, "unlocked": [{ "level": 1, "achieved_at": "2026-10-13T12:00:00.000000Z" }, { "level": 2, "achieved_at": "2026-10-13T12:00:00.000000Z" }] }],
+      "data": [{ "code": "bench", "level": 2, "unlocked": [{ "level": 1, "achieved_at": "2026-10-13T12:00:00.000000Z" }, { "level": 2, "achieved_at": "2026-10-13T12:00:00.000000Z" }] }],
       "meta": {
         "summary": { "unlocked": 1, "total": 33, "levels": 2, "max_levels": 132 },
-        "newly_unlocked": [{ "code": "trono_de_banca", "level": 2, "threshold": 90, "reached_on": "2026-10-05" }]
+        "newly_unlocked": [{ "code": "bench", "level": 2, "threshold": 90, "reached_on": "2026-10-05" }]
       }
     }
     ```

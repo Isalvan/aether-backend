@@ -2,6 +2,7 @@
 
 namespace Zenith\Exercises\Http\Controllers;
 
+use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -15,6 +16,7 @@ use Zenith\Exercises\Actions\UpdateExercise;
 use Zenith\Exercises\Models\Exercise;
 use Zenith\Shared\Http\HandlesZenithExceptions;
 use Zenith\Shared\Http\Validation;
+use Zenith\Shared\Support\ClientKey;
 
 #[OA\Tag(name: 'Zenith ejercicios')]
 class ExerciseController
@@ -95,12 +97,19 @@ class ExerciseController
         }
         $presence = $partial ? 'sometimes' : 'required';
         $rules = [
-            'name' => [$presence, 'required', 'string', 'min:1', 'max:100'],
+            'name' => [$presence, 'required', 'string', 'min:1', 'max:100', static function (string $attribute, mixed $value, Closure $fail): void {
+                if (is_string($value) && mb_strlen(Exercise::normalize($value), 'UTF-8') > Exercise::MAX_NORMALIZED_LENGTH) {
+                    $fail('El nombre normalizado no puede superar '.Exercise::MAX_NORMALIZED_LENGTH.' caracteres.');
+                }
+            }],
             'muscle_code' => [$presence, 'required', 'string', 'in:'.implode(',', Exercise::MUSCLES)],
             'equipment_code' => [$presence, 'required', 'string', 'in:'.implode(',', Exercise::EQUIPMENT)],
         ];
         if ($partial) {
             $rules['is_active'] = ['sometimes', 'boolean'];
+        } else {
+            // Id generado en la app: el ejercicio propio tiene el mismo id en el dispositivo y en el backend.
+            $rules['id'] = ClientKey::rule();
         }
         $data = $request->validate([...$rules, ...Validation::rest()], Validation::messages());
         if (array_key_exists('rest', $data)) {

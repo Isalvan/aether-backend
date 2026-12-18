@@ -8,10 +8,11 @@ use Platform\Identity\Models\User;
 use Zenith\Planning\Exceptions\TemplateNotFound;
 use Zenith\Planning\Models\TrainingSchedule;
 use Zenith\Shared\Exceptions\ZenithException;
+use Zenith\Shared\Support\ClientKey;
 
 class ScheduleTemplates
 {
-    public function __construct(private WriteScheduleDocument $write, private SavePlan $savePlan, private GetPlan $getPlan) {}
+    public function __construct(private WriteScheduleDocument $write, private SavePlan $savePlan, private GetPlan $getPlan, private EffectivePlan $effectivePlan) {}
 
     /** @return list<array<string, mixed>> */
     public function index(string $userId, bool $full = false): array
@@ -43,10 +44,22 @@ class ScheduleTemplates
     {
         return DB::transaction(function () use ($user, $data): TrainingSchedule {
             User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $requested = ClientKey::requested($data);
+            $already = ClientKey::existing(TrainingSchedule::class, 'user_id', $user->id, $requested);
+            if ($already !== null) {
+                if ($already->kind !== 'template') {
+                    throw new ZenithException('Ese identificador ya está en uso.', 409);
+                }
+
+                return $already->load('days.routine');
+            }
             if (TrainingSchedule::query()->where('user_id', $user->id)->where('kind', 'template')->count() >= (int) config('zenith.max_schedule_templates')) {
                 throw ZenithException::invalid('name', 'Has alcanzado el límite de plantillas.');
             }
             $schedule = new TrainingSchedule;
+            if ($requested !== null) {
+                $schedule->id = $requested;
+            }
             $schedule->user_id = $user->id;
             $schedule->kind = 'template';
 
@@ -87,7 +100,8 @@ class ScheduleTemplates
     {
         return DB::transaction(function () use ($user, $name): TrainingSchedule {
             User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
-            $schedule = TrainingSchedule::query()->where('user_id', $user->id)->where('kind', 'active')->with('days.routine')->first();
+            // Promueve un plan pendiente ya vencido bajo el mismo bloqueo antes de copiarlo.
+            $schedule = $this->effectivePlan->resolveLocked($user->id, $this->getPlan->today($user->id));
 
             return $this->create($user, ['name' => $name, 'weeks_count' => $schedule->weeks_count ?? 1,
                 'weeks' => $schedule?->routineWeeks() ?? [array_fill(0, 7, null)], 'deload_weeks' => $schedule?->deloadWeeks() ?? []]);

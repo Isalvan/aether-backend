@@ -20,17 +20,21 @@ class MergeWorkouts
 {
     public const MAX_NOTES = 5000;
 
-    public function __construct(private GetWorkout $get, private LogWorkout $log, private DeleteWorkout $delete) {}
+    public function __construct(private GetWorkout $get, private CreateWorkoutHeader $header, private LogWorkout $log) {}
 
     /**
      * @param  array{0: string, 1: string}  $ids
      * @param  array<string, int>  $versions  Versión esperada de cada original, por identificador.
      * @return array{workout: Workout, conflicts: int, deleted: list<string>}
      */
-    public function execute(User $user, array $ids, array $versions = [], ?string $name = null, ?string $notes = null, bool $deleteOriginals = false): array
+    public function execute(User $user, array $ids, array $versions = [], ?string $name = null, ?string $notes = null, bool $deleteOriginals = false, ?string $clientId = null): array
     {
-        return DB::transaction(function () use ($user, $ids, $versions, $name, $notes, $deleteOriginals): array {
+        return DB::transaction(function () use ($user, $ids, $versions, $name, $notes, $deleteOriginals, $clientId): array {
             User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $existing = $this->header->existing($user->id, $clientId);
+            if ($existing !== null) {
+                return ['workout' => $existing, 'conflicts' => 0, 'deleted' => []];
+            }
             [$a, $b] = array_map(function (string $id) use ($user, $versions): Workout {
                 $workout = $this->get->execute($user->id, $id, true);
                 if (isset($versions[$id]) && $versions[$id] !== $workout->version) {
@@ -47,6 +51,9 @@ class MergeWorkouts
             if ($exercises === []) {
                 throw new ZenithException('No hay ejercicios que fusionar.', 422);
             }
+            $this->assertDocumentLimits($exercises);
+
+            $deleted = $deleteOriginals ? [$a->id, $b->id] : [];
             $merged = $this->log->execute($user, [
                 'name' => $name ?? $a->name,
                 'notes' => $notes ?? $this->notes($a->notes, $b->notes),
@@ -54,22 +61,45 @@ class MergeWorkouts
                 'completed_at' => (($a->completed_at?->getTimestamp() ?? 0) >= ($b->completed_at?->getTimestamp() ?? 0) ? $a->completed_at : $b->completed_at)?->toISOString(),
                 'routine_id' => $a->routine_id ?? $b->routine_id,
                 'routine_name' => $a->routine_name ?? $b->routine_name,
+                'client_id' => $clientId,
                 'exercises' => $exercises,
+                'replaces' => $deleted,
             ]);
-
-            $deleted = [];
-            if ($deleteOriginals) {
-                foreach ([$a, $b] as $original) {
-                    $this->delete->execute($user, $original->id);
-                    $deleted[] = $original->id;
-                }
-            }
 
             return ['workout' => $merged, 'conflicts' => $conflicts, 'deleted' => $deleted];
         });
     }
 
-    /** @return array{0: list<array<string, mixed>>, 1: int} */
+    /**
+     * Comprueba los mismos límites estructurales que la edición directa antes de guardar o borrar.
+     *
+     * @param  list<array{exercise_id: string, notes: string|null, sets: list<array<string, mixed>>}>  $exercises
+     */
+    private function assertDocumentLimits(array $exercises): void
+    {
+        $maxExercises = min(32767, (int) config('zenith.max_exercises_per_workout'));
+        if (count($exercises) > $maxExercises) {
+            $message = "El entrenamiento fusionado supera el límite de {$maxExercises} ejercicios por entrenamiento.";
+            throw new ZenithException($message, 422, ['exercises' => [$message]]);
+        }
+        $maxSets = min(32767, (int) config('zenith.max_sets_per_exercise'));
+        $maxDrops = min(32767, (int) config('zenith.max_drops_per_set'));
+        foreach ($exercises as $ei => $exercise) {
+            if (count($exercise['sets']) > $maxSets) {
+                $message = "El entrenamiento fusionado supera el límite de {$maxSets} series por ejercicio.";
+                throw new ZenithException($message, 422, ["exercises.{$ei}.sets" => [$message]]);
+            }
+            foreach ($exercise['sets'] as $si => $set) {
+                $drops = $set['drops'] ?? [];
+                if (is_array($drops) && count($drops) > $maxDrops) {
+                    $message = "El entrenamiento fusionado supera el límite de {$maxDrops} descensos por serie.";
+                    throw new ZenithException($message, 422, ["exercises.{$ei}.sets.{$si}.drops" => [$message]]);
+                }
+            }
+        }
+    }
+
+    /** @return array{0: list<array{exercise_id: string, notes: string|null, sets: list<array<string, mixed>>}>, 1: int} */
     private function exercises(Workout $a, Workout $b): array
     {
         $groups = [];
@@ -79,7 +109,7 @@ class MergeWorkouts
                 if ($payload['exercise_id'] === null) {
                     throw new ZenithException('Un ejercicio ya no existe en el catálogo ('.$payload['name'].'); corrígelo antes de fusionar.', 422);
                 }
-                $key = $payload['exercise_id'];
+                $key = (string) $payload['exercise_id'];
                 $groups[$key] ??= ['exercise_id' => $key, 'notes' => [], 'a' => [], 'b' => []];
                 $groups[$key][$side] = [...$groups[$key][$side], ...$payload['sets']];
                 if (is_string($payload['notes']) && $payload['notes'] !== '') {
