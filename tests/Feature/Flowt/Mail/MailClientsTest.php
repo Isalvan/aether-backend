@@ -105,7 +105,7 @@ it('traduce la respuesta de Gemini como Flowt: confianza, categorías de la dire
     $item = ['tipo' => 'ingreso', 'importe' => 100, 'fecha' => '2026-11-23', 'descripcion' => 'X', 'confianza' => 'media', 'categoria_sugerida' => 'alimentacion', 'renta_tipo' => 'intereses'];
     expect(GeminiBankEmailParser::movement($item, $categories))->toMatchArray(['kind' => 'income', 'amount' => '100.0', 'confidence' => 70, 'category_id' => null, 'tax_kind' => 'interest'])
         ->and(GeminiBankEmailParser::movement(['confianza' => 'baja', 'categoria_sugerida' => 'sin_categorizar'] + $item, $categories)['confidence'])->toBe(40)
-        ->and(GeminiBankEmailParser::movement($item, $categories, tradeRepublic: true)['kind'])->toBe('expense')
+        ->and(GeminiBankEmailParser::movement(['renta_tipo' => 'ninguno'] + $item, $categories, tradeRepublic: true)['kind'])->toBe('expense')
         ->and(GeminiBankEmailParser::movement(['tipo' => 'ingreso', 'categoria_sugerida' => 'nomina'] + $item, $categories)['category_id'])->toBe('0198d1c2-0000-7000-8000-000000000002')
         ->and(GeminiBankEmailParser::movement(array_diff_key($item, ['renta_tipo' => 1]), $categories))->not->toHaveKey('tax_kind');
 });
@@ -114,6 +114,19 @@ it('aplica la regla de Trade Republic sobre el texto enviado', function () {
     Http::fake(['generativelanguage.googleapis.com/*' => Http::response(['candidates' => [['content' => ['parts' => [['text' => json_encode([['tipo' => 'ingreso', 'importe' => 5, 'confianza' => 'alta']])]]]]]])]);
     expect(app(GeminiBankEmailParser::class)->parse('Aviso de Trade Republic: 5,00 €', 'Mon, 23 Nov 2026 10:00:00 +0100', 'k', 'gemini-3.5-flash', [])[0]['kind'])->toBe('expense');
 });
+
+it('respeta en Trade Republic los ingresos claros y fuerza a gasto el resto', function (array $item, string $expected) {
+    expect(GeminiBankEmailParser::movement($item + ['importe' => 5, 'confianza' => 'alta'], [], tradeRepublic: true)['kind'])->toBe($expected);
+})->with([
+    'intereses por la Renta' => [['tipo' => 'ingreso', 'descripcion' => 'Trade Republic', 'renta_tipo' => 'intereses'], 'income'],
+    'dividendos por la Renta' => [['tipo' => 'ingreso', 'descripcion' => 'Trade Republic', 'renta_tipo' => 'dividendos'], 'income'],
+    'venta por la Renta' => [['tipo' => 'ingreso', 'descripcion' => 'Trade Republic', 'renta_tipo' => 'venta_inversion'], 'income'],
+    'intereses por el concepto' => [['tipo' => 'ingreso', 'descripcion' => 'Pago de intereses'], 'income'],
+    'devolución de una compra' => [['tipo' => 'ingreso', 'descripcion' => 'Devolución Amazon'], 'income'],
+    'ingreso sin motivo claro' => [['tipo' => 'ingreso', 'descripcion' => 'Mercadona', 'renta_tipo' => 'ninguno'], 'expense'],
+    'compra de inversión' => [['tipo' => 'ingreso', 'descripcion' => 'Plan de ahorro', 'renta_tipo' => 'compra_inversion'], 'expense'],
+    'gasto con concepto de interés' => [['tipo' => 'gasto', 'descripcion' => 'Intereses del préstamo'], 'expense'],
+]);
 
 it('no propaga cuerpos de error de proveedores en las excepciones', function () {
     Http::fake(['generativelanguage.googleapis.com/*' => Http::response(['error' => 'respuesta-confidencial-sintetica'], 500)]);

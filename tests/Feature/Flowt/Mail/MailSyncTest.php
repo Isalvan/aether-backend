@@ -292,7 +292,8 @@ it('envía a revisión un remitente ambiguo y acepta remitente con nombre o dire
     );
     $this->gmail->messages['direccion-suelta'] = new GmailMessage(
         'direccion-suelta', null, 'avisos@banco.test', 'Compra confirmada',
-        CarbonImmutable::now('UTC'), 'Compra confirmada de 12,50 EUR en Comercio de prueba.', true,
+        // Dos horas después: dos avisos iguales del mismo minuto irían a revisión como posible duplicado.
+        CarbonImmutable::now('UTC')->subHours(2), 'Compra confirmada de 12,50 EUR en Comercio de prueba.', true,
     );
     $this->artisan('flowt:mail:sync')->assertSuccessful();
     expect(BankEmail::query()->where('gmail_message_id', 'con-nombre')->sole()->status)->toBe('processed')
@@ -300,7 +301,7 @@ it('envía a revisión un remitente ambiguo y acepta remitente con nombre o dire
         ->and(Transaction::query()->count())->toBe(2);
 });
 
-it('comprueba como Flowt que los dígitos del importe aparecen en el cuerpo', function (string $body, string $validAmount, int $expectedMinor, ?string $rejectedAmount) {
+it('comprueba que el importe exacto aparece escrito en el cuerpo', function (string $body, string $validAmount, int $expectedMinor, ?string $rejectedAmount) {
     $this->gmail->messages['mensaje-sintetico'] = new GmailMessage(
         'mensaje-sintetico', null, 'avisos@banco.example.test', 'Compra', CarbonImmutable::now('UTC'), $body, true,
     );
@@ -325,6 +326,11 @@ it('comprueba como Flowt que los dígitos del importe aparecen en el cuerpo', fu
     'miles con punto' => ['Compra de 1.234,56 EUR', '1234.56', 123456, '99.99'],
     'decimales simples' => ['Compra de 12,50 EUR', '12.50', 1250, '13.50'],
     'entero' => ['Compra de 30 EUR', '30.00', 3000, '31.00'],
+    'el saldo no es el importe' => ['Compra de 2,50 EUR. Saldo disponible 1.312,50 EUR', '2.50', 250, '12.50'],
+    'mismas cifras, otro valor' => ['Compra de 1.250,00 EUR', '1250.00', 125000, '125.00'],
+    'una fecha con puntos' => ['Compra de 9,99 EUR el 19.12.2026', '9.99', 999, '19.12'],
+    'miles en inglés' => ['Compra de 1,234.56 EUR', '1234.56', 123456, '234.56'],
+    'decimal con punto' => ['Compra de 12.5 EUR', '12.50', 1250, '125.00'],
 ]);
 
 it('acota los campos de texto de la extracción antes de guardarla aunque el movimiento se rechace', function () {
