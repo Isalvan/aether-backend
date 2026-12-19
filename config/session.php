@@ -143,6 +143,19 @@ return [
     |
     */
 
+    /*
+    |--------------------------------------------------------------------------
+    | XSRF Cookie Name
+    |--------------------------------------------------------------------------
+    |
+    | Nombre de la cookie con el token CSRF que leen los fronts. Cambiarlo solo
+    | hace falta cuando dos instalaciones comparten dominio padre (p. ej. prod
+    | y sandbox en .aetherhub.es). La cabecera sigue siendo X-XSRF-TOKEN.
+    |
+    */
+
+    'xsrf_cookie' => env('SESSION_XSRF_COOKIE', 'XSRF-TOKEN'),
+
     'path' => env('SESSION_PATH', '/'),
 
     /*
