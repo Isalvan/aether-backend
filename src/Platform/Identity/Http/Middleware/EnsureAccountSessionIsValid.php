@@ -7,6 +7,7 @@ use Illuminate\Auth\SessionGuard;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Platform\Identity\Models\User;
+use Platform\Identity\Sessions\LoggedOutSessions;
 use Symfony\Component\HttpFoundation\Response;
 
 class EnsureAccountSessionIsValid
@@ -28,6 +29,7 @@ class EnsureAccountSessionIsValid
 
         if ($user === null
             || ! $user->isActive()
+            || LoggedOutSessions::contains($request->session()->getId())
             || $request->session()->get('session_version') !== $user->session_version
         ) {
             $guard->logout();

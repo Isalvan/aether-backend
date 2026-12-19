@@ -16,6 +16,7 @@ use Platform\Identity\Enums\UserStatus;
 use Platform\Identity\Models\User;
 use Platform\Identity\Models\UserIdentity;
 use Platform\Identity\Rules\NoNullByte;
+use Platform\Identity\Sessions\LoggedOutSessions;
 
 class AuthController
 {
@@ -252,9 +253,11 @@ class AuthController
     )]
     public function logout(Request $request): JsonResponse
     {
+        $sessionId = $request->session()->getId();
         Auth::guard('web')->logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+        LoggedOutSessions::forget($sessionId);
 
         return response()->json(null, 204);
     }
