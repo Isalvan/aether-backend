@@ -5,6 +5,7 @@ namespace Platform\Identity\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use OpenApi\Attributes as OA;
@@ -18,6 +19,11 @@ use Platform\Identity\Rules\NoNullByte;
 
 class AuthController
 {
+    /** Fallos de contraseña admitidos por cuenta en la ventana antes de responder 429. */
+    private const MAX_FAILED_LOGINS = 10;
+
+    private const FAILED_LOGIN_WINDOW_SECONDS = 900;
+
     #[OA\Post(
         path: '/api/v1/auth/register',
         summary: 'Registro de nuevo usuario mediante invitación',
@@ -155,11 +161,23 @@ class AuthController
         $credentials['email'] = strtolower(trim($credentials['email']));
         $credentials['status'] = UserStatus::ACTIVE->value;
 
+        // Además del límite por IP (throttle:auth), los fallos se cuentan por cuenta: repartir los intentos
+        // entre muchas IP no permite probar contraseñas de una misma cuenta sin freno.
+        $throttleKey = 'login-failures:'.hash('sha256', $credentials['email']);
+        if (RateLimiter::tooManyAttempts($throttleKey, self::MAX_FAILED_LOGINS)) {
+            return response()->json(['message' => 'Demasiados intentos fallidos. Inténtalo más tarde.'], 429, [
+                'Retry-After' => (string) RateLimiter::availableIn($throttleKey),
+            ]);
+        }
+
         if (! Auth::guard('web')->attempt($credentials)) {
+            RateLimiter::hit($throttleKey, self::FAILED_LOGIN_WINDOW_SECONDS);
+
             throw ValidationException::withMessages([
                 'email' => ['Las credenciales no son válidas.'],
             ]);
         }
+        RateLimiter::clear($throttleKey);
 
         $request->session()->regenerate();
         /** @var User $user */

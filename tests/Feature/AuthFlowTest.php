@@ -123,6 +123,47 @@ it('limits login requests to ten per minute per ip', function () {
     ])->assertStatus(429)->assertHeader('Retry-After');
 });
 
+it('limits failed logins per account even when they come from many ips', function () {
+    UserFactory::new()->create(['email' => 'spread.attack@aether.local', 'password' => 'a-very-secure-password']);
+
+    for ($attempt = 0; $attempt < 10; $attempt++) {
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.'.($attempt + 1)])
+            ->postJson('/api/v1/auth/login', ['email' => 'Spread.Attack@aether.local', 'password' => 'wrong-password'])
+            ->assertUnprocessable();
+    }
+
+    // Ni siquiera la contraseña correcta entra mientras dura el bloqueo de la cuenta, y otra cuenta no se ve afectada.
+    $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.50'])
+        ->postJson('/api/v1/auth/login', ['email' => 'spread.attack@aether.local', 'password' => 'a-very-secure-password'])
+        ->assertStatus(429)->assertHeader('Retry-After');
+    $this->assertGuest('web');
+    UserFactory::new()->create(['email' => 'other.account@aether.local', 'password' => 'a-very-secure-password']);
+    $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.51'])
+        ->postJson('/api/v1/auth/login', ['email' => 'other.account@aether.local', 'password' => 'a-very-secure-password'])
+        ->assertOk();
+
+    $this->travel(16)->minutes();
+    $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.52'])
+        ->postJson('/api/v1/auth/login', ['email' => 'spread.attack@aether.local', 'password' => 'a-very-secure-password'])
+        ->assertOk();
+});
+
+it('resets the failed login count after a successful login', function () {
+    UserFactory::new()->create(['email' => 'forgetful@aether.local', 'password' => 'a-very-secure-password']);
+    $login = fn (string $password, int $ip) => $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.'.$ip])
+        ->postJson('/api/v1/auth/login', ['email' => 'forgetful@aether.local', 'password' => $password]);
+
+    for ($attempt = 0; $attempt < 9; $attempt++) {
+        $login('wrong-password', $attempt + 1)->assertUnprocessable();
+    }
+    $login('a-very-secure-password', 20)->assertOk();
+    $this->postJson('/api/v1/auth/logout')->assertNoContent();
+    for ($attempt = 0; $attempt < 9; $attempt++) {
+        $login('wrong-password', $attempt + 30)->assertUnprocessable();
+    }
+    $login('a-very-secure-password', 40)->assertOk();
+});
+
 it('rejects registration without a valid invitation and does not enumerate users', function () {
     $response = $this->postJson('/api/v1/auth/register', [
         'name' => 'No Invite',
