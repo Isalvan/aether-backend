@@ -5,13 +5,13 @@
 ### Servicios y salud
 - `GET /api/v1/health`: registrado en `PlatformServiceProvider`. Devuelve estado general (`ok`), timestamp y estado de conectividad con `database`, `redis` y `rabbitmq` (HTTP 200 o 503). No equivale a una prueba completa de consumo del broker.
 - `GET /up`: comprobación de salud nativa de Laravel.
-- `/api/documentation`: Swagger UI interactivo generado por L5 Swagger. Expone la documentación interactiva y permite probar los endpoints de salud y autenticación.
+- `/api/documentation`: Swagger UI interactivo generado por L5 Swagger. Expone la documentación interactiva y permite probar los endpoints de salud y autenticación. Junto con `/docs` (el JSON de OpenAPI) solo se sirve con `AETHER_API_DOCS=true`; por defecto está activo fuera de producción y en producción responde 404.
 - `/`: vista inicial del framework.
 - `GET /sanctum/csrf-cookie`: cookie CSRF para clientes de primera parte; no autentica por sí sola.
 
 ### Flujo de autenticación de primera parte (`routes/api.php`)
 - `POST /api/v1/auth/register`: recibe `name`, `email`, `password` (no puede contener el byte nulo `\0`) e `invitation_token`. Exige invitación válida no expirada, crea la cuenta con estado `active` y rol `user` (ignorando roles enviados por cliente), consume la invitación de forma atómica y establece sesión de primera parte (HTTP 201).
-- `POST /api/v1/auth/login`: recibe `email` y `password`. Autentica cuentas en estado `active`, rota la sesión, actualiza `last_login_at` y devuelve la identidad mínima (HTTP 200). Rechaza credenciales inválidas y cuentas inactivas con error genérico (HTTP 422).
+- `POST /api/v1/auth/login`: recibe `email` y `password`. Autentica cuentas en estado `active`, rota la sesión, actualiza `last_login_at` y devuelve la identidad mínima (HTTP 200). Rechaza credenciales inválidas y cuentas inactivas con error genérico (HTTP 422). Además del límite de 10 peticiones por minuto e IP, tras 10 contraseñas fallidas para un mismo correo en 15 minutos responde HTTP 429 con `Retry-After` desde cualquier IP; un inicio de sesión correcto pone el contador a cero.
 - `GET /api/v1/auth/me`: requiere sesión activa de Sanctum (`auth:sanctum`). Devuelve el usuario autenticado (`id`, `name`, `email`, `status`, `role`, `has_password`, `google_linked`). Solicitudes anónimas o con cuenta inactiva devuelven HTTP 401.
 - `POST /api/v1/auth/logout`: requiere sesión autenticada. Cierra la sesión web, la invalida y regenera el token CSRF (HTTP 204).
 
@@ -4772,7 +4772,7 @@ Web Push estándar (cifrado `aes128gcm` y VAPID), igual que el Worker de la apli
 
 - `GET /api/v1/zenith/push/config`: `{"data": {"enabled": true, "vapid_public_key": "B…", "devices_count": 1}}`. Con el push desactivado, `enabled` es `false` y `vapid_public_key` es `null`.
 - `PUT /api/v1/zenith/push/subscriptions`: da de alta o renueva el dispositivo con el resultado de `PushSubscription.toJSON()`:
-  - Cuerpo: `endpoint` (https, hasta 2000 caracteres), `keys.p256dh` (punto P-256 en base64url), `keys.auth` (base64url, de 16 a 50 caracteres) y `user_agent` (opcional; se guardan los primeros 300 caracteres).
+  - Cuerpo: `endpoint` (https, hasta 2000 caracteres, de un servicio push admitido en `ZENITH_PUSH_ALLOWED_HOSTS`: por defecto FCM, Mozilla, Apple y Windows; sin IP, puertos distintos de 443 ni credenciales, para que el servidor no llame a hosts internos), `keys.p256dh` (punto P-256 en base64url), `keys.auth` (base64url, de 16 a 50 caracteres) y `user_agent` (opcional; se guardan los primeros 300 caracteres).
   - El endpoint identifica el dispositivo. Si estaba en otra cuenta (otro usuario en el mismo navegador), pasa a la actual.
   - Hasta 20 dispositivos por cuenta; uno más responde HTTP 422 en `endpoint`.
   - Responde HTTP 200 con `{"data": {"id", "user_agent", "created_at", "updated_at"}}`. Las claves y el endpoint nunca se devuelven.

@@ -57,13 +57,19 @@ En `main` están integradas las fases 0 a 8 (Platform, Flowt y Zenith), la 7.5 d
 
 ## Diferencias y riesgos vigentes
 
-1. **Swagger UI público en producción**: `/api/documentation` queda accesible sin sesión. Describe solo el contrato; decidir si se oculta antes del despliegue real.
+1. **Swagger UI**: desde la auditoría de seguridad del 2026-12-19, `/api/documentation` y `/docs` responden 404 en producción salvo con `AETHER_API_DOCS=true`.
 2. **Puertos publicados en desarrollo**: Docker Compose publica puertos de los servicios de datos al host (PostgreSQL 5432, Redis 6379, RabbitMQ 5672/15672). Configuración local para depuración, no apta para despliegue público. En producción (`compose.prod.yml`) solo Caddy publica puertos.
 5. **Copias dentro del servidor**: las copias cifradas quedan en un volumen del propio servidor; falta enviarlas a un destino externo y confirmar los objetivos de recuperación.
 3. **Colas y broker**: Los eventos de integración usan RabbitMQ con `php-amqplib` directo (ADR-0005); las colas técnicas de Laravel siguen en Redis. Límites aceptados del diseño de eventos en `docs/SECURITY.md`. Los procesos `outbox` y `consumers` no escriben logs por mensaje; su estado se consulta en "Admin · Eventos".
 4. **Trampa de `REDIS_HOST` en entorno local**: Si `.env` define `REDIS_HOST` dos veces (por ejemplo, manteniendo el bloque por defecto de Laravel con `127.0.0.1` al final), el health devuelve 503 y las sesiones fallan en el contenedor. Debe mantenerse un único `REDIS_HOST=redis`.
 
 ## Verificaciones
+
+### Auditoría de seguridad tras hacer público el repositorio (2026-12-19)
+
+- Revisado: aislamiento entre cuentas (rutas con `whereUuid`, consultas por `user_id`, ids del cuerpo validados contra la cuenta), OAuth de los MCP (PKCE S256, rotación y reutilización de códigos y tokens de renovación, retorno validado), `EnsureMcpAccess` y permisos de escritura de las herramientas, CORS, CSRF de Sanctum, PIN de Flowt con bloqueo, conexión de Gmail con `state` ligado a la sesión, ID token de Google con audiencia, SQL sin interpolar, sin asignación masiva abierta.
+- Corregido: SSRF por el `endpoint` de las suscripciones Web Push (solo servicios push admitidos), límite de contraseñas fallidas por cuenta además de por IP, Swagger oculto en producción y Reverb 1.15 (avisos de `composer audit`, uno alto).
+- Sin verificar contra producción: la nube de trabajo no llega a `aetherhub.es`.
 
 ### Entrega 9.4: avisos, recordatorios e historial de multas (verificación local 2026-11-28)
 
