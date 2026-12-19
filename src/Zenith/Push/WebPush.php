@@ -19,6 +19,37 @@ class WebPush
 
     public const MAX_PAYLOAD_BYTES = 3993;
 
+    /**
+     * Endpoint HTTPS de un servicio push admitido (zenith.push.allowed_hosts), en el puerto 443 y sin credenciales.
+     * Así una suscripción no puede hacer que el servidor envíe peticiones a hosts internos o arbitrarios.
+     */
+    public static function allowedEndpoint(mixed $endpoint): bool
+    {
+        if (! is_string($endpoint) || strlen($endpoint) > 2000 || ! str_starts_with($endpoint, 'https://') || preg_match('/[\x00-\x20\\\\]/', $endpoint) === 1) {
+            return false;
+        }
+        $parts = parse_url($endpoint);
+        if (! is_array($parts) || ($parts['scheme'] ?? '') !== 'https' || isset($parts['user']) || isset($parts['pass'])
+            || (isset($parts['port']) && $parts['port'] !== 443)) {
+            return false;
+        }
+        $host = strtolower(rtrim((string) ($parts['host'] ?? ''), '.'));
+        if ($host === '' || filter_var(trim($host, '[]'), FILTER_VALIDATE_IP) !== false) {
+            return false;
+        }
+        foreach ((array) config('zenith.push.allowed_hosts', []) as $allowed) {
+            $allowed = strtolower(trim((string) $allowed));
+            if ($allowed === '') {
+                continue;
+            }
+            if (str_starts_with($allowed, '*.') ? str_ends_with($host, substr($allowed, 1)) : $host === $allowed) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static function fromBase64url(string $value): string
     {
         $decoded = base64_decode(strtr($value, '-_', '+/'), true);
@@ -108,7 +139,7 @@ class WebPush
      */
     public function send(array $device, array $payload, int $now): array
     {
-        if (! str_starts_with($device['endpoint'], 'https://')) {
+        if (! self::allowedEndpoint($device['endpoint'])) {
             throw new InvalidArgumentException('Endpoint push no válido.');
         }
         $public = (string) config('zenith.push.vapid_public_key');

@@ -191,7 +191,7 @@ class ImportZenith
 
     private static function validPushDevice(mixed $endpoint, mixed $keys): bool
     {
-        if (! is_string($endpoint) || ! str_starts_with($endpoint, 'https://') || strlen($endpoint) > 2000 || filter_var($endpoint, FILTER_VALIDATE_URL) === false
+        if (! WebPush::allowedEndpoint($endpoint) || filter_var($endpoint, FILTER_VALIDATE_URL) === false
             || ! is_array($keys) || ! is_string($keys['p256dh'] ?? null) || ! is_string($keys['auth'] ?? null)
             || preg_match('/^[A-Za-z0-9_-]{16,50}$/D', $keys['auth']) !== 1) {
             return false;

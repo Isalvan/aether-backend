@@ -36,6 +36,10 @@ return [
         'vapid_public_key' => env('ZENITH_VAPID_PUBLIC_KEY'),
         'vapid_private_key' => env('ZENITH_VAPID_PRIVATE_KEY'),
         'vapid_subject' => env('ZENITH_VAPID_SUBJECT'),
+        // Servicios push de los navegadores a los que se envía. Un endpoint de otro host se rechaza para que una
+        // suscripción no haga que el servidor llame a direcciones internas (SSRF). "*.dominio" admite subdominios.
+        'allowed_hosts' => array_values(array_filter(array_map('trim', explode(',', (string) (env('ZENITH_PUSH_ALLOWED_HOSTS') ?:
+            'fcm.googleapis.com,updates.push.services.mozilla.com,web.push.apple.com,*.push.apple.com,*.notify.windows.com'))))),
     ],
 
     // Planificación.

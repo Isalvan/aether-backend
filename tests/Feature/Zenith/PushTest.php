@@ -25,7 +25,7 @@ function pushDevice(string $endpoint = 'https://push.example.net/send/123'): arr
 
 beforeEach(function () {
     $this->travelTo(CarbonImmutable::parse('2026-10-13T12:00:00Z'));
-    config(['zenith.push' => ['vapid_public_key' => PUSH_SENDER_PUBLIC, 'vapid_private_key' => PUSH_SENDER_PRIVATE, 'vapid_subject' => 'https://zenith.example']]);
+    config(['zenith.push' => ['vapid_public_key' => PUSH_SENDER_PUBLIC, 'vapid_private_key' => PUSH_SENDER_PRIVATE, 'vapid_subject' => 'https://zenith.example', 'allowed_hosts' => ['push.example.net']]]);
 });
 
 it('reproduces the RFC 8291 test vector byte for byte', function () {
@@ -80,6 +80,14 @@ it('rejects invalid subscriptions', function (array $body, string $field) {
 })->with([
     [['keys' => PUSH_RECEIVER], 'endpoint'],
     [[...pushDevice('http://push.example.net/1')], 'endpoint'],
+    // Solo servicios push admitidos: nada de hosts internos, IP, otros puertos ni credenciales en la URL (SSRF).
+    [[...pushDevice('https://reverb:8080/apps')], 'endpoint'],
+    [[...pushDevice('https://127.0.0.1/send')], 'endpoint'],
+    [[...pushDevice('https://[::1]/send')], 'endpoint'],
+    [[...pushDevice('https://push.example.net:8443/send')], 'endpoint'],
+    [[...pushDevice('https://user:secret@push.example.net/send')], 'endpoint'],
+    [[...pushDevice('https://push.example.net.evil.test/send')], 'endpoint'],
+    [[...pushDevice('https://evil.test/push.example.net')], 'endpoint'],
     [['endpoint' => 'https://push.example.net/1', 'keys' => ['p256dh' => 'AAAA', 'auth' => PUSH_RECEIVER['auth']]], 'keys.p256dh'],
     [['endpoint' => 'https://push.example.net/1', 'keys' => ['p256dh' => PUSH_RECEIVER['p256dh'], 'auth' => 'x']], 'keys.auth'],
 ]);
@@ -168,4 +176,30 @@ it('sends the daily push reminder within ten minutes of the chosen local time, o
     $this->artisan('zenith:push:reminders')->assertExitCode(0);
     Http::assertSentCount(2);
     expect(UserSettings::query()->sole()->getAttribute('last_push_reminder_on'))->not->toBeNull();
+});
+
+it('accepts the browser push services by default and rejects any other host', function (string $endpoint, bool $allowed) {
+    config(['zenith.push.allowed_hosts' => ['fcm.googleapis.com', 'updates.push.services.mozilla.com', 'web.push.apple.com', '*.push.apple.com', '*.notify.windows.com']]);
+    expect(WebPush::allowedEndpoint($endpoint))->toBe($allowed);
+})->with([
+    ['https://fcm.googleapis.com/fcm/send/abc:def', true],
+    ['https://updates.push.services.mozilla.com/wpush/v2/gAAAA', true],
+    ['https://web.push.apple.com/QGuQyavXutnMH', true],
+    ['https://wns2-par02p.notify.windows.com/w/?token=abc', true],
+    ['https://FCM.googleapis.com./fcm/send/abc', true],
+    ['https://notify.windows.com.evil.test/w', false],
+    ['https://evilnotify.windows.com/w', false],
+    ['https://fcm.googleapis.com:444/fcm/send/abc', false],
+    ['https://169.254.169.254/latest/meta-data', false],
+    ['http://fcm.googleapis.com/fcm/send/abc', false],
+    ['https://fcm.googleapis.com\\@evil.test/', false],
+]);
+
+it('does not send to a stored endpoint whose host is no longer allowed', function () {
+    Http::fake();
+    loginZenith($this, zenithUser());
+    $this->putJson('/api/v1/zenith/push/subscriptions', pushDevice('https://push.example.net/old'))->assertOk();
+    config(['zenith.push.allowed_hosts' => ['fcm.googleapis.com']]);
+    $this->postJson('/api/v1/zenith/push/test')->assertOk()->assertJsonPath('data.sent', 0)->assertJsonPath('data.failed', 1);
+    Http::assertNothingSent();
 });
