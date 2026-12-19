@@ -38,6 +38,17 @@ it('keeps a current active account session valid across requests', function () {
     $this->assertAuthenticated('web');
 });
 
+it('keeps the same session across API requests instead of starting a new one each time', function () {
+    // The session used to be started twice on API routes (Sanctum's stateful pipeline and the
+    // web group): every request got a new id and a new copy of the session, and logging out
+    // only removed the last one.
+    $this->getJson('/api/v1/auth/me')->assertOk();
+    expect(session()->getId())->toBe($this->sessionId);
+
+    $this->getJson('/api/v1/auth/me')->assertOk();
+    expect(session()->getId())->toBe($this->sessionId);
+});
+
 it('invalidates an open session after disabling the account', function () {
     app(DisableUser::class)->execute($this->user);
 
