@@ -4,6 +4,7 @@ namespace Platform\Mcp\Worker;
 
 use Carbon\CarbonImmutable;
 use Closure;
+use Flowt\Receipts\ReceiptSplit;
 use Illuminate\Support\Facades\Cache;
 use Platform\Accounts\Models\UserPreference;
 use Platform\Mcp\Tools\ContractTool;
@@ -14,7 +15,8 @@ use RuntimeException;
 /**
  * Las 46 herramientas del Worker MCP antiguo de Flowt (flowt/mcp-worker), con el mismo nombre, descripción,
  * argumentos (en español y en euros) y forma de respuesta, sobre la API del backend. Los contratos están
- * copiados tal cual en resources/mcp/flowt-worker-tools.json.
+ * copiados tal cual en resources/mcp/flowt-worker-tools.json, donde siguen las propias del backend (próximos cobros,
+ * bancos, tickets, préstamos y cuadre de huchas).
  */
 class FlowtWorkerTools
 {
@@ -399,7 +401,93 @@ class FlowtWorkerTools
 
                 return ['category' => $a['category'], 'hucha_id' => $a['hucha_id'] ?? null, 'configuration' => $result];
             },
+
+            // --- Propias del backend (no estaban en el Worker) -----------------------------------------------
+            'list_upcoming_charges' => function (array $a, InternalApi $api) {
+                $days = (int) ($a['days'] ?? 30);
+                $charges = self::data($api->call('GET', self::F.'subscriptions/upcoming', ['days' => $days]));
+                $wallets = array_column(self::wallets($api), null, 'id');
+                $items = [];
+                $byWallet = [];
+                foreach ($charges as $charge) {
+                    $wallet = $charge['wallet_id'] ?? null;
+                    $items[] = ['fecha' => $charge['date'], 'suscripcion_id' => $charge['subscription_id'], 'nombre' => $charge['name'],
+                        'importe' => FlowtShapes::euros($charge['user_amount_minor']), 'divisa' => $charge['currency'],
+                        'hucha_id' => $wallet, 'hucha' => $wallet !== null ? ($wallets[$wallet]['name'] ?? null) : null];
+                    $key = $wallet ?? '';
+                    $byWallet[$key] ??= ['minor' => 0, 'count' => 0, 'first_short' => null];
+                    $byWallet[$key]['minor'] += $charge['user_amount_minor'];
+                    $byWallet[$key]['count']++;
+                    if ($wallet !== null && $byWallet[$key]['first_short'] === null && ($wallets[$wallet]['balance_minor'] ?? 0) < $byWallet[$key]['minor']) {
+                        $byWallet[$key]['first_short'] = $charge['date'];
+                    }
+                }
+                $huchas = [];
+                foreach ($byWallet as $wallet => $total) {
+                    $balance = $wallet !== '' ? ($wallets[$wallet]['balance_minor'] ?? 0) : null;
+                    $huchas[] = ['hucha_id' => $wallet !== '' ? $wallet : null, 'nombre' => $wallet !== '' ? ($wallets[$wallet]['name'] ?? null) : null,
+                        'cobros' => $total['count'], 'total' => FlowtShapes::euros($total['minor']),
+                        'saldo' => FlowtShapes::eurosOrNull($balance), 'saldo_tras_cobros' => $balance !== null ? FlowtShapes::euros($balance - $total['minor']) : null,
+                        'alcanza' => $balance !== null ? $balance >= $total['minor'] : null, 'falta_desde' => $total['first_short']];
+                }
+                usort($huchas, fn (array $x, array $y): int => strcmp((string) $x['nombre'], (string) $y['nombre']));
+
+                return ['days' => $days, 'items' => $items, 'total' => FlowtShapes::euros(array_sum(array_column($charges, 'user_amount_minor'))), 'huchas' => $huchas];
+            },
+            'list_banks' => function (array $a, InternalApi $api) {
+                $result = $api->call('GET', self::F.'banks');
+                $meta = $result['meta'] ?? [];
+
+                return ['items' => array_map(self::bank(...), $result['data'] ?? []),
+                    'total_estimado' => FlowtShapes::euros($meta['total_estimated_minor'] ?? 0), 'total_huchas' => FlowtShapes::euros($meta['wallets_total_minor'] ?? 0),
+                    'diferencia' => FlowtShapes::eurosOrNull($meta['difference_minor'] ?? null), 'bancos_sin_saldo' => $meta['missing_anchor_count'] ?? 0];
+            },
+            'set_bank_balance' => fn (array $a, InternalApi $api) => self::bank(self::data($api->call('PUT', self::F.'banks/'.self::id($a['bank_id']).'/anchor',
+                ['balance_minor' => FlowtShapes::minor($a['saldo'])]))),
+            'get_receipt' => function (array $a, InternalApi $api) {
+                $receipt = self::data($api->call('GET', self::F.'transactions/'.self::id($a['movement_id']).'/receipt'));
+                $people = $receipt['people'] ?? null;
+                $names = is_array($people) ? array_column($people, 'name') : [];
+                $shares = is_array($people) && $people !== [] ? ReceiptSplit::amounts((int) $receipt['total_minor'], $receipt['lines'], count($people)) : [];
+
+                return ['movement_id' => $a['movement_id'], 'comercio' => $receipt['merchant'] ?? null, 'total' => FlowtShapes::euros($receipt['total_minor']),
+                    'suma_lineas' => FlowtShapes::euros($receipt['lines_total_minor']), 'diferencia' => FlowtShapes::euros($receipt['difference_minor']),
+                    'lineas' => array_map(fn (array $line): array => ['descripcion' => $line['description'], 'cantidad' => $line['quantity'] ?? null,
+                        'importe' => FlowtShapes::euros($line['amount_minor']),
+                        'personas' => isset($line['people']) && $line['people'] !== [] ? array_values(array_map(fn (int $i): ?string => $names[$i] ?? null, $line['people'])) : ($names === [] ? null : 'todas'),
+                    ], $receipt['lines']),
+                    'personas' => is_array($people) ? array_map(fn (array $person, int $i): array => ['nombre' => $person['name'], 'es_yo' => $person['is_me'] ?? false,
+                        'parte' => FlowtShapes::euros($shares[$i] ?? 0), 'pagado' => $person['paid'] ?? false], $people, array_keys($people)) : null,
+                    'escaneado' => $receipt['scanned_at'] ?? null];
+            },
+            'lend_between_huchas' => function (array $a, InternalApi $api) {
+                $result = self::data($api->call('POST', self::F.'wallets/'.self::id($a['hucha_id']).'/loan', [
+                    'lender_wallet_id' => self::id($a['prestamista_hucha_id']), 'amount_minor' => FlowtShapes::minor($a['importe']), 'months' => (int) $a['meses'],
+                ]));
+
+                return ['hucha' => FlowtShapes::hucha($result['wallet']), 'movements' => self::shapes($api)->movements($result['transaction'])];
+            },
+            'reconcile_hucha' => function (array $a, InternalApi $api) {
+                $id = self::id($a['hucha_id']);
+                $wallet = self::data($api->call('GET', self::F.'wallets/'.$id));
+                $delta = FlowtShapes::minor($a['saldo_real']) - (int) ($wallet['balance_minor'] ?? 0);
+                if ($delta === 0) {
+                    return ['hucha' => FlowtShapes::hucha($wallet), 'ajuste' => 0, 'movement' => null];
+                }
+                $tx = self::data($api->call('POST', self::F.'wallets/'.$id.'/reconcile', ['delta_minor' => $delta]));
+
+                return ['hucha' => FlowtShapes::hucha(self::data($api->call('GET', self::F.'wallets/'.$id))), 'ajuste' => FlowtShapes::euros($delta),
+                    'movement' => self::shapes($api)->movements($tx)[0] ?? null];
+            },
         ];
+    }
+
+    /** @return array<string, mixed> */
+    private static function bank(array $bank): array
+    {
+        return ['id' => $bank['id'], 'nombre' => $bank['name'], 'divisa' => $bank['currency'],
+            'saldo_estimado' => FlowtShapes::eurosOrNull($bank['estimated_balance_minor'] ?? null), 'saldo_ancla' => FlowtShapes::eurosOrNull($bank['anchor_balance_minor'] ?? null),
+            'fecha_ancla' => $bank['anchored_at'] ?? null, 'movimientos_desde_ancla' => $bank['movements_since_anchor'] ?? 0];
     }
 
     // --- Utilidades ---------------------------------------------------------------------------------------
