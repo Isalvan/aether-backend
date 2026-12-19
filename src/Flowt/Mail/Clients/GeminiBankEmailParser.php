@@ -15,6 +15,9 @@ use RuntimeException;
  */
 class GeminiBankEmailParser implements BankEmailParser
 {
+    /** Marcas de Renta de Flowt que en Trade Republic solo pueden ser dinero que entra. */
+    private const TRADE_REPUBLIC_INCOME_TAX_KINDS = ['intereses', 'dividendos', 'venta_inversion'];
+
     public function __construct(private SanitizeBankEmail $sanitize) {}
 
     public function parse(string $text, string $receivedDate, string $apiKey, string $model, array $categories): array
@@ -37,7 +40,7 @@ class GeminiBankEmailParser implements BankEmailParser
         }
         // Como main.py: un objeto suelto es un único movimiento.
         $items = array_is_list($items) ? $items : [$items];
-        // Regla de producto de Flowt, fuera del prompt: los avisos de Trade Republic son gastos.
+        // Regla de producto de Flowt, fuera del prompt: los avisos de Trade Republic son gastos, salvo un ingreso claro.
         $tradeRepublic = str_contains(mb_strtolower($text), 'trade republic');
 
         return array_map(fn (mixed $item): array => is_array($item) ? self::movement($item, $categories, $tradeRepublic) : [], $items);
@@ -50,7 +53,7 @@ class GeminiBankEmailParser implements BankEmailParser
      */
     public static function movement(array $item, array $categories, bool $tradeRepublic = false): array
     {
-        $tipo = $tradeRepublic ? 'gasto' : ($item['tipo'] ?? null);
+        $tipo = $tradeRepublic && ! self::isTradeRepublicIncome($item) ? 'gasto' : ($item['tipo'] ?? null);
         $amount = $item['importe'] ?? null;
         $confidence = $item['confianza'] ?? 'baja';
         $movement = [
@@ -80,5 +83,26 @@ class GeminiBankEmailParser implements BankEmailParser
         }
 
         return $movement;
+    }
+
+    /**
+     * Trade Republic se fuerza a gasto porque la IA confundía sus compras con tarjeta e inversiones con ingresos, pero
+     * los intereses, dividendos, ventas y devoluciones sí entran en la cuenta: un ingreso con esa marca de Renta o ese
+     * concepto se respeta.
+     *
+     * @param  array<string, mixed>  $item
+     */
+    private static function isTradeRepublicIncome(array $item): bool
+    {
+        if (($item['tipo'] ?? null) !== 'ingreso') {
+            return false;
+        }
+        if (in_array($item['renta_tipo'] ?? null, self::TRADE_REPUBLIC_INCOME_TAX_KINDS, true)) {
+            return true;
+        }
+        $description = $item['descripcion'] ?? $item['concepto'] ?? null;
+
+        return is_string($description)
+            && preg_match('/inter[eé]s|dividend|devoluci[oó]n|reembolso|abono|venta|ingreso|recibid[oa]/iu', $description) === 1;
     }
 }

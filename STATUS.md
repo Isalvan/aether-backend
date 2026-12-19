@@ -65,6 +65,14 @@ En `main` están integradas las fases 0 a 8 (Platform, Flowt y Zenith), la 7.5 d
 
 ## Verificaciones
 
+### Lector de correos: puntos débiles heredados de Flowt (verificación local 2026-12-19)
+
+- **Importe**: se exige el valor exacto en céntimos escrito como número en el aviso (`ValidateMailMovements::bodyAmounts`), no la subcadena de dígitos de Flowt; un saldo, otra cifra con los mismos dígitos o una fecha con puntos ya no validan un importe inventado.
+- **Trade Republic**: sigue forzado a gasto salvo un ingreso claro (Renta de intereses, dividendos o venta, o concepto de intereses, devolución, abono...).
+- **Duplicados entre correos**: un movimiento del mismo tipo e importe que otro correo recibido a 30 minutos o menos ya apuntó va a revisión («Posible duplicado»), comprobado con la conexión bloqueada.
+- **Fechas**: la hora sin desfase es la del usuario (antes UTC) y los 7 días se cuentan por días naturales locales.
+- Pruebas: `tests/Feature/Flowt/Mail` 225 aprobadas (15 de ellas fallan con el código anterior); suite completa en el contenedor de Claude con PostgreSQL y sin RabbitMQ, Redis ni GD: 2.792 aprobadas, 70 fallos todos de Events, salud, observabilidad y recibos por esos servicios ausentes. Larastan sin errores en `src/Flowt/Mail`; Pint correcto.
+
 ### Entrega 9.4: avisos, recordatorios e historial de multas (verificación local 2026-11-28)
 
 - Entorno: PHP 8.5.13 en el equipo de trabajo con PostgreSQL 15.10, Redis 7.4 y RabbitMQ 3.13 en Docker (la imagen `app` no se pudo construir sin acceso a los paquetes de Alpine).

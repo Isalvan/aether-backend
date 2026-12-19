@@ -9,10 +9,12 @@ use Flowt\Mail\Contracts\GmailClient;
 use Flowt\Mail\Exceptions\MailReviewRequired;
 use Flowt\Mail\Models\BankEmail;
 use Flowt\Mail\Models\MailConnection;
+use Flowt\Mail\Models\MailMovement;
 use Flowt\Mail\Models\MailSettings;
 use Flowt\Mail\RegexBankEmailParser;
 use Flowt\Mail\SanitizeBankEmail;
 use Flowt\Mail\ValidateMailMovements;
+use Flowt\Transactions\Models\Transaction;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Platform\Accounts\Models\UserPreference;
@@ -28,6 +30,11 @@ class ProcessBankEmail
 
     /** Como en Flowt: un correo con más movimientos va entero a revisión. */
     private const MAX_MOVEMENTS = 10;
+
+    /** Minutos entre dos avisos para sospechar que cuentan el mismo pago (los bancos los mandan con segundos de diferencia). */
+    private const DUPLICATE_WINDOW_MINUTES = 30;
+
+    private const DUPLICATE_REASON = 'Posible duplicado: otro aviso de los mismos minutos ya apuntó un movimiento del mismo tipo e importe. Revisa el correo y apúntalo a mano si es otro pago.';
 
     /** Confianza «alta»: Flowt solo contabiliza solo lo que la IA da por seguro (MIN_CONFIDENCE=alta). */
     private const MIN_CONFIDENCE = 90;
@@ -178,6 +185,15 @@ class ProcessBankEmail
                     || collect($movements)->contains(fn (array $movement): bool => $movement['confidence'] < max(self::MIN_CONFIDENCE, $currentSettings->confidence_threshold))) {
                     throw new MailReviewRequired('Los ajustes han cambiado; revisa el movimiento antes de contabilizar.');
                 }
+                // Con la conexión bloqueada, dos avisos del mismo pago no pueden contabilizarse a la vez sin verse.
+                $duplicates = array_filter($movements, fn (array $movement): bool => $this->postedFromAnotherNotice($current, $movement));
+                if ($duplicates !== []) {
+                    $movements = array_diff_key($movements, $duplicates);
+                    if ($movements === []) {
+                        throw new MailReviewRequired(self::DUPLICATE_REASON);
+                    }
+                    $partial = $partial === null ? self::DUPLICATE_REASON : $partial.' '.self::DUPLICATE_REASON;
+                }
                 $this->post->execute($current, $movements, partialReason: $partial);
             });
         } catch (MailReviewRequired $exception) {
@@ -234,6 +250,31 @@ class ProcessBankEmail
         }
 
         return false;
+    }
+
+    /**
+     * Otro aviso recibido a pocos minutos ya apuntó un movimiento vigente del mismo tipo e importe: el banco suele
+     * mandar dos correos por un pago (autorización y cargo, transferencia y cargo). No se descarta: va a revisión.
+     *
+     * @param  array<string, mixed>  $movement
+     */
+    private function postedFromAnotherNotice(BankEmail $email, array $movement): bool
+    {
+        $receivedAt = $email->received_at;
+        if ($receivedAt === null) {
+            return false;
+        }
+        $window = self::DUPLICATE_WINDOW_MINUTES;
+
+        return Transaction::query()
+            ->where('user_id', $email->user_id)
+            ->where('status', '!=', Transaction::STATUS_VOIDED)
+            ->where('kind', ($movement['cash_withdrawal'] ?? false) === true ? Transaction::KIND_TRANSFER : $movement['kind'])
+            ->where('amount_minor', $movement['amount_minor'])
+            ->whereIn('id', MailMovement::query()->select('transaction_id')->whereIn('bank_email_id', BankEmail::query()->select('id')
+                ->where('user_id', $email->user_id)->whereKeyNot($email->id)
+                ->whereBetween('received_at', [$receivedAt->copy()->subMinutes($window), $receivedAt->copy()->addMinutes($window)])))
+            ->exists();
     }
 
     private function finish(BankEmail $email, ?string $lease, string $status, string $reason): void
