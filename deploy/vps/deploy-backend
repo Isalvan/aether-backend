@@ -23,11 +23,16 @@ HEALTH_URL="${AETHER_HEALTH_URL:-https://api.aetherhub.es/api/v1/health}"
 KEEP_IMAGES="${AETHER_KEEP_IMAGES:-4}"
 DC="${VPS_DIR}/dc"
 # Servicios que se recrean. Se nombran siempre: un `up -d` a secas arrancaría
-# mail-listener, que está parado a propósito. Para cambiar la lista sin tocar
+# mail-listener aunque esté parado a propósito. Para cambiar la lista sin tocar
 # este script: una línea con los servicios en /opt/aether/vps/backend.services.
 SERVICES_FILE="${VPS_DIR}/backend.services"
 DEFAULT_SERVICES="app outbox consumers scheduler push-alarms reverb backup caddy"
 read -r -a SERVICES <<< "$(cat "$SERVICES_FILE" 2>/dev/null || echo "$DEFAULT_SERVICES")"
+# mail-listener se recrea solo si ya está encendido: si no, seguiría con la imagen
+# del día en que se arrancó (pasó del 10/12 al 19/12) y se quedaría sin los arreglos.
+if [ ! -s "$SERVICES_FILE" ] && [ -n "$("$DC" ps -q --status running mail-listener 2>/dev/null || true)" ]; then
+  SERVICES+=(mail-listener)
+fi
 
 log() { printf '[backend %s] %s\n' "$(date -u +%H:%M:%S)" "$*" >&2; }
 die() { log "ERROR: $*"; exit 1; }

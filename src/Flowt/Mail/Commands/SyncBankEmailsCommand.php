@@ -5,6 +5,7 @@ namespace Flowt\Mail\Commands;
 use Flowt\Mail\Actions\SyncBankEmails;
 use Flowt\Mail\Models\MailConnection;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Platform\Realtime\Actions\NotifyChange;
 use Throwable;
@@ -32,6 +33,7 @@ class SyncBankEmailsCommand extends Command
                             $failed++;
                         }
                     } catch (Throwable $exception) {
+                        Log::warning('Falló el sondeo de correos de una cuenta.', ['connection_id' => $connection->id, 'error' => class_basename($exception)]);
                         $failed++;
                     } finally {
                         $notify->flush();

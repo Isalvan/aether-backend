@@ -23,9 +23,9 @@ Para publicar una rama de trabajo: fusionarla en `vps` y hacer push.
 La versión desplegada queda en `/opt/aether/vps/backend.version` y el historial en `backend.history`.
 Volver atrás a mano: `AETHER_VERSION=<versión> /opt/aether/vps/dc up -d`.
 
-Servicios que se recrean: `app outbox consumers scheduler push-alarms reverb backup caddy`.
-`mail-listener` no está en la lista porque sigue parado a propósito; cuando se encienda,
-poner la lista completa en una línea en `/opt/aether/vps/backend.services`.
+Servicios que se recrean: `app outbox consumers scheduler push-alarms reverb backup caddy`,
+y además `mail-listener` si ya está encendido (si está parado, sigue parado). Para fijar
+otra lista, ponerla en una línea en `/opt/aether/vps/backend.services`.
 
 ## Configuración local del VPS (no versionada)
 
