@@ -29,6 +29,10 @@ return [
     'console' => [
         'enabled' => (bool) env('AETHER_DEV_CONSOLE', false),
     ],
+    // Swagger UI y el JSON de OpenAPI (/api/documentation, /docs). En producción solo con AETHER_API_DOCS=true.
+    'api_docs' => [
+        'enabled' => (bool) env('AETHER_API_DOCS', env('APP_ENV', 'production') !== 'production'),
+    ],
     'events' => [
         // Prefijo de exchange y colas. Las pruebas usan uno propio para no tocar las colas de desarrollo.
         'prefix' => env('AETHER_EVENTS_PREFIX', 'aether'),

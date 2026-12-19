@@ -53,17 +53,24 @@ En `main` están integradas las fases 0 a 8 (Platform, Flowt y Zenith), la 7.5 d
 - **Zenith: nueva aplicación (2026-12-17)**: el backend se adapta a la nueva app de Zenith (React + TypeScript). Biblioteca ilustrada: 384 ejercicios del sistema más (`resources/zenith/exercise-library.json`, 419 en total). Ids generados en la app: `id` opcional (UUID) al crear entrenos, cardio, rutinas, ejercicios propios y plantillas; repetir el mismo id devuelve lo ya creado y un id ajeno, borrado o de otro tipo da 409 (`Zenith\Shared\Support\ClientKey`). Ajustes `favorite_exercises` e `report_configs`. Logros: el catálogo y el motor pasan a los de la app nueva (`stat-logic.ts`, misma prueba de paridad). La rama incluye además las de salud diaria, sincronización sin conexión, plan efectivo, logros y multas, y fusiones seguras.
 - **Zenith: fusión atómica de entrenos (2026-11-30)**: `POST /zenith/workouts/log` acepta `replaces` (hasta 10 ids): la sesión fusionada en la aplicación se crea y los sustituidos se borran en la misma transacción; si alguno no existe o está en curso no se guarda nada.
 - **Widget de escritorio de Flowt (2026-12-13)**: `GET /widget/flowt/summary` con un token MCP de Flowt de solo lectura y CORS abierto sin credenciales, para la barra de Seelen UI del propietario: carteras activas con saldo, totales por divisa y totales del mes. Verificado con pruebas de función; ver [docs/mcp.md](docs/mcp.md#widgets-de-escritorio).
+- **MCP: herramientas propias del backend (2026-12-19)**: además de los contratos de los Workers, `/mcp/flowt` publica `list_upcoming_charges` (próximos cobros y si cada hucha llega), `list_banks` y `set_bank_balance` (saldo estimado de los bancos y su ancla), `get_receipt` (ticket con la parte exacta de cada persona), `lend_between_huchas` y `reconcile_hucha`; `/mcp/zenith` publica `get_today_plan`, `get_weekly_compliance`, `get_training_summary`, `get_exercise_progress` y `get_current_workout`. Recuperan capacidades de la API que se habían quedado fuera del MCP al pasar a los contratos de los Workers (PR #93). Verificado con pruebas de función (`tests/Feature/Mcp/*ExtraToolsTest.php`).
 - **Fase 9**: 9.1 a 9.4 integradas en `main` (PR #52 y #58): multas de Zenith en Flowt, aviso previo semanal, recordatorios de entrenamiento e importación del historial de multas del worker. Queda la puesta en marcha: importar el historial y retirar el worker antiguo cuando el propietario lo decida. Plan en [docs/ecosistema/plan-fase-9.md](docs/ecosistema/plan-fase-9.md).
 
 ## Diferencias y riesgos vigentes
 
-1. **Swagger UI público en producción**: `/api/documentation` queda accesible sin sesión. Describe solo el contrato; decidir si se oculta antes del despliegue real.
+1. **Swagger UI**: desde la auditoría de seguridad del 2026-12-19, `/api/documentation` y `/docs` responden 404 en producción salvo con `AETHER_API_DOCS=true`.
 2. **Puertos publicados en desarrollo**: Docker Compose publica puertos de los servicios de datos al host (PostgreSQL 5432, Redis 6379, RabbitMQ 5672/15672). Configuración local para depuración, no apta para despliegue público. En producción (`compose.prod.yml`) solo Caddy publica puertos.
 5. **Copias dentro del servidor**: las copias cifradas quedan en un volumen del propio servidor; falta enviarlas a un destino externo y confirmar los objetivos de recuperación.
 3. **Colas y broker**: Los eventos de integración usan RabbitMQ con `php-amqplib` directo (ADR-0005); las colas técnicas de Laravel siguen en Redis. Límites aceptados del diseño de eventos en `docs/SECURITY.md`. Los procesos `outbox` y `consumers` no escriben logs por mensaje; su estado se consulta en "Admin · Eventos".
 4. **Trampa de `REDIS_HOST` en entorno local**: Si `.env` define `REDIS_HOST` dos veces (por ejemplo, manteniendo el bloque por defecto de Laravel con `127.0.0.1` al final), el health devuelve 503 y las sesiones fallan en el contenedor. Debe mantenerse un único `REDIS_HOST=redis`.
 
 ## Verificaciones
+
+### Auditoría de seguridad tras hacer público el repositorio (2026-12-19)
+
+- Revisado: aislamiento entre cuentas (rutas con `whereUuid`, consultas por `user_id`, ids del cuerpo validados contra la cuenta), OAuth de los MCP (PKCE S256, rotación y reutilización de códigos y tokens de renovación, retorno validado), `EnsureMcpAccess` y permisos de escritura de las herramientas, CORS, CSRF de Sanctum, PIN de Flowt con bloqueo, conexión de Gmail con `state` ligado a la sesión, ID token de Google con audiencia, SQL sin interpolar, sin asignación masiva abierta.
+- Corregido: SSRF por el `endpoint` de las suscripciones Web Push (solo servicios push admitidos), límite de contraseñas fallidas por cuenta además de por IP, Swagger oculto en producción y Reverb 1.15 (avisos de `composer audit`, uno alto).
+- Sin verificar contra producción: la nube de trabajo no llega a `aetherhub.es`.
 
 ### Lector de correos: puntos débiles heredados de Flowt (verificación local 2026-12-19)
 

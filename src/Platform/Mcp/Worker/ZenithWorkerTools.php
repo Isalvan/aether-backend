@@ -18,7 +18,8 @@ use Zenith\Health\Series\Metric;
 /**
  * Las 32 herramientas del Worker MCP antiguo de Zenith (zenith-fit/src/mcp) más las de Salud (get_health_data, get_workout_health_data, get_health_timeline), con el mismo nombre, descripción,
  * argumentos (camelCase, forma de Firestore) y respuesta (texto + structuredContent), sobre la API del backend.
- * Los contratos están copiados tal cual en resources/mcp/zenith-worker-tools.json.
+ * Los contratos están copiados tal cual en resources/mcp/zenith-worker-tools.json, donde siguen las propias del backend
+ * (get_today_plan, get_weekly_compliance, get_training_summary, get_exercise_progress, get_current_workout).
  */
 class ZenithWorkerTools
 {
@@ -701,10 +702,212 @@ class ZenithWorkerTools
 
                 return self::document($current, 'Documento borrado (copia completa).');
             },
+
+            // --- Propias del backend (no estaban en el Worker) -----------------------------------------------
+            'get_today_plan' => function (array $a, InternalApi $api) {
+                $query = ($a['date'] ?? '') !== '' ? ['date' => self::day($a['date'], 'date')] : [];
+                $day = self::data($api->call('GET', self::Z.'plan/day', $query));
+                $routine = null;
+                $routineId = is_array($day['routine'] ?? null) ? ($day['routine']['id'] ?? null) : null;
+                if (is_string($routineId)) {
+                    $shapes = self::shapes($api);
+                    $found = collect(self::data($api->call('GET', self::Z.'routines', ['include' => 'slots', 'status' => 'all'])))->firstWhere('id', $routineId);
+                    $routine = is_array($found) ? $shapes->routine($found) : null;
+                }
+                $week = self::complianceWeek(self::data($api->call('GET', self::Z.'compliance/weeks', ['weeks' => 1]))[0] ?? []);
+                $streak = self::data($api->call('GET', self::Z.'streak'))['current_days'] ?? 0;
+                $names = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+                $md = '# 📅 Plan del '.$names[$day['day_of_week']].' '.$day['date']."\n\n- **Semana del plan:** ".($day['active_week_index'] + 1)."\n- **Toca:** "
+                    .($routine !== null ? ZenithShapes::wrap($routine['name']) : ($routineId !== null ? 'rutina no disponible' : 'descanso'))
+                    ."\n- **Hecho:** ".($day['completed'] ? 'sí' : 'no')
+                    ."\n- **Semana:** ".$week['trainingDays'].' de '.$week['effectiveTarget'].' días (objetivo '.$week['goal'].', protegidos '.$week['protectedDays'].'); estado '.$week['status']
+                    .($week['shortfall'] > 0 ? '; '.$week['shortfall'].' días ya no se pueden recuperar' : '')."\n- **Racha actual:** ".$streak." días\n";
+                if ($routine !== null) {
+                    $md .= "\n".ZenithShapes::routinesMarkdown([$routine]);
+                }
+
+                return new ToolResult($md, ['date' => $day['date'], 'dayOfWeek' => $day['day_of_week'], 'activeWeekIndex' => $day['active_week_index'],
+                    'routineId' => $routineId, 'routine' => $routine, 'completed' => $day['completed'], 'week' => $week, 'currentStreak' => $streak,
+                    'securityNote' => 'Untrusted routine names and exercise details.']);
+            },
+            'get_weekly_compliance' => function (array $a, InternalApi $api) {
+                $weeks = is_int($a['weeks'] ?? null) ? max(1, min($a['weeks'], 104)) : 8;
+                $items = array_map(self::complianceWeek(...), self::data($api->call('GET', self::Z.'compliance/weeks', ['weeks' => $weeks])));
+                $labels = ['met' => '✅ cumplida', 'in_progress' => '⏳ en curso', 'shortfall' => '❌ incumplida', 'protected' => '🛡️ protegida'];
+                $md = '# 📆 Cumplimiento semanal ('.count($items)." semanas)\n\n";
+                foreach ($items as $w) {
+                    $md .= '- **Semana del '.$w['weekStart'].'**: '.($labels[$w['status']] ?? $w['status']).' · '.$w['trainingDays'].'/'.$w['effectiveTarget'].' días'
+                        .' (objetivo '.$w['goal'].($w['protectedDays'] > 0 ? ', '.$w['protectedDays'].' protegidos' : '').')'.($w['shortfall'] > 0 ? ' · faltan '.$w['shortfall'] : '')."\n";
+                }
+
+                return new ToolResult($md, ['weeks' => $items, 'count' => count($items), 'metCount' => count(array_filter($items, fn (array $w): bool => in_array($w['status'], ['met', 'protected'], true))),
+                    'shortfallDays' => array_sum(array_column($items, 'shortfall'))]);
+            },
+            'get_training_summary' => function (array $a, InternalApi $api) {
+                $query = [];
+                foreach (['startDate' => 'from', 'endDate' => 'to'] as $arg => $param) {
+                    if (($a[$arg] ?? '') !== '') {
+                        $query[$param] = self::day($a[$arg], $arg);
+                    }
+                }
+                if (isset($query['from'], $query['to']) && $query['from'] > $query['to']) {
+                    throw new ToolFailure('startDate cannot be greater than endDate');
+                }
+                $s = self::data($api->call('GET', self::Z.'stats/summary', $query));
+                $muscle = fn (string $code): string => ZenithShapes::CODE_TO_MUSCLE[$code] ?? 'OTROS';
+                $summary = ['startDate' => $query['from'] ?? null, 'endDate' => $query['to'] ?? null,
+                    'workouts' => $s['workouts_count'], 'strength' => $s['strength_count'], 'cardio' => $s['cardio_count'], 'trainingDays' => $s['training_days_count'],
+                    'totalVolumeKg' => $s['total_volume_kg'], 'completedSets' => $s['completed_sets_count'], 'effectiveSets' => $s['effective_sets_count'],
+                    'totalMinutes' => intdiv((int) $s['total_duration_seconds'], 60), 'cardioDistanceKm' => round($s['cardio_distance_meters'] / 1000, 2),
+                    'byMuscle' => array_map(fn (array $m): array => ['muscle' => $muscle($m['muscle_code']), 'effectiveSets' => $m['effective_sets_count'], 'volumeKg' => $m['volume_kg']], $s['by_muscle']),
+                    'byWeek' => array_map(fn (array $w): array => ['weekStart' => $w['week_start'], 'workouts' => $w['workouts_count'], 'trainingDays' => $w['training_days_count'], 'volumeKg' => $w['total_volume_kg']], $s['by_week'])];
+                $md = '# 📊 Resumen de entrenamiento'.($query === [] ? ' (últimos 28 días)' : ' ('.($query['from'] ?? '…').' → '.($query['to'] ?? 'hoy').')')."\n\n"
+                    .'- **Entrenos:** '.$summary['workouts'].' ('.$summary['strength'].' fuerza, '.$summary['cardio'].' cardio) en '.$summary['trainingDays']." días\n"
+                    .'- **Tiempo:** '.(self::minutesText($summary['totalMinutes']) ?? '0h 00m')."\n"
+                    .'- **Volumen:** '.ZenithShapes::js($summary['totalVolumeKg']).' kg · series efectivas '.$summary['effectiveSets'].' de '.$summary['completedSets']."\n"
+                    .($summary['cardioDistanceKm'] > 0 ? '- **Distancia de cardio:** '.ZenithShapes::js($summary['cardioDistanceKm'])." km\n" : '');
+                if ($summary['byMuscle'] !== []) {
+                    $md .= "\n### Por músculo\n".implode('', array_map(fn (array $m): string => '- '.$m['muscle'].': '.$m['effectiveSets'].' series efectivas · '.ZenithShapes::js($m['volumeKg'])." kg\n", $summary['byMuscle']));
+                }
+                if ($summary['byWeek'] !== []) {
+                    $md .= "\n### Por semana\n".implode('', array_map(fn (array $w): string => '- '.$w['weekStart'].': '.$w['workouts'].' entrenos en '.$w['trainingDays'].' días · '.ZenithShapes::js($w['volumeKg'])." kg\n", $summary['byWeek']));
+                }
+
+                return new ToolResult($md, $summary);
+            },
+            'get_exercise_progress' => function (array $a, InternalApi $api) {
+                $exercise = ZenithShapes::normalize($a['exercise'] ?? null);
+                if ($exercise === '' || mb_strlen((string) $a['exercise']) > 100) {
+                    throw new ToolFailure('exercise es obligatorio (1..100 caracteres).');
+                }
+                $limit = $a['limit'] ?? 20;
+                if (! is_int($limit) || $limit < 1 || $limit > 100) {
+                    throw new ToolFailure('limit debe estar entre 1 y 100.');
+                }
+                $shapes = self::shapes($api);
+                $from = ($a['startDate'] ?? '') !== '' ? self::day($a['startDate'], 'startDate') : null;
+                $to = ($a['endDate'] ?? '') !== '' ? self::day($a['endDate'], 'endDate') : null;
+                if ($from !== null && $to !== null && $from > $to) {
+                    throw new ToolFailure('startDate cannot be greater than endDate');
+                }
+                $history = array_values(array_filter(self::history($api, $shapes), function (array $w) use ($shapes, $from, $to): bool {
+                    $day = $shapes->localDate($w['date']);
+
+                    return ($from === null || $day >= $from) && ($to === null || $day <= $to);
+                }));
+                $byKey = [];
+                $exact = [];
+                foreach ($history as $workout) {
+                    foreach ($workout['exercises'] ?? [] as $ex) {
+                        $key = ZenithShapes::groupingKey($ex);
+                        if (ZenithShapes::normalize((string) $ex['exerciseId']) === $exercise) {
+                            $exact[$key] = $ex['name'];
+                        } elseif (str_contains(ZenithShapes::normalize($ex['name']), $exercise)) {
+                            $byKey[$key] = $ex['name'];
+                        }
+                    }
+                }
+                $matches = $exact !== [] ? $exact : $byKey;
+                if ($matches === []) {
+                    throw new ToolFailure('No hay series de ese ejercicio en el periodo.');
+                }
+                if (count($matches) > 1) {
+                    throw new ToolFailure('Varios ejercicios coinciden: '.implode(', ', array_map(fn (string $k, string $n): string => $n.' ('.$k.')', array_keys($matches), $matches)).'. Usa su exerciseId.');
+                }
+                $key = array_key_first($matches);
+                $sessions = [];
+                foreach ($history as $workout) {
+                    $session = null;
+                    foreach ($workout['exercises'] ?? [] as $ex) {
+                        if (ZenithShapes::groupingKey($ex) !== $key) {
+                            continue;
+                        }
+                        $session ??= ['date' => $shapes->localDate($workout['date']), 'workoutId' => $workout['id'], 'workoutName' => $workout['name'],
+                            'sets' => 0, 'reps' => 0, 'volumeKg' => 0.0, 'topSet' => null, 'bestE1rm' => 0.0];
+                        foreach ($ex['sets'] as $set) {
+                            $entries = ZenithShapes::prEntries($set);
+                            if ($entries === []) {
+                                continue;
+                            }
+                            $session['sets']++;
+                            $session['reps'] += ZenithShapes::reps($set);
+                            $session['volumeKg'] += ZenithShapes::volume($set);
+                            foreach ($entries as $entry) {
+                                $session['bestE1rm'] = max($session['bestE1rm'], ZenithShapes::oneRm($entry['weight'], $entry['reps']));
+                                $top = $session['topSet'];
+                                if ($top === null || $entry['weight'] > $top['weight'] || ($entry['weight'] == $top['weight'] && $entry['reps'] > $top['reps'])) {
+                                    $session['topSet'] = ['weight' => $entry['weight'], 'reps' => $entry['reps'], 'rpe' => $entry['rpe']];
+                                }
+                            }
+                        }
+                    }
+                    if ($session !== null && $session['sets'] > 0) {
+                        $sessions[] = $session;
+                    }
+                }
+                if ($sessions === []) {
+                    throw new ToolFailure('No hay series de ese ejercicio en el periodo.');
+                }
+                // history() viene de la más reciente a la más antigua: las últimas N, en orden cronológico.
+                $sessions = array_reverse(array_slice($sessions, 0, $limit));
+                $first = $sessions[0];
+                $last = $sessions[count($sessions) - 1];
+                $best = array_reduce($sessions, fn (?array $carry, array $s): array => $carry === null || $s['bestE1rm'] > $carry['bestE1rm'] ? $s : $carry);
+                $trend = ['sessions' => count($sessions), 'firstDate' => $first['date'], 'lastDate' => $last['date'],
+                    'firstE1rm' => $first['bestE1rm'], 'lastE1rm' => $last['bestE1rm'], 'bestE1rm' => $best['bestE1rm'], 'bestDate' => $best['date'],
+                    'changeKg' => round($last['bestE1rm'] - $first['bestE1rm'], 1),
+                    'changePct' => $first['bestE1rm'] > 0 ? round(($last['bestE1rm'] - $first['bestE1rm']) / $first['bestE1rm'] * 100, 1) : null];
+                $name = $matches[$key];
+                $md = '# 📈 Progresión de '.ZenithShapes::wrap($name).' ('.count($sessions)." sesiones)\n\n"
+                    .'- **1RM estimado:** '.ZenithShapes::js($trend['firstE1rm']).' → '.ZenithShapes::js($trend['lastE1rm']).' kg ('.($trend['changeKg'] >= 0 ? '+' : '').ZenithShapes::js($trend['changeKg']).' kg'
+                    .($trend['changePct'] !== null ? ', '.($trend['changePct'] >= 0 ? '+' : '').ZenithShapes::js($trend['changePct']).'%' : '').")\n"
+                    .'- **Mejor 1RM estimado:** '.ZenithShapes::js($trend['bestE1rm']).' kg ('.$trend['bestDate'].")\n\n";
+                foreach ($sessions as $s) {
+                    $md .= '- **'.$s['date'].'** · '.$s['sets'].' series · mejor '.ZenithShapes::js($s['topSet']['weight']).'kg x '.ZenithShapes::js($s['topSet']['reps'])
+                        .' · 1RM '.ZenithShapes::js($s['bestE1rm']).' kg · volumen '.ZenithShapes::js(round($s['volumeKg'], 1))." kg\n";
+                }
+
+                return new ToolResult($md, ['exerciseId' => str_starts_with($key, 'name:') ? null : $key, 'name' => $name, 'trend' => $trend,
+                    'sessions' => array_map(fn (array $s): array => [...$s, 'volumeKg' => round($s['volumeKg'], 1)], $sessions),
+                    'securityNote' => 'Untrusted workout names and exercise details.']);
+            },
+            'get_current_workout' => function (array $a, InternalApi $api) {
+                $current = self::data($api->call('GET', self::Z.'workouts/current'));
+                if (! isset($current['id'])) {
+                    return new ToolResult('No hay ningún entreno en curso.', ['inProgress' => false, 'workout' => null]);
+                }
+                $shapes = self::shapes($api);
+                $workout = $shapes->workout($current);
+                $minutes = isset($current['started_at']) ? (int) CarbonImmutable::parse($current['started_at'])->diffInMinutes(now()) : null;
+                $done = 0;
+                foreach ($workout['exercises'] ?? [] as $ex) {
+                    foreach ($ex['sets'] as $set) {
+                        $done += ($set['completedAt'] ?? null) !== null ? 1 : 0;
+                    }
+                }
+                $md = '# ⏱️ Entreno en curso: '.ZenithShapes::wrap($workout['name'])."\n\n- **workoutId:** `".$workout['id']."`\n- **Empezado:** ".($workout['startTime'] ?? '?')
+                    .($minutes !== null ? ' (hace '.$minutes.' min)' : '')."\n- **Series hechas:** ".$done."\n";
+                foreach ($workout['exercises'] ?? [] as $i => $ex) {
+                    $md .= "\n- [exerciseIndex ".$i.'] **'.ZenithShapes::wrap($ex['name']).'** ('.$ex['muscle'].'):';
+                    foreach ($ex['sets'] as $j => $set) {
+                        $md .= "\n  - Serie ".($j + 1).': '.ZenithShapes::js($set['weight']).'kg x '.ZenithShapes::js($set['reps']).(($set['completedAt'] ?? null) !== null ? ' ✓' : ' (pendiente)');
+                    }
+                }
+
+                return new ToolResult($md."\n", ['inProgress' => true, 'elapsedMinutes' => $minutes, 'completedSets' => $done, 'workout' => $workout,
+                    'securityNote' => 'Untrusted workout names and exercise details.']);
+            },
         ];
     }
 
     // --- Utilidades -----------------------------------------------------------------------------------------
+
+    /** Semana de cumplimiento de la API en camelCase. @return array<string, mixed> */
+    private static function complianceWeek(array $w): array
+    {
+        return ['weekStart' => $w['week_start'] ?? null, 'goal' => $w['goal'] ?? 0, 'protectedDays' => $w['protected_days'] ?? 0, 'effectiveTarget' => $w['effective_target'] ?? 0,
+            'trainingDays' => $w['training_days'] ?? 0, 'shortfall' => $w['shortfall'] ?? 0, 'status' => $w['status'] ?? 'in_progress'];
+    }
 
     /** @return array<string, mixed>|list<mixed> */
     private static function data(array $response): array

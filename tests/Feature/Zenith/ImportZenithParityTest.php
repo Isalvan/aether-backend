@@ -108,6 +108,7 @@ it('imports the rest timer push setting and the achievement levels already celeb
 });
 
 it('imports the push devices so they keep working without subscribing again', function () {
+    config(['zenith.push.allowed_hosts' => ['push.example.net']]);
     $user = zenithUser();
     $export = zenithImportExport(false);
     $keys = ['p256dh' => 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', 'auth' => 'BTBZMqHH6r4Tts7J_aSIgg'];
@@ -115,6 +116,7 @@ it('imports the push devices so they keep working without subscribing again', fu
         ['id' => 'device-a', 'endpoint' => 'https://push.example.net/send/a', 'keys' => $keys, 'userAgent' => 'Navegador sintético'],
         ['id' => 'device-b', 'endpoint' => 'http://push.example.net/send/b', 'keys' => $keys],
         ['id' => 'device-c', 'endpoint' => 'https://push.example.net/send/c', 'keys' => ['p256dh' => 'AAAA', 'auth' => $keys['auth']]],
+        ['id' => 'device-d', 'endpoint' => 'https://10.0.0.5/send/d', 'keys' => $keys],
     ];
     $report = runZenithImport($this, $user, $export, ['--weight-unit' => 'kg']);
     expect(json_encode($report, JSON_UNESCAPED_UNICODE))->toContain('dispositivo push no válido')->not->toContain('BTBZMqHH6r4Tts7J_aSIgg');

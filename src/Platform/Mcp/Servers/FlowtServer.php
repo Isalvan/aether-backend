@@ -9,7 +9,7 @@ use Platform\Mcp\Worker\FlowtWorkerTools;
 /**
  * MCP de Flowt con el mismo contrato que el Worker antiguo (flowt/mcp-worker): las mismas 46 herramientas,
  * nombres, argumentos en español, importes en euros e instrucciones, para que los clientes ya conectados
- * (Claude, revisiones programadas) sigan funcionando igual. Cada herramienta llama a la API del backend.
+ * (Claude, revisiones programadas) sigan funcionando igual, más algunas propias del backend. Cada herramienta llama a la API.
  */
 class FlowtServer extends Server
 {
