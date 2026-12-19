@@ -13,6 +13,7 @@ use Flowt\Mail\Models\MailMovement;
 use Flowt\Mail\Models\MailSettings;
 use Flowt\Mail\RegexBankEmailParser;
 use Flowt\Mail\SanitizeBankEmail;
+use Flowt\Mail\UnicajaNoticeParser;
 use Flowt\Mail\ValidateMailMovements;
 use Flowt\Transactions\Models\Transaction;
 use Illuminate\Support\Facades\DB;
@@ -43,6 +44,7 @@ class ProcessBankEmail
         private GmailClient $gmail,
         private BankEmailParser $parser,
         private RegexBankEmailParser $fallback,
+        private UnicajaNoticeParser $templates,
         private SanitizeBankEmail $sanitize,
         private ValidateMailMovements $validate,
         private PostMailMovements $post,
@@ -131,9 +133,11 @@ class ProcessBankEmail
                 $raw = $this->parser->parse($text, $emailDate->toRfc2822String(), $settings->gemini_api_key ?? '', $settings->model, $categories);
                 $usedFallback = false;
             } catch (Throwable) {
-                // Si falla Gemini, el respaldo por expresiones regulares (confianza baja: nunca se contabiliza solo).
-                $raw = $this->fallback->parse(SanitizeBankEmail::htmlToText($email->body ?? ''), $emailDate->toDateString());
-                $usedFallback = true;
+                // Si falla Gemini: primero las plantillas fijas de Unicaja (se contabilizan como con la IA) y, si el
+                // aviso no encaja, el respaldo por expresiones regulares (confianza baja: nunca se contabiliza solo).
+                $raw = str_contains($address, 'unicaja') ? $this->templates->parse($text, $emailDate, $categories) : null;
+                $usedFallback = $raw === null;
+                $raw ??= $this->fallback->parse(SanitizeBankEmail::htmlToText($email->body ?? ''), $emailDate->toDateString());
             }
             // Guardar únicamente campos admitidos y acotados; nunca contenido arbitrario ni texto libre sin límite.
             $raw = array_map(fn (array $movement): array => array_intersect_key($movement, array_flip(['kind', 'amount', 'currency', 'date', 'description', 'confidence', 'category_id', 'category_confidence', 'cash_withdrawal', 'tax_kind'])), $raw);
