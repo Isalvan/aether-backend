@@ -8,10 +8,11 @@ use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Enums\UserStatus;
 use Platform\Identity\Events\UserDeactivated;
 use Platform\Identity\Models\User;
+use Platform\Mcp\OAuth\AuthorizationServer;
 
 class DisableUser
 {
-    public function __construct(private ProtectLastAdmin $protectLastAdmin, private RecordAuditEntry $audit) {}
+    public function __construct(private ProtectLastAdmin $protectLastAdmin, private RecordAuditEntry $audit, private AuthorizationServer $oauth) {}
 
     public function execute(User $user, ?User $actor = null, ?string $ipAddress = null): User
     {
@@ -36,7 +37,7 @@ class DisableUser
             $account->status = UserStatus::DISABLED;
             $account->session_version++;
             $account->save();
-            // Los tokens MCP no sobreviven a un cambio de credenciales ni a la baja de la cuenta.
+            $this->oauth->revokeAllForUser($account);
             $account->tokens()->delete();
 
             $this->audit->execute('identity.user.disabled', $actor, $account, ['from' => 'active', 'to' => 'disabled'], ipAddress: $ipAddress);

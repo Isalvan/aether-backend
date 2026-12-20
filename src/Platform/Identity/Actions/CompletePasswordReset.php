@@ -10,10 +10,11 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Models\User;
+use Platform\Mcp\OAuth\AuthorizationServer;
 
 class CompletePasswordReset
 {
-    public function __construct(private RecordAuditEntry $audit) {}
+    public function __construct(private RecordAuditEntry $audit, private AuthorizationServer $oauth) {}
 
     public function execute(string $email, string $token, string $password, ?string $ipAddress = null): void
     {
@@ -43,7 +44,7 @@ class CompletePasswordReset
             $account->remember_token = Str::random(60);
             $account->session_version++;
             $account->save();
-            // Los tokens MCP no sobreviven a un cambio de credenciales ni a la baja de la cuenta.
+            $this->oauth->revokeAllForUser($account);
             $account->tokens()->delete();
 
             Password::broker('users')->deleteToken($account);
