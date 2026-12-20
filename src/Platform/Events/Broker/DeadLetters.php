@@ -149,8 +149,12 @@ class DeadLetters
         unset($properties['expiration']);
         $properties['delivery_mode'] = AMQPMessage::DELIVERY_MODE_PERSISTENT;
         $properties['application_headers'] = new AMQPTable($headers);
+        $confirmed = false;
         $rejected = false;
         $channel->confirm_select();
+        $channel->set_ack_handler(function () use (&$confirmed): void {
+            $confirmed = true;
+        });
         $channel->set_nack_handler(function () use (&$rejected): void {
             $rejected = true;
         });
@@ -159,7 +163,7 @@ class DeadLetters
         });
         $channel->basic_publish(new AMQPMessage($message->getBody(), $properties), '', $queue, true);
         $channel->wait_for_pending_acks_returns((float) config('platform.events.connection.timeout', 3));
-        if ($rejected) {
+        if (! $confirmed || $rejected) {
             throw new BrokerUnavailable;
         }
     }

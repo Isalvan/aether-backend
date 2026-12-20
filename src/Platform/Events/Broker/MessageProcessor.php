@@ -8,6 +8,7 @@ use Illuminate\Support\Str;
 use InvalidArgumentException;
 use PDOException;
 use PhpAmqpLib\Channel\AMQPChannel;
+use PhpAmqpLib\Exception\AMQPTimeoutException;
 use PhpAmqpLib\Message\AMQPMessage;
 use PhpAmqpLib\Wire\AMQPTable;
 use Platform\Events\Correlation;
@@ -111,8 +112,12 @@ class MessageProcessor
         // Un canal propio aísla las confirmaciones y sus callbacks del canal de consumo.
         $channel = $this->connection->channel();
         try {
+            $confirmed = false;
             $rejected = false;
             $channel->confirm_select();
+            $channel->set_ack_handler(function () use (&$confirmed): void {
+                $confirmed = true;
+            });
             $channel->set_nack_handler(function () use (&$rejected): void {
                 $rejected = true;
             });
@@ -122,9 +127,11 @@ class MessageProcessor
             // mandatory evita confirmar como entregada una publicación a una cola que desapareció.
             $channel->basic_publish(new AMQPMessage($message->getBody(), $properties), '', $queue, true);
             $channel->wait_for_pending_acks_returns((float) config('platform.events.connection.timeout', 3));
-            if ($rejected) {
+            if (! $confirmed || $rejected) {
                 throw new BrokerUnavailable;
             }
+        } catch (AMQPTimeoutException $exception) {
+            throw new BrokerUnavailable($exception);
         } finally {
             $this->connection->closeChannel($channel);
         }
