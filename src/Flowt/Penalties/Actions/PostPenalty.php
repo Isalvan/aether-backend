@@ -25,7 +25,7 @@ class PostPenalty
     {
         DB::transaction(function () use ($data, $requestedAt): void {
             $userId = $data['user_id'];
-            $user = User::withTrashed()->whereKey($userId)->lockForUpdate()->first();
+            $user = User::withTrashed()->whereKey($userId)->lock('FOR NO KEY UPDATE')->first();
             if ($user === null) {
                 throw new InvalidArgumentException('La cuenta indicada no existe.');
             }

@@ -4,6 +4,7 @@ namespace Flowt\Mail\Actions;
 
 use Flowt\Mail\Models\BankEmail;
 use Illuminate\Support\Facades\DB;
+use Platform\Identity\Models\User;
 use Platform\Realtime\Actions\NotifyChange;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
@@ -15,6 +16,7 @@ class ReviewBankEmail
     public function approve(string $userId, string $id, array $movements): BankEmail
     {
         return DB::transaction(function () use ($userId, $id, $movements): BankEmail {
+            User::query()->whereKey($userId)->lock('FOR NO KEY UPDATE')->firstOrFail();
             $email = $this->find($userId, $id);
             if ($email->status === 'processed') {
                 return $email;

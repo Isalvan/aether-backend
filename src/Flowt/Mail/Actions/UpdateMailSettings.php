@@ -15,7 +15,7 @@ class UpdateMailSettings
     public function execute(string $userId, array $data): MailSettings
     {
         return DB::transaction(function () use ($userId, $data): MailSettings {
-            User::query()->whereKey($userId)->lockForUpdate()->firstOrFail();
+            User::query()->whereKey($userId)->lock('FOR NO KEY UPDATE')->firstOrFail();
             $settings = MailSettings::forUser($userId);
             if (isset($data['senders'])) {
                 $data['senders'] = array_values(array_unique(array_map(fn (string $sender): string => strtolower(trim($sender)), $data['senders'])));

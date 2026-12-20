@@ -170,6 +170,7 @@ class ProcessBankEmail
                 : null;
             $stage = 'post';
             DB::transaction(function () use ($email, $lease, $movements, $address, $partial): void {
+                User::query()->whereKey($email->user_id)->lock('FOR NO KEY UPDATE')->firstOrFail();
                 $current = BankEmail::query()->whereKey($email->id)->lockForUpdate()->firstOrFail();
                 if ($current->status !== 'processing' || $current->processing_token !== $lease) {
                     return;

@@ -16,7 +16,7 @@ class RefundPenalty
     public function execute(string $userId, string $penaltyId): void
     {
         DB::transaction(function () use ($userId, $penaltyId): void {
-            $user = User::withTrashed()->whereKey($userId)->lockForUpdate()->first();
+            $user = User::withTrashed()->whereKey($userId)->lock('FOR NO KEY UPDATE')->first();
             if ($user === null) {
                 throw new InvalidArgumentException('La cuenta indicada no existe.');
             }

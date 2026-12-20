@@ -8,7 +8,7 @@ use Flowt\Transactions\TransactionChanges;
 use Flowt\Wallets\Exceptions\WalletException;
 use Flowt\Wallets\Models\Wallet;
 use Flowt\Wallets\WalletBalances;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Database\Eloquent\Collection;
 use Platform\Identity\Models\User;
 
 /**
@@ -17,17 +17,15 @@ use Platform\Identity\Models\User;
  */
 class WithdrawCash
 {
-    public function __construct(private PostTransaction $post, private CreateWallet $createWallet, private WalletBalances $balances) {}
+    public function __construct(
+        private PostTransaction $post, private CreateWallet $createWallet, private WalletBalances $balances, private WalletMutation $mutation,
+    ) {}
 
     /** @return array{wallet: Wallet, transaction: Transaction} La cartera de Efectivo y el traspaso. */
     public function execute(User $user, string $sourceId, int $amountMinor, string $concept, ?string $occurredAt = null): array
     {
-        return DB::transaction(function () use ($user, $sourceId, $amountMinor, $concept, $occurredAt): array {
-            Wallet::query()->where('user_id', $user->id)->orderBy('id')->lockForUpdate()->get();
-            $source = Wallet::query()->where('user_id', $user->id)->whereKey(strtolower($sourceId))->first();
-            if ($source === null) {
-                throw new WalletException('Cartera no encontrada.', 404);
-            }
+        return $this->mutation->execute($user, function (Collection $wallets) use ($user, $sourceId, $amountMinor, $concept, $occurredAt): array {
+            $source = $this->mutation->find($wallets, strtolower($sourceId));
             if (! $source->is_active || $source->wallet_type === 'cash') {
                 throw WalletException::field('wallet', 'La cartera de origen debe estar activa y no ser de Efectivo.');
             }

@@ -59,7 +59,7 @@ class ImportFlowt
                 if (! $user->isActive() || $application === null || ! $this->access->state($user, $application)['available']) {
                     throw new InvalidArgumentException('La cuenta debe estar activa y tener Flowt disponible.');
                 }
-                Wallet::query()->where('user_id', $user->id)->orderBy('id')->lockForUpdate()->get();
+                Wallet::withTrashed()->where('user_id', $user->id)->orderBy('id')->lockForUpdate()->get();
                 $run = new MigrationRun;
                 if (Schema::hasColumn('migration_runs', 'user_id')) {
                     $run->forceFill(['user_id' => $user->id]);

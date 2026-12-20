@@ -23,8 +23,9 @@ class WalletMutation
     {
         try {
             return DB::transaction(function () use ($user, $change) {
-                // Serializa las altas incluso sin carteras. NO KEY UPDATE permite que
-                // los movimientos concurrentes comprueben su FK de usuario (KEY SHARE).
+                // Orden canónico de Flowt cuando coinciden estos bloqueos: usuario,
+                // carteras por id ascendente y movimientos existentes. NO KEY UPDATE
+                // serializa incluso sin carteras y permite comprobar la FK (KEY SHARE).
                 User::query()->whereKey($user->id)->lock('FOR NO KEY UPDATE')->firstOrFail();
                 $wallets = Wallet::query()->where('user_id', $user->id)->orderBy('id')->lockForUpdate()->get();
 
