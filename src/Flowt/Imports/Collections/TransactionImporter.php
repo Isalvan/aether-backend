@@ -244,7 +244,7 @@ class TransactionImporter
             'occurred_at' => $date, 'category_id' => $context->category($document['categoria'] ?? null, $kind, $id),
             'subscription_id' => $subscriptionId, 'notes' => SourceValue::description($document['notes'] ?? null, PHP_INT_MAX),
             'entries' => $rows, 'repayments' => $repayments, 'extras' => $extras, 'bank' => $bank,
-            'original_concept' => SourceValue::description($document['original_concept'] ?? null, PHP_INT_MAX)];
+            'original_concept' => SourceValue::description($document['original_concept'] ?? null, 500)];
     }
 
     private function cachedAccounting(ImportContext $context, array $unit): ?Transaction

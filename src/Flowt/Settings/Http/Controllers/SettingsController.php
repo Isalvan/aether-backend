@@ -35,8 +35,8 @@ class SettingsController
             throw ValidationException::withMessages(['settings' => ['Debe indicar al menos un ajuste.']]);
         }
         $data = $request->validate([
-            'base_currency' => ['sometimes', 'string', 'in:'.implode(',', config('flowt.currencies'))],
-            'period_start' => ['sometimes', function ($attribute, $value, $fail): void {
+            'base_currency' => ['sometimes', 'required', 'string', 'in:'.implode(',', config('flowt.currencies'))],
+            'period_start' => ['sometimes', 'required', function ($attribute, $value, $fail): void {
                 if ($value !== 'payroll' && (! is_int($value) || $value < 1 || $value > 28)) {
                     $fail('El inicio debe ser payroll o un entero del 1 al 28.');
                 }
@@ -46,7 +46,7 @@ class SettingsController
                     $fail('Debe ser un entero entre 1 y 80 o null.');
                 }
             }],
-            'small_purchase_threshold_minor' => ['sometimes', function ($attribute, $value, $fail): void {
+            'small_purchase_threshold_minor' => ['sometimes', 'required', function ($attribute, $value, $fail): void {
                 if (! is_int($value) || $value < 100 || $value > 10000) {
                     $fail('Debe ser un entero entre 100 y 10000.');
                 }
