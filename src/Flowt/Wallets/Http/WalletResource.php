@@ -19,7 +19,7 @@ class WalletResource
             'goal_amount_minor' => $wallet->goal_amount_minor, 'cap_at_goal' => $wallet->cap_at_goal,
             'top_up_source_wallet_id' => $wallet->top_up_source_wallet_id, 'top_up_target_minor' => $wallet->top_up_target_minor,
             'extra_allocation_minor' => $wallet->extra_allocation_minor, 'extra_allocation_months' => $wallet->extra_allocation_months,
-            'debt' => $debt, 'debt_installment_minor' => $wallet->debt_installment_minor,
+            'debt' => $debt, 'debt_installment_minor' => $debt === null ? null : $wallet->debt_installment_minor,
             'sort_order' => $wallet->sort_order, 'is_active' => $wallet->is_active, 'balance_minor' => $balance,
             'created_at' => $wallet->created_at->toISOString(), 'updated_at' => $wallet->updated_at->toISOString(),
         ];
