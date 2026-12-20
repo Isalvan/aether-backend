@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Identity\Enums\UserStatus;
+use Platform\Identity\Events\UserDeactivated;
 use Platform\Identity\Models\User;
 
 class DisableUser
@@ -39,6 +40,7 @@ class DisableUser
             $account->tokens()->delete();
 
             $this->audit->execute('identity.user.disabled', $actor, $account, ['from' => 'active', 'to' => 'disabled'], ipAddress: $ipAddress);
+            event(new UserDeactivated($account->id));
 
             return $account;
         });

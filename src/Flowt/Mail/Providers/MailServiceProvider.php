@@ -2,6 +2,7 @@
 
 namespace Flowt\Mail\Providers;
 
+use Flowt\Mail\Actions\DisconnectGmail;
 use Flowt\Mail\Clients\GeminiBankEmailParser;
 use Flowt\Mail\Clients\GeminiTaxKindClassifier;
 use Flowt\Mail\Clients\RestGmailClient;
@@ -15,7 +16,9 @@ use Flowt\Mail\Contracts\BankEmailParser;
 use Flowt\Mail\Contracts\GmailClient;
 use Flowt\Mail\Contracts\PubSubClient;
 use Flowt\Mail\Contracts\TaxKindClassifier;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
+use Platform\Identity\Events\UserDeactivated;
 
 class MailServiceProvider extends ServiceProvider
 {
@@ -29,6 +32,10 @@ class MailServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        Event::listen(UserDeactivated::class, function (UserDeactivated $event): void {
+            $this->app->make(DisconnectGmail::class)->execute($event->userId, disableMail: true);
+        });
+
         if ($this->app->runningInConsole()) {
             $this->commands([SyncBankEmailsCommand::class, PruneBankEmailsCommand::class, RenewGmailWatchesCommand::class, ListenBankEmailsCommand::class, ReviewTaxKindsCommand::class]);
         }

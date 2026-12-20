@@ -175,3 +175,24 @@ it('acepta la alineación relajada de DMARC con el dominio principal y nada más
     'dominio validado de un solo nivel' => ['no-reply@banco.test', 'test', false],
     'el validado es subdominio del remitente' => ['no-reply@banco.test', 'notifica.banco.test', false],
 ]);
+
+it('solo autentica un resultado DMARC válido de la primera cabecera de Gmail', function (string $results, bool $expected) {
+    $connection = mailConfigure(flowtUser());
+    Http::fake(['gmail.googleapis.com/*' => Http::response([
+        'id' => 'mensaje-dmarc', 'internalDate' => '1760000000000',
+        'payload' => ['mimeType' => 'text/plain', 'headers' => [
+            ['name' => 'From', 'value' => 'avisos@banco.test'],
+            ['name' => 'Authentication-Results', 'value' => $results],
+            ['name' => 'Authentication-Results', 'value' => 'mx.google.com; dmarc=pass header.from=banco.test'],
+        ], 'body' => ['data' => base64_encode('Aviso de prueba')]],
+    ])]);
+
+    expect(app(RestGmailClient::class)->readMessage($connection, 'mensaje-dmarc')->authenticated)->toBe($expected);
+})->with([
+    'resultado en mailfrom' => ['mx.google.com; spf=pass smtp.mailfrom=dmarc=pass@atacante.test; dmarc=fail header.from=banco.test', false],
+    'DMARC válido con comentarios anidados' => ['mx.google.com; dmarc=pass (p=REJECT (nota; header.from=otro.test)) header.from=banco.test', true],
+    'DMARC falso en comentario anidado' => ['mx.google.com; spf=pass (nota (interna); dmarc=pass header.from=banco.test; ); dmarc=fail header.from=banco.test', false],
+    'dominio en otra cláusula' => ['mx.google.com; dmarc=pass header.from=otro.test; dmarc=fail header.from=banco.test', false],
+    'resultado dentro de un valor entre comillas' => ['mx.google.com; spf=pass smtp.mailfrom="x; dmarc=pass header.from=banco.test; y"@atacante.test', false],
+    'dominio oculto dentro de un comentario' => ['mx.google.com; dmarc=pass (header.from=banco.test) header.from=otro.test', false],
+]);

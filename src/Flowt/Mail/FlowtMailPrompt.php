@@ -108,6 +108,8 @@ TEXT);
     /** El mensaje de usuario de extract_with_gemini, con su sangría. */
     public static function userPrompt(string $emailDate, string $text): string
     {
+        $text = (string) preg_replace('~<(/?email_(?:content|date))~i', '‹$1', $text);
+
         return "\n    Extract the supported transactions from this bank notification.\n"
             ."    <email_date>{$emailDate}</email_date>\n"
             ."    <email_content>\n"
