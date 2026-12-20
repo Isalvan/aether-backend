@@ -170,3 +170,19 @@ it('la autorización del canal solo admite POST, con el grupo web y sin presenci
         ->and($route->excludedMiddleware())->toBe([]);
     $this->getJson('/broadcasting/auth?socket_id=123.456&channel_name=private-users.'.$owner->id)->assertStatus(405);
 })->with(['presence-users.{id}', 'users.{id}', 'private-otro.{id}']);
+
+it('rechaza socket_id inválido o no escalar en la autorización del canal con 422', function (mixed $socketId) {
+    $owner = UserFactory::new()->create();
+    Auth::forgetGuards();
+    $this->actingAs($owner, 'web')->withSession(['session_version' => $owner->session_version]);
+
+    $this->postJson('/broadcasting/auth', [
+        'socket_id' => $socketId, 'channel_name' => 'private-users.'.$owner->id,
+    ])->assertUnprocessable()->assertJsonValidationErrors('socket_id');
+})->with([
+    'array' => [['x']],
+    'sin punto' => ['123456'],
+    'letras' => ['abc.def'],
+    'vacío' => [''],
+    'nulo' => [null],
+]);
