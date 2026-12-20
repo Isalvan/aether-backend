@@ -124,7 +124,7 @@ class WalletController
     #[OA\Post(
         path: '/api/v1/flowt/wallets/{wallet}/close', operationId: 'flowtWalletsClose',
         summary: 'Eliminar una cartera repartiendo su saldo o pasando su deuda, en una sola operación',
-        description: 'auto reparte el saldo entre las demás activas (fijas, porcentajes y resto, sin topes ni devoluciones). manual lo reparte según allocations, que deben sumar el saldo exacto. debt (obligatorio si la cartera debe dinero) manda el saldo a debt_assignee_wallet_id y le pasa la deuda, con la cuota si no tenía deuda; si es la prestamista, la deuda se cancela. Después la cartera se archiva si tiene movimientos o se elimina si no. Todo o nada.',
+        description: 'El saldo debe ser como mínimo cero. auto reparte el saldo entre las demás activas de la misma divisa (fijas, porcentajes y resto, sin topes ni devoluciones). manual lo reparte según allocations, que deben sumar el saldo exacto. debt (obligatorio si la cartera debe dinero) manda el saldo a debt_assignee_wallet_id y le pasa la deuda, con la cuota si no tenía deuda. Si la asignataria es la prestamista, el saldo debe cubrir la deuda completa. Después la cartera se archiva si tiene movimientos o se elimina si no. Todo o nada.',
         tags: ['Flowt · Carteras'], security: [['sessionCookie' => []]],
         parameters: [new OA\Parameter(name: 'wallet', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(required: ['mode'], properties: [
@@ -146,7 +146,7 @@ class WalletController
             new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin acceso a Flowt'),
             new OA\Response(response: 404, description: 'Cartera no encontrada'),
             new OA\Response(response: 409, description: 'Otras carteras deben dinero a esta'),
-            new OA\Response(response: 422, description: 'Modo, reparto o cartera de la deuda inválidos', content: new OA\JsonContent(ref: '#/components/schemas/ValidationErrorResponse')),
+            new OA\Response(response: 422, description: 'Modo, reparto o cartera de la deuda inválidos, descubierto o saldo insuficiente para pagar a la prestamista', content: new OA\JsonContent(ref: '#/components/schemas/ValidationErrorResponse')),
         ]
     )]
     public function close(Request $request, string $wallet, CloseWallet $close): JsonResponse

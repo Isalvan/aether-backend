@@ -8,6 +8,7 @@ use Flowt\Transactions\Actions\RecordTransaction;
 use Flowt\Transactions\Actions\UpdateTransaction;
 use Flowt\Transactions\Actions\VoidTransaction;
 use Flowt\Transactions\Exceptions\ConflictingWalletDebt;
+use Flowt\Transactions\Exceptions\InactiveWalletDebt;
 use Flowt\Transactions\Exceptions\NegativeWalletDebt;
 use Flowt\Transactions\Exceptions\TransactionRejected;
 use Flowt\Transactions\Http\TransactionInput;
@@ -210,7 +211,7 @@ class TransactionController
         parameters: [new OA\Parameter(name: 'transaction', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))],
         responses: [
             new OA\Response(response: 200, description: 'Movimiento anulado', content: new OA\JsonContent(ref: '#/components/schemas/FlowtTransactionResponse')),
-            new OA\Response(response: 409, description: 'La anulación dejaría deuda negativa o restauraría una segunda prestamista pendiente.'),
+            new OA\Response(response: 409, description: 'La anulación dejaría deuda negativa o deuda pendiente con una cartera inactiva o con una segunda prestamista.'),
             new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin acceso a Flowt'),
             new OA\Response(response: 404, description: 'Movimiento no encontrado o ajeno'), new OA\Response(response: 429, description: 'Demasiadas solicitudes'),
         ]
@@ -221,7 +222,7 @@ class TransactionController
         $actor = $request->user();
         try {
             $model = $void->execute($actor, $transaction);
-        } catch (NegativeWalletDebt|ConflictingWalletDebt $exception) {
+        } catch (NegativeWalletDebt|ConflictingWalletDebt|InactiveWalletDebt $exception) {
             return response()->json(['message' => $exception->getMessage()], 409);
         }
 
@@ -255,7 +256,7 @@ class TransactionController
         $data['concept'] = trim($data['concept']);
         try {
             $model = $correct->execute($actor, $transaction, $data, TransactionInput::signedEntries($data));
-        } catch (NegativeWalletDebt|ConflictingWalletDebt $exception) {
+        } catch (NegativeWalletDebt|ConflictingWalletDebt|InactiveWalletDebt $exception) {
             return response()->json(['message' => $exception->getMessage()], 409);
         } catch (TransactionRejected $exception) {
             return $this->rejected($exception);

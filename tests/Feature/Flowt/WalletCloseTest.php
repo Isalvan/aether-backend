@@ -49,6 +49,35 @@ it('elimina sin más una cartera sin movimientos', function () {
     expect(Wallet::query()->whereKey($empty->id)->exists())->toBeFalse();
 });
 
+it('rechaza cerrar una cartera en descubierto y conserva su saldo activo', function () {
+    flowtWallet($this->owner);
+    $closing = flowtWallet($this->owner);
+    flowtPosted($this->owner, 'expense', 500, [$closing->id => -500]);
+
+    $this->postJson('/api/v1/flowt/wallets/'.$closing->id.'/close', ['mode' => 'auto'])
+        ->assertUnprocessable()->assertJsonValidationErrors(['wallet' => 'Cubre el descubierto de la cartera antes de cerrarla.']);
+
+    expect($closing->fresh()->is_active)->toBeTrue()->and(($this->balance)($closing))->toBe(-500);
+});
+
+it('rechaza cerrar hacia la prestamista si el saldo solo cubre parte de la deuda', function () {
+    $lender = flowtWallet($this->owner);
+    $borrower = flowtWallet($this->owner);
+    flowtPosted($this->owner, 'income', 5000, [$lender->id => 5000]);
+    $this->postJson('/api/v1/flowt/wallets/'.$borrower->id.'/loan', [
+        'lender_wallet_id' => $lender->id, 'amount_minor' => 1200, 'months' => 4,
+    ])->assertCreated();
+    flowtPosted($this->owner, 'expense', 300, [$borrower->id => -300]);
+
+    $this->postJson('/api/v1/flowt/wallets/'.$borrower->id.'/close', [
+        'mode' => 'debt', 'debt_assignee_wallet_id' => $lender->id,
+    ])->assertUnprocessable()->assertJsonValidationErrors('debt_assignee_wallet_id');
+
+    $debt = app(WalletDebts::class)->forUser($this->owner->id)[$borrower->id];
+    expect($borrower->fresh()->is_active)->toBeTrue()->and($debt['outstanding_minor'])->toBe(1200)
+        ->and(($this->balance)($borrower))->toBe(900)->and(($this->balance)($lender))->toBe(3800);
+});
+
 it('pasa la deuda a otra cartera con su cuota, o la cancela si va a la prestamista', function () {
     $lender = flowtWallet($this->owner, ['name' => 'Ahorro']);
     $borrower = flowtWallet($this->owner, ['name' => 'Coche']);
@@ -69,6 +98,32 @@ it('pasa la deuda a otra cartera con su cuota, o la cancela si va a la prestamis
     expect(app(WalletDebts::class)->forUser($this->owner->id))->toBe([])->and(($this->balance)($lender))->toBe(5000);
 });
 
+it('bloquea anular un cierre que devolvería deuda a la cartera archivada', function (bool $payLender) {
+    $lender = flowtWallet($this->owner);
+    $borrower = flowtWallet($this->owner);
+    $assignee = $payLender ? $lender : flowtWallet($this->owner);
+    flowtPosted($this->owner, 'income', 5000, [$lender->id => 5000]);
+    $this->postJson('/api/v1/flowt/wallets/'.$borrower->id.'/loan', [
+        'lender_wallet_id' => $lender->id, 'amount_minor' => 1200, 'months' => 4,
+    ])->assertCreated();
+    $close = $this->postJson('/api/v1/flowt/wallets/'.$borrower->id.'/close', [
+        'mode' => 'debt', 'debt_assignee_wallet_id' => $assignee->id,
+    ])->assertOk()->json('data.transaction.id');
+    $debts = app(WalletDebts::class)->forUser($this->owner->id);
+
+    $this->postJson('/api/v1/flowt/transactions/'.$close.'/void')->assertConflict()
+        ->assertJsonPath('message', 'No se puede anular: dejaría deuda pendiente en una cartera inactiva.');
+
+    expect($borrower->fresh()->is_active)->toBeFalse()->and(($this->balance)($borrower))->toBe(0)
+        ->and(app(WalletDebts::class)->forUser($this->owner->id))->toBe($debts);
+
+    $url = '/api/v1/flowt/wallets/'.$borrower->id;
+    $this->patchJson($url, ['is_active' => true])->assertOk();
+    $this->postJson('/api/v1/flowt/transactions/'.$close.'/void')->assertOk();
+    $this->getJson($url)->assertOk()->assertJsonPath('data.debt.outstanding_minor', 1200)
+        ->assertJsonPath('data.debt_installment_minor', 300);
+})->with(['pago a la prestamista' => [true], 'traspaso de deuda' => [false]]);
+
 it('al marcar una principal o una de resto, la anterior deja de serlo en la misma operación', function () {
     $old = flowtWallet($this->owner, ['name' => 'Vieja', 'wallet_type' => 'primary', 'allocation_type' => 'remainder']);
     $new = flowtWallet($this->owner, ['name' => 'Nueva']);
@@ -78,6 +133,36 @@ it('al marcar una principal o una de resto, la anterior deja de serlo en la mism
     expect($old->wallet_type)->toBe('standard')->and($old->allocation_type)->toBe('fixed')->and($old->fixed_allocation_minor)->toBe(0);
     $this->postJson('/api/v1/flowt/wallets', ['name' => 'Tercera', 'wallet_type' => 'primary'])->assertCreated();
     expect($new->fresh()->wallet_type)->toBe('standard')->and($new->fresh()->allocation_type)->toBe('remainder');
+});
+
+it('asigna el resto solo entre carteras activas de la misma divisa, también al reactivar', function () {
+    $current = flowtWallet($this->owner, ['allocation_type' => 'remainder']);
+    $usd = flowtWallet($this->owner, ['currency' => 'USD', 'allocation_type' => 'remainder']);
+    $archived = flowtWallet($this->owner, ['is_active' => false, 'allocation_type' => 'remainder']);
+    $next = flowtWallet($this->owner, ['is_active' => false]);
+    $url = '/api/v1/flowt/wallets/'.$next->id;
+
+    $this->patchJson($url, ['allocation_type' => 'remainder'])->assertOk();
+    expect($current->fresh()->allocation_type)->toBe('remainder');
+
+    $this->patchJson($url, ['is_active' => true])->assertOk()->assertJsonPath('data.allocation_type', 'remainder');
+    $current->refresh();
+    expect($current->allocation_type)->toBe('fixed')
+        ->and($current->fixed_allocation_minor)->toBe(0)
+        ->and($usd->fresh()->allocation_type)->toBe('remainder')
+        ->and($archived->fresh()->allocation_type)->toBe('remainder');
+});
+
+it('reparte el cierre automático entre carteras de la divisa que se cierra', function () {
+    $eur = flowtWallet($this->owner, ['allocation_type' => 'remainder']);
+    $usd = flowtWallet($this->owner, ['currency' => 'USD', 'allocation_type' => 'remainder']);
+    $closing = flowtWallet($this->owner, ['currency' => 'USD']);
+    flowtPosted($this->owner, 'income', 1000, [$closing->id => 1000], ['currency' => 'USD']);
+
+    $this->postJson('/api/v1/flowt/wallets/'.$closing->id.'/close', ['mode' => 'auto'])->assertOk()
+        ->assertJsonPath('data.archived', true)->assertJsonPath('data.transaction.currency', 'USD');
+
+    expect(($this->balance)($usd))->toBe(1000)->and(($this->balance)($eur))->toBe(0)->and(($this->balance)($closing))->toBe(0);
 });
 
 it('limita el traspaso al tope de la destino y manda el excedente a la de resto', function () {
@@ -92,4 +177,19 @@ it('limita el traspaso al tope de la destino y manda el excedente a la de resto'
 
     $this->postJson('/api/v1/flowt/transactions', ['kind' => 'transfer', 'concept' => 'Rebote', 'amount_minor' => 100, 'from_wallet_id' => $rest->id, 'to_wallet_id' => $capped->id])
         ->assertUnprocessable()->assertJsonValidationErrors('to_wallet_id');
+});
+
+it('envía el excedente de un traspaso a la cartera de resto de la divisa destino', function () {
+    $eur = flowtWallet($this->owner, ['allocation_type' => 'remainder']);
+    $usd = flowtWallet($this->owner, ['currency' => 'USD', 'allocation_type' => 'remainder']);
+    $from = flowtWallet($this->owner, ['currency' => 'USD']);
+    $target = flowtWallet($this->owner, ['currency' => 'USD', 'goal_amount_minor' => 100, 'cap_at_goal' => true]);
+    flowtPosted($this->owner, 'income', 500, [$from->id => 500], ['currency' => 'USD']);
+
+    $this->postJson('/api/v1/flowt/transactions', [
+        'kind' => 'transfer', 'concept' => 'Ahorro', 'amount_minor' => 300, 'from_wallet_id' => $from->id, 'to_wallet_id' => $target->id,
+    ])->assertCreated()->assertJsonPath('data.currency', 'USD');
+
+    expect(($this->balance)($target))->toBe(100)->and(($this->balance)($usd))->toBe(200)
+        ->and(($this->balance)($eur))->toBe(0)->and(($this->balance)($from))->toBe(200);
 });
