@@ -194,7 +194,8 @@ class ReviewPlanner
         }
         $timezone = UserPreference::forUser($transaction->user_id)->timezone;
         $anchor = self::localDate($data['anchor_date'], $timezone);
-        $evidence = Transaction::query()->where('user_id', $transaction->user_id)->whereIn('id', $ids)->with('entries')->lockForUpdate()->get()->keyBy('id');
+        $evidence = Transaction::query()->where('user_id', $transaction->user_id)->whereIn('id', $ids)
+            ->with('entries')->orderBy('id')->lockForUpdate()->get()->keyBy('id');
         if ($evidence->count() !== count($ids)) {
             throw new ReviewRejected('invalid_evidence', 'Un movimiento de prueba no existe.', 'new_subscription.evidence_transaction_ids');
         }

@@ -60,7 +60,7 @@ class GmailConnectionController
             $grant = $gmail->exchangeCode($code);
             $previousAccount = null;
             $connection = DB::transaction(function () use ($grant, $userId, $notify, $gmail, &$previousAccount): MailConnection {
-                User::query()->whereKey($userId)->lockForUpdate()->firstOrFail();
+                User::query()->whereKey($userId)->lock('FOR NO KEY UPDATE')->firstOrFail();
                 // Conservar el cursor solo si se reconecta la misma cuenta Gmail.
                 $connection = MailConnection::query()->where('user_id', $userId)->lockForUpdate()->first();
                 $sameAccount = $connection !== null && strcasecmp($connection->gmail_account, $grant['account']) === 0;
@@ -115,7 +115,7 @@ class GmailConnectionController
         $userId = (string) $request->user()->getAuthIdentifier();
         $previousAccount = null;
         DB::transaction(function () use ($userId, $notify, $gmail, &$previousAccount): void {
-            User::query()->whereKey($userId)->lockForUpdate()->firstOrFail();
+            User::query()->whereKey($userId)->lock('FOR NO KEY UPDATE')->firstOrFail();
             $connection = MailConnection::query()->where('user_id', $userId)->lockForUpdate()->first();
             if ($connection !== null && $connection->status === 'active' && $connection->token !== null
                 && filled(config('flowt.mail.pubsub_topic'))) {

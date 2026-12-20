@@ -4,8 +4,10 @@ use Flowt\Categories\Models\Category;
 use Flowt\Reviews\Models\ReviewJob;
 use Flowt\Transactions\Models\Transaction;
 use Flowt\Wallets\WalletBalances;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
@@ -86,6 +88,30 @@ it('respeta la versión, la configuración y las decisiones del usuario', functi
     $this->postJson('/api/v1/flowt/transactions/'.$expense->id.'/review', ['proposal' => $stale])->assertStatus(409)->assertJsonPath('reason', 'configuration_conflict');
     $this->postJson('/api/v1/flowt/transactions/'.$expense->id.'/review', ['proposal' => [...reviewProposal($this, $expense), 'amount_minor' => 1]])
         ->assertUnprocessable()->assertJsonPath('reason', 'forbidden_fields');
+});
+
+it('bloquea usuario, carteras y movimientos en el mismo orden al aplicar, editar y revertir una revisión', function () {
+    $reviewed = reviewExpense($this);
+    $edited = reviewExpense($this);
+    $url = '/api/v1/flowt/transactions/';
+    $proposal = reviewProposal($this, $reviewed, ['name' => 'Compra revisada']);
+
+    $locks = [];
+    DB::listen(function (QueryExecuted $query) use (&$locks): void {
+        if (preg_match('/from "(users|flowt_wallets|flowt_transactions)".*for (?:no key )?update$/i', $query->sql, $match) === 1) {
+            $locks[] = $match[1];
+        }
+    });
+
+    $expected = ['users', 'flowt_wallets', 'flowt_transactions'];
+    $applied = $this->postJson($url.$reviewed->id.'/review', ['proposal' => $proposal])->assertOk()->json('data');
+    expect(array_values(array_unique($locks)))->toBe($expected);
+    $locks = [];
+    $this->postJson($url.$edited->id.'/edit', ['name' => 'Compra editada'])->assertOk();
+    expect(array_values(array_unique($locks)))->toBe($expected);
+    $locks = [];
+    $this->postJson('/api/v1/flowt/reviews/'.$applied['review_id'].'/revert')->assertOk()->assertJsonPath('data.reverted', true);
+    expect(array_values(array_unique($locks)))->toBe($expected);
 });
 
 it('aplaza con espera creciente y pasa al usuario al tercer intento', function () {

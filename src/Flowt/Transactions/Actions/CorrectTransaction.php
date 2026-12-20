@@ -25,6 +25,9 @@ class CorrectTransaction
     public function execute(User $actor, string $transactionId, array $data, ?array $entries): ?Transaction
     {
         return DB::transaction(function () use ($actor, $transactionId, $data, $entries): ?Transaction {
+            User::query()->whereKey($actor->id)->lock('FOR NO KEY UPDATE')->firstOrFail();
+            // La sustitución puede tocar otras carteras o repartir entre todas.
+            Wallet::withTrashed()->where('user_id', $actor->id)->orderBy('id')->lockForUpdate()->get();
             $original = Transaction::query()->where('user_id', $actor->id)->whereKey($transactionId)->lockForUpdate()->first();
             if ($original === null) {
                 return null;
@@ -42,10 +45,6 @@ class CorrectTransaction
             if ($compensations[$original->id]['compensations'] !== []) {
                 throw new CorrectionHasCompensations;
             }
-            // La sustitución puede tocar otras carteras o repartir entre todas. Bloquear
-            // el conjunto en orden antes de VoidTransaction evita ampliar un bloqueo
-            // parcial en un orden distinto al de PostTransaction y el reparto automático.
-            Wallet::withTrashed()->where('user_id', $actor->id)->orderBy('id')->lockForUpdate()->get();
             $this->void->execute($actor, $original->id);
             $replacement = $this->record->execute($actor->id, $data, $entries);
             $this->audit->execute('flowt.transaction.corrected', $actor, $replacement, [
