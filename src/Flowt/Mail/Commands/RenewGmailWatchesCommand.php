@@ -5,6 +5,7 @@ namespace Flowt\Mail\Commands;
 use Flowt\Mail\Actions\WatchGmailMailbox;
 use Flowt\Mail\Models\MailConnection;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 class RenewGmailWatchesCommand extends Command
@@ -28,7 +29,8 @@ class RenewGmailWatchesCommand extends Command
                 foreach ($connections as $connection) {
                     try {
                         $watch->execute($connection);
-                    } catch (Throwable) {
+                    } catch (Throwable $exception) {
+                        Log::warning('No se pudo renovar la vigilancia de Gmail de una cuenta.', ['connection_id' => $connection->id, 'error' => class_basename($exception)]);
                         $failed++;
                     }
                 }

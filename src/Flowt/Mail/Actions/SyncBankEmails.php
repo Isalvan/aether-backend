@@ -9,6 +9,7 @@ use Flowt\Mail\Models\MailConnection;
 use Flowt\Mail\Models\MailSettings;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Platform\Realtime\Actions\NotifyChange;
 use Throwable;
 
@@ -57,6 +58,8 @@ class SyncBankEmails
                 MailConnection::query()->whereKey($connection->id)->where('status', 'active')
                     ->where('gmail_account', $connection->gmail_account)->update(['last_read_at' => $startedAt]);
             } catch (Throwable $exception) {
+                // Solo la clase: los mensajes de transporte pueden llevar tokens o texto de correos.
+                Log::warning('No se pudo buscar avisos nuevos en Gmail.', ['connection_id' => $connection->id, 'error' => class_basename($exception)]);
                 $success = false;
             }
             // Los fallos antiguos se reintentan aunque falle la búsqueda de nuevos correos.
