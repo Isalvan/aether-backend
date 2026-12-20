@@ -31,10 +31,10 @@ it('validates every settings field and rejects an empty body', function (array $
     settingsLogin($this, flowtUser());
     $this->putJson('/api/v1/flowt/settings', $body)->assertUnprocessable()->assertJsonValidationErrors($field);
 })->with([
-    [['period_start' => 0], 'period_start'], [['period_start' => 29], 'period_start'], [['period_start' => 'nomina'], 'period_start'],
+    [['period_start' => 0], 'period_start'], [['period_start' => 29], 'period_start'], [['period_start' => 'nomina'], 'period_start'], [['period_start' => null], 'period_start'],
     [['weekly_hours' => 0], 'weekly_hours'], [['weekly_hours' => 81], 'weekly_hours'],
-    [['small_purchase_threshold_minor' => 99], 'small_purchase_threshold_minor'], [['small_purchase_threshold_minor' => 10001], 'small_purchase_threshold_minor'], [['small_purchase_threshold_minor' => 100.5], 'small_purchase_threshold_minor'],
-    [['highlighted_figure' => "a\nb"], 'highlighted_figure'], [['highlighted_figure' => str_repeat('x', 129)], 'highlighted_figure'], [['base_currency' => 'JPY'], 'base_currency'], [[], 'settings'],
+    [['small_purchase_threshold_minor' => 99], 'small_purchase_threshold_minor'], [['small_purchase_threshold_minor' => 10001], 'small_purchase_threshold_minor'], [['small_purchase_threshold_minor' => 100.5], 'small_purchase_threshold_minor'], [['small_purchase_threshold_minor' => null], 'small_purchase_threshold_minor'],
+    [['highlighted_figure' => "a\nb"], 'highlighted_figure'], [['highlighted_figure' => str_repeat('x', 129)], 'highlighted_figure'], [['base_currency' => 'JPY'], 'base_currency'], [['base_currency' => null], 'base_currency'], [[], 'settings'],
 ]);
 
 it('isolates settings between accounts and denies users without Flowt', function () {
@@ -119,11 +119,11 @@ it('removes a forgotten pin without the current one only right after a Google re
     $this->deleteJson('/api/v1/flowt/settings/pin')->assertUnprocessable()->assertJsonValidationErrors('current_pin');
     expect(FlowtSettings::forUser($user->id)->privacy_pin_hash)->not->toBeNull();
 
-    $this->withSession(['auth.google_reauthenticated_at' => now()->subMinutes(6)->getTimestamp()])
+    $this->withSession(['auth.google_reauthenticated_at' => ['user_id' => $user->id, 'at' => now()->subMinutes(6)->getTimestamp()]])
         ->deleteJson('/api/v1/flowt/settings/pin')->assertUnprocessable();
     expect(FlowtSettings::forUser($user->id)->privacy_pin_hash)->not->toBeNull();
 
-    $this->withSession(['auth.google_reauthenticated_at' => now()->subMinutes(4)->getTimestamp()])
+    $this->withSession(['auth.google_reauthenticated_at' => ['user_id' => $user->id, 'at' => now()->subMinutes(4)->getTimestamp()]])
         ->deleteJson('/api/v1/flowt/settings/pin')->assertNoContent();
     expect(FlowtSettings::forUser($user->id)->privacy_pin_hash)->toBeNull();
     $entry = AuditEntry::query()->where('action', 'flowt.settings.pin_removed')->sole();
@@ -134,3 +134,17 @@ it('removes a forgotten pin without the current one only right after a Google re
     $this->deleteJson('/api/v1/flowt/settings/pin')->assertUnprocessable();
     expect(FlowtSettings::forUser($user->id)->privacy_pin_hash)->not->toBeNull();
 });
+
+it('rejects a Google reauthentication from another account or a legacy session', function (bool $legacy) {
+    $user = flowtUser();
+    $other = flowtUser();
+    settingsLogin($this, $user);
+    $this->putJson('/api/v1/flowt/settings/pin', ['pin' => '1234'])->assertNoContent();
+
+    $at = now()->getTimestamp();
+    $this->withSession(['auth.google_reauthenticated_at' => $legacy ? $at : ['user_id' => $other->id, 'at' => $at]])
+        ->deleteJson('/api/v1/flowt/settings/pin')->assertUnprocessable()
+        ->assertJsonValidationErrors('current_pin')->assertSessionMissing('auth.google_reauthenticated_at');
+
+    expect(FlowtSettings::forUser($user->id)->privacy_pin_hash)->not->toBeNull();
+})->with(['otra cuenta' => [false], 'marca anterior sin titular' => [true]]);

@@ -10,6 +10,7 @@ use Platform\Identity\Actions\ConfirmGoogleReauthentication;
 use Platform\Identity\Actions\ResolveGoogleCallback;
 use Platform\Identity\Actions\VerifyGoogleIdToken;
 use Platform\Identity\Exceptions\GoogleAuthException;
+use Platform\Identity\Http\GoogleReauthentication;
 use Platform\Identity\Models\User;
 
 /**
@@ -24,7 +25,7 @@ class GoogleIdTokenController
         operationId: 'authGoogleIdToken',
         tags: ['Auth'],
         summary: 'Entrar o reautenticarse con un ID token de Google (apps nativas)',
-        description: 'Comprueba el ID token con Google (firma, caducidad, emisor) y exige que su aud sea GOOGLE_CLIENT_ID o uno de GOOGLE_ID_TOKEN_AUDIENCES. intent=login inicia sesión en la cuenta con esa identidad de Google vinculada (rota la sesión). intent=reauth exige sesión y confirma que el Google es el vinculado a esa cuenta, con el mismo efecto que la reautenticación por redirección (cinco minutos, un uso). Requiere cookies de sesión y CSRF.',
+        description: 'Comprueba el ID token con Google (firma, caducidad, emisor) y exige que su aud sea GOOGLE_CLIENT_ID o uno de GOOGLE_ID_TOKEN_AUDIENCES. intent=login inicia sesión en la cuenta con esa identidad de Google vinculada (rota la sesión). intent=reauth exige sesión y un token emitido hace como máximo cinco minutos y de un solo uso para reautenticación. Confirma la identidad vinculada y habilita una operación sensible para esa cuenta durante cinco minutos. Requiere cookies de sesión y CSRF.',
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(
             required: ['id_token'],
             properties: [
@@ -61,10 +62,10 @@ class GoogleIdTokenController
         }
 
         try {
-            $profile = $verify->execute($data['id_token']);
+            $profile = $verify->execute($data['id_token'], reauthenticate: $intent === 'reauth');
             if ($currentUser !== null) {
                 $confirm->execute($profile, $currentUser);
-                $request->session()->put('auth.google_reauthenticated_at', now()->getTimestamp());
+                GoogleReauthentication::record($request->session(), $currentUser);
 
                 return response()->json(['action' => 'reauthenticated']);
             }
@@ -75,6 +76,7 @@ class GoogleIdTokenController
         }
 
         Auth::guard('web')->login($result['user']);
+        GoogleReauthentication::forget($request->session());
         $request->session()->regenerate();
         $request->session()->put('session_version', $result['user']->session_version);
 

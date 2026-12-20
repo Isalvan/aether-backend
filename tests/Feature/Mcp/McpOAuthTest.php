@@ -1,9 +1,17 @@
 <?php
 
+use Database\Factories\UserFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\PersonalAccessToken;
 use Platform\Audit\Models\AuditEntry;
+use Platform\Identity\Actions\ChangePassword;
+use Platform\Identity\Actions\CompletePasswordReset;
+use Platform\Identity\Actions\DeleteUser;
+use Platform\Identity\Actions\DisableUser;
+use Platform\Identity\Actions\IssuePasswordReset;
+use Platform\Identity\Enums\UserStatus;
 use Platform\Identity\Models\User;
 
 uses(RefreshDatabase::class);
@@ -42,19 +50,26 @@ function oauthClient(): string
     return test()->postJson('/oauth/register', ['client_name' => 'ChatGPT', 'redirect_uris' => [oauthRedirect()]])->assertCreated()->json('client_id');
 }
 
-/** @return array{0: string, 1: array<string, mixed>} */
-function oauthConnect(User $user, string $application = 'flowt', bool $write = true): array
+function oauthCode(User $user, string $client, string $application = 'flowt', bool $write = true): string
 {
-    $client = oauthClient();
     oauthSession($user);
     $redirect = test()->postJson('/api/v1/account/mcp-oauth/decision', ['params' => oauthParams($client, $application), 'approve' => true, 'write' => $write])
         ->assertOk()->json('data.redirect_to');
     parse_str((string) parse_url($redirect, PHP_URL_QUERY), $query);
     Auth::forgetGuards();
-    $tokens = test()->post('/oauth/token', ['grant_type' => 'authorization_code', 'client_id' => $client, 'code' => $query['code'],
+
+    return $query['code'];
+}
+
+/** @return array{0: string, 1: array<string, mixed>} */
+function oauthConnect(User $user, string $application = 'flowt', bool $write = true): array
+{
+    $client = oauthClient();
+    $code = oauthCode($user, $client, $application, $write);
+    $tokens = test()->post('/oauth/token', ['grant_type' => 'authorization_code', 'client_id' => $client, 'code' => $code,
         'code_verifier' => oauthVerifier(), 'redirect_uri' => oauthRedirect()])->assertOk()->json();
 
-    return [$client, [...$tokens, 'code' => $query['code']]];
+    return [$client, [...$tokens, 'code' => $code]];
 }
 
 it('anuncia los metadatos y responde 401 con el desafío para que el cliente se conecte solo', function () {
@@ -74,6 +89,34 @@ it('registra clientes públicos y rechaza retornos peligrosos', function () {
         $this->postJson('/oauth/register', ['redirect_uris' => [$uri]])->assertStatus(400)->assertJsonPath('error', 'invalid_redirect_uri');
     }
     $this->postJson('/oauth/register', ['redirect_uris' => [oauthRedirect()], 'response_types' => ['token']])->assertStatus(400)->assertJsonPath('error', 'invalid_client_metadata');
+});
+
+it('devuelve invalid_client_metadata si grant_types contiene un valor que no es una cadena', function () {
+    $this->postJson('/oauth/register', ['redirect_uris' => [oauthRedirect()], 'grant_types' => ['authorization_code', ['refresh_token']]])
+        ->assertStatus(400)->assertJsonPath('error', 'invalid_client_metadata');
+    $this->assertDatabaseCount('mcp_oauth_clients', 0);
+});
+
+it('rechaza en el registro un host de retorno de más de 253 caracteres', function () {
+    $host = str_repeat(str_repeat('a', 63).'.', 3).str_repeat('b', 61);
+
+    $this->postJson('/oauth/register', ['redirect_uris' => ['https://'.$host.'/cb']])->assertCreated();
+    $this->postJson('/oauth/register', ['redirect_uris' => ['https://'.$host.'b/cb']])
+        ->assertStatus(400)->assertJsonPath('error', 'invalid_redirect_uri');
+});
+
+it('rechaza al canjear un código antiguo con un host de retorno demasiado largo', function () {
+    $user = flowtUser();
+    $client = oauthClient();
+    $code = oauthCode($user, $client);
+    $digest = hash('sha256', $code);
+    // Simula un código persistido antes de validar la longitud del host.
+    DB::table('mcp_oauth_codes')->where('digest', $digest)->update(['redirect_uri' => 'https://'.str_repeat('a', 256).'/cb']);
+
+    $this->post('/oauth/token', ['grant_type' => 'authorization_code', 'client_id' => $client, 'code' => $code, 'code_verifier' => oauthVerifier()])
+        ->assertStatus(400)->assertJsonPath('error', 'invalid_redirect_uri');
+    $this->assertDatabaseHas('mcp_oauth_codes', ['digest' => $digest, 'used' => false]);
+    $this->assertDatabaseCount('mcp_oauth_grants', 0);
 });
 
 it('lleva a la pantalla de consentimiento de la aplicación del recurso pedido', function () {
@@ -155,4 +198,73 @@ it('respeta la conexión de solo lectura, el acceso a la aplicación y la revoca
     $client = oauthClient();
     oauthSession($other);
     $this->postJson('/api/v1/account/mcp-oauth/decision', ['params' => oauthParams($client, 'zenith'), 'approve' => true])->assertForbidden();
+});
+
+it('revoca los códigos, las conexiones y los tokens OAuth al cambiar las credenciales o dar de baja la cuenta', function (string $operation) {
+    $user = flowtUser(['password' => 'contraseña-actual-sintetica']);
+    $other = flowtUser();
+    [$client, $tokens] = oauthConnect($user);
+    $pending = oauthCode($user, $client);
+    [, $otherTokens] = oauthConnect($other);
+    $grantId = DB::table('mcp_oauth_grants')->where('user_id', $user->id)->value('id');
+
+    match ($operation) {
+        'cambio de contraseña' => app(ChangePassword::class)->execute($user, $user->session_version, 'contraseña-nueva-sintetica', 'contraseña-actual-sintetica'),
+        'restablecimiento' => app(CompletePasswordReset::class)->execute(
+            $user->email,
+            app(IssuePasswordReset::class)->execute($user, UserFactory::new()->admin()->create())['token'],
+            'contraseña-restablecida-sintetica',
+        ),
+        'deshabilitación' => app(DisableUser::class)->execute($user),
+        'borrado' => app(DeleteUser::class)->execute($user),
+    };
+
+    $this->assertDatabaseMissing('mcp_oauth_codes', ['user_id' => $user->id]);
+    $this->assertDatabaseMissing('mcp_oauth_grants', ['user_id' => $user->id]);
+    $this->assertDatabaseMissing('mcp_oauth_refresh_tokens', ['grant_id' => $grantId]);
+    expect(PersonalAccessToken::findToken($tokens['access_token']))->toBeNull();
+    $this->assertDatabaseHas('mcp_oauth_grants', ['user_id' => $other->id]);
+    $this->assertDatabaseHas('mcp_oauth_codes', ['user_id' => $other->id]);
+    $this->assertDatabaseHas('mcp_oauth_refresh_tokens', ['digest' => hash('sha256', $otherTokens['refresh_token'])]);
+    expect(PersonalAccessToken::findToken($otherTokens['access_token']))->not->toBeNull();
+    $this->post('/oauth/token', ['grant_type' => 'authorization_code', 'client_id' => $client, 'code' => $pending, 'code_verifier' => oauthVerifier()])
+        ->assertStatus(400)->assertJsonPath('error', 'invalid_grant');
+    $this->post('/oauth/token', ['grant_type' => 'refresh_token', 'client_id' => $client, 'refresh_token' => $tokens['refresh_token']])
+        ->assertStatus(400)->assertJsonPath('error', 'invalid_grant');
+})->with(['cambio de contraseña', 'restablecimiento', 'deshabilitación', 'borrado']);
+
+it('rechaza el canje y la renovación de credenciales persistidas para una cuenta inactiva', function (UserStatus $status) {
+    $user = flowtUser();
+    [$client, $tokens] = oauthConnect($user);
+    $code = oauthCode($user, $client);
+
+    // Simula una cuenta inactiva con credenciales persistidas antes de la revocación de OAuth.
+    if ($status === UserStatus::DELETED) {
+        $user->delete();
+    } else {
+        $user->update(['status' => $status]);
+    }
+
+    $this->post('/oauth/token', ['grant_type' => 'authorization_code', 'client_id' => $client, 'code' => $code, 'code_verifier' => oauthVerifier()])
+        ->assertStatus(400)->assertJsonPath('error', 'invalid_grant');
+    $this->post('/oauth/token', ['grant_type' => 'refresh_token', 'client_id' => $client, 'refresh_token' => $tokens['refresh_token']])
+        ->assertStatus(400)->assertJsonPath('error', 'invalid_grant');
+    $this->assertDatabaseCount('mcp_oauth_grants', 1);
+    $this->assertDatabaseCount('mcp_oauth_refresh_tokens', 1);
+    $this->assertDatabaseCount('personal_access_tokens', 1);
+    $this->assertDatabaseHas('mcp_oauth_codes', ['digest' => hash('sha256', $code), 'used' => false]);
+})->with([
+    'deshabilitada' => [UserStatus::DISABLED],
+    'eliminada' => [UserStatus::DELETED],
+]);
+
+it('mantiene lectura al renovar solicitando solo escritura', function () {
+    $user = flowtUser();
+    [$client, $tokens] = oauthConnect($user);
+
+    $renewed = $this->post('/oauth/token', ['grant_type' => 'refresh_token', 'client_id' => $client, 'refresh_token' => $tokens['refresh_token'], 'scope' => 'flowt:write'])
+        ->assertOk()->assertJsonPath('scope', 'flowt:read flowt:write')->json();
+    expect(PersonalAccessToken::findToken($renewed['access_token'])->abilities)->toBe(['flowt:read', 'flowt:write']);
+    $this->post('/oauth/token', ['grant_type' => 'refresh_token', 'client_id' => $client, 'refresh_token' => $renewed['refresh_token'], 'scope' => 'flowt:read'])
+        ->assertOk()->assertJsonPath('scope', 'flowt:read');
 });

@@ -3,6 +3,7 @@
 use Flowt\Mail\Actions\WatchGmailMailbox;
 use Flowt\Mail\Clients\RestGmailClient;
 use Flowt\Mail\Models\MailConnection;
+use Flowt\Mail\Models\MailSettings;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
@@ -10,6 +11,9 @@ use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Platform\Identity\Actions\DeleteUser;
+use Platform\Identity\Actions\DisableUser;
+use Platform\Identity\Enums\UserStatus;
 
 require_once __DIR__.'/../../../Support/MailTesting.php';
 
@@ -81,6 +85,43 @@ it('no renueva cuentas desconectadas sin token ni cuando falta el tema', functio
     expect($this->gmail->watches)->toBe([]);
     expect(app(WatchGmailMailbox::class)->execute($connection))->toBeFalse();
 })->with(['desconectada', 'sin token', 'sin tema']);
+
+it('omite la renovación de Gmail sin una cuenta activa con acceso a Flowt', function (bool $disabled) {
+    $user = $disabled ? flowtUser(['status' => UserStatus::DISABLED]) : userWithoutFlowt();
+    $connection = mailConfigure($user);
+
+    $this->artisan('flowt:mail:watch-renew')->assertSuccessful();
+
+    expect($this->gmail->watches)->toBe([])
+        ->and($connection->fresh()->watch_expires_at)->toBeNull();
+})->with(['usuario deshabilitado' => [true], 'usuario sin acceso a Flowt' => [false]]);
+
+it('desactiva el correo y desconecta Gmail al dar de baja la cuenta', function (string $action, bool $failStop) {
+    $connection = mailConfigure($this->owner);
+    $connection->update(['watch_history_id' => '456', 'watch_expires_at' => now()->addDays(7), 'last_history_id' => '123']);
+    $email = mailRecord($this->owner);
+    $other = flowtUser();
+    $otherConnection = mailConfigure($other);
+    $this->gmail->failStop = $failStop;
+
+    app($action)->execute($this->owner);
+
+    $connection->refresh();
+    expect($connection->status)->toBe('disconnected')
+        ->and($connection->token)->toBeNull()
+        ->and($connection->watch_expires_at)->toBeNull()
+        ->and($connection->watch_history_id)->toBeNull()
+        ->and($connection->last_history_id)->toBe('123')
+        ->and($email->fresh())->not->toBeNull()
+        ->and(MailSettings::forUser($this->owner->id)->enabled)->toBeFalse()
+        ->and($this->gmail->stops)->toBe([$this->owner->id])
+        ->and($this->gmail->watches)->toBe([['user_id' => $other->id, 'topic' => 'projects/proyecto-pruebas/topics/gmail']])
+        ->and($otherConnection->fresh()->status)->toBe('active')
+        ->and(MailSettings::forUser($other->id)->enabled)->toBeTrue();
+})->with([
+    'deshabilitar' => [DisableUser::class, false],
+    'eliminar incluso si falla Google' => [DeleteUser::class, true],
+]);
 
 it('detiene watch al desconectar y borra sus datos sin afectar al historial', function () {
     $connection = mailConfigure($this->owner);
@@ -210,5 +251,7 @@ it('programa la renovación diaria y conserva el sondeo de cinco minutos', funct
     $renew = $events->first(fn ($event): bool => str_contains($event->command ?? '', 'flowt:mail:watch-renew'));
     $poll = $events->first(fn ($event): bool => str_contains($event->command ?? '', 'flowt:mail:sync'));
     expect($renew)->not->toBeNull()->and($renew->expression)->toBe('30 3 * * *')->and($renew->withoutOverlapping)->toBeTrue()
-        ->and($poll)->not->toBeNull()->and($poll->expression)->toBe('*/5 * * * *');
+        ->and($renew->expiresAt)->toBe(30)->and($renew->runInBackground)->toBeTrue()
+        ->and($poll)->not->toBeNull()->and($poll->expression)->toBe('*/5 * * * *')->and($poll->withoutOverlapping)->toBeTrue()
+        ->and($poll->expiresAt)->toBe(15)->and($poll->runInBackground)->toBeTrue();
 });

@@ -111,10 +111,7 @@ class RestGmailClient implements GmailClient
         $authentication = $headers['authentication-results'] ?? '';
         $address = self::senderAddress($sender);
         $domain = $address !== null ? substr($address, (int) strpos($address, '@') + 1) : '';
-        $authenticated = str_starts_with(strtolower(ltrim($authentication)), 'mx.google.com;')
-            && preg_match('/\bdmarc=pass\b/i', $authentication) === 1
-            && preg_match('/\bheader\.from=([a-z0-9.-]+)(?:[;\s]|$)/i', $authentication, $match) === 1
-            && self::alignedDomain(strtolower($domain), strtolower($match[1]));
+        $authenticated = self::passesDmarc($authentication, strtolower($domain));
 
         return new GmailMessage(
             $messageId, isset($data['threadId']) ? (string) $data['threadId'] : null,
@@ -122,6 +119,32 @@ class RestGmailClient implements GmailClient
             CarbonImmutable::createFromTimestampUTC(intdiv((int) $data['internalDate'], 1000)),
             mb_substr($this->body($data['payload']), 0, 100_000), $authenticated,
         );
+    }
+
+    private static function passesDmarc(string $authentication, string $domain): bool
+    {
+        // Los comentarios pueden anidarse. Los valores entre comillas pueden contener punto y coma.
+        $pattern = <<<'REGEX'
+        ~(\((?:[^()\\]++|\\.|(?1))*\))|"(?:[^"\\]++|\\.)*"~s
+        REGEX;
+        $results = preg_replace_callback($pattern, fn (array $match): string => $match[0][0] === '(' ? ' ' : '#', $authentication);
+        if ($results === null || strpbrk($results, '()"') !== false) {
+            return false;
+        }
+
+        $clauses = explode(';', $results);
+        if (strcasecmp(trim((string) array_shift($clauses)), 'mx.google.com') !== 0) {
+            return false;
+        }
+
+        foreach ($clauses as $clause) {
+            if (preg_match('/^\s*dmarc=pass\s+.*?(?<!\S)header\.from=([a-z0-9.-]+)(?=\s|$)/is', $clause, $match) === 1
+                && self::alignedDomain($domain, strtolower($match[1]))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
