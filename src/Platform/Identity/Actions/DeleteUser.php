@@ -4,6 +4,7 @@ namespace Platform\Identity\Actions;
 
 use Illuminate\Support\Facades\DB;
 use Platform\Audit\Actions\RecordAuditEntry;
+use Platform\Identity\Events\UserDeactivated;
 use Platform\Identity\Models\User;
 
 class DeleteUser
@@ -28,6 +29,7 @@ class DeleteUser
             $account->tokens()->delete();
 
             $this->audit->execute('identity.user.deleted', $actor, $account, ['from' => $from, 'to' => 'deleted'], ipAddress: $ipAddress);
+            event(new UserDeactivated($account->id));
 
             return $account;
         });

@@ -27,6 +27,7 @@ El flujo de autenticación federada con Google (`laravel/socialite`, Fase 4, ADR
 
 ### Política de credenciales y gestión de sesiones (Fase 4, ADR-0004)
 
+- **Reautenticación con Google**. La sesión guarda el identificador de la cuenta confirmada y el instante. La confirmación dura cinco minutos, se consume una vez y se elimina al iniciar sesión o registrarse. El flujo nativo comprueba `iat` en `intent=reauth` y reserva de forma atómica en caché el hash SHA-256 del ID token hasta `exp`.
 - **Complejidad y almacenamiento de contraseñas**: Longitud mínima de 12 caracteres y máxima de 255. Las contraseñas no pueden contener el byte nulo (`\0`) (HTTP 422). Almacenadas exclusivamente mediante los algoritmos de hash seguros del framework (Bcrypt con factor de coste adecuado).
 - **Cuentas federadas**: Cuentas registradas con Google se inicializan sin contraseña local (`has_password: false`). Pueden fijar una contraseña en cualquier momento mediante `PUT /api/v1/account/password` sin requerir contraseña previa.
 - **Modificación de contraseña**: Si la cuenta ya tiene contraseña, se exige la contraseña actual (`current_password`) y se valida que la nueva contraseña difiera de la anterior. Cambiar la contraseña anula de forma inmediata cualquier token de restablecimiento pendiente de esa cuenta en `password_reset_tokens`.

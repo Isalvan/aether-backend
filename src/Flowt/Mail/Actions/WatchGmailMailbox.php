@@ -4,6 +4,7 @@ namespace Flowt\Mail\Actions;
 
 use Carbon\CarbonImmutable;
 use Flowt\Mail\Contracts\GmailClient;
+use Flowt\Mail\MailUserAccess;
 use Flowt\Mail\Models\MailConnection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -11,7 +12,7 @@ use Throwable;
 
 class WatchGmailMailbox
 {
-    public function __construct(private GmailClient $gmail) {}
+    public function __construct(private GmailClient $gmail, private MailUserAccess $access) {}
 
     public function execute(MailConnection $connection, bool $force = false): bool
     {
@@ -23,7 +24,7 @@ class WatchGmailMailbox
         // Comparte el bloqueo de fila con conectar y desconectar para no reactivar una baja.
         return DB::transaction(function () use ($connection, $topic, $force): bool {
             $current = MailConnection::query()->whereKey($connection->id)->lockForUpdate()->firstOrFail();
-            if ($current->status !== 'active' || $current->token === null
+            if ($current->status !== 'active' || $current->token === null || ! $this->access->allows($current->user_id)
                 || (! $force && $current->watch_expires_at !== null && $current->watch_expires_at->greaterThanOrEqualTo(now()->addDays(2)))) {
                 return false;
             }

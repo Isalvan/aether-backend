@@ -1,11 +1,14 @@
 <?php
 
 use Flowt\Categories\Models\Category;
+use Flowt\Reviews\Models\ReviewHistory;
 use Flowt\Reviews\Models\ReviewJob;
 use Flowt\Transactions\Models\Transaction;
 use Flowt\Wallets\WalletBalances;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
@@ -148,6 +151,27 @@ it('resta del gasto agrupado por cartera el abono de una reasignación', functio
     }
 });
 
+it('rechaza deshacer si el movimiento raíz se editó o anuló tras la revisión', function (string $mutation) {
+    $this->putJson('/api/v1/flowt/reviews/category-wallets/'.$this->category->id, ['wallet_id' => $this->food->id])->assertOk();
+    $expense = reviewExpense($this);
+    $proposal = reviewProposal($this, $expense, ['name' => 'Mercadona', 'category_id' => $this->category->id]);
+    $applied = $this->postJson('/api/v1/flowt/transactions/'.$expense->id.'/review', ['proposal' => $proposal])->assertOk()->json('data');
+
+    if ($mutation === 'edited') {
+        DB::table('flowt_transactions')->where('id', $expense->id)->update(['concept' => 'Mercadona editado']);
+    } else {
+        DB::table('flowt_transactions')->where('id', $expense->id)->update(['status' => Transaction::STATUS_VOIDED, 'voided_at' => now()->utc()]);
+    }
+    $balancesBefore = app(WalletBalances::class)->forUser($this->owner->id);
+
+    $this->postJson('/api/v1/flowt/reviews/'.$applied['review_id'].'/revert')
+        ->assertStatus(409)
+        ->assertJsonPath('reason', 'revert_conflict');
+
+    expect(ReviewHistory::query()->findOrFail($applied['review_id'])->reverted)->toBeFalse()
+        ->and(app(WalletBalances::class)->forUser($this->owner->id))->toBe($balancesBefore);
+})->with(['edited', 'voided']);
+
 it('respeta la versión, la configuración y las decisiones del usuario', function () {
     $expense = reviewExpense($this);
     $proposal = reviewProposal($this, $expense, ['category_id' => $this->category->id]);
@@ -165,6 +189,30 @@ it('respeta la versión, la configuración y las decisiones del usuario', functi
     $this->postJson('/api/v1/flowt/transactions/'.$expense->id.'/review', ['proposal' => $stale])->assertStatus(409)->assertJsonPath('reason', 'configuration_conflict');
     $this->postJson('/api/v1/flowt/transactions/'.$expense->id.'/review', ['proposal' => [...reviewProposal($this, $expense), 'amount_minor' => 1]])
         ->assertUnprocessable()->assertJsonPath('reason', 'forbidden_fields');
+});
+
+it('bloquea usuario, carteras y movimientos en el mismo orden al aplicar, editar y revertir una revisión', function () {
+    $reviewed = reviewExpense($this);
+    $edited = reviewExpense($this);
+    $url = '/api/v1/flowt/transactions/';
+    $proposal = reviewProposal($this, $reviewed, ['name' => 'Compra revisada']);
+
+    $locks = [];
+    DB::listen(function (QueryExecuted $query) use (&$locks): void {
+        if (preg_match('/from "(users|flowt_wallets|flowt_transactions)".*for (?:no key )?update$/i', $query->sql, $match) === 1) {
+            $locks[] = $match[1];
+        }
+    });
+
+    $expected = ['users', 'flowt_wallets', 'flowt_transactions'];
+    $applied = $this->postJson($url.$reviewed->id.'/review', ['proposal' => $proposal])->assertOk()->json('data');
+    expect(array_values(array_unique($locks)))->toBe($expected);
+    $locks = [];
+    $this->postJson($url.$edited->id.'/edit', ['name' => 'Compra editada'])->assertOk();
+    expect(array_values(array_unique($locks)))->toBe($expected);
+    $locks = [];
+    $this->postJson('/api/v1/flowt/reviews/'.$applied['review_id'].'/revert')->assertOk()->assertJsonPath('data.reverted', true);
+    expect(array_values(array_unique($locks)))->toBe($expected);
 });
 
 it('aplaza con espera creciente y pasa al usuario al tercer intento', function () {

@@ -101,7 +101,7 @@ class ReceiptInput
             ] : []),
             'lines.*.amount_minor' => ['required', self::integer(-self::MAX_LINE_MINOR, self::MAX_LINE_MINOR)],
             'lines.*.people' => ['sometimes', 'array', 'list', 'max:'.ReceiptSplit::MAX_PEOPLE],
-            'lines.*.people.*' => [self::integer(0, ReceiptSplit::MAX_PEOPLE - 1)],
+            'lines.*.people.*' => ['required', self::integer(0, ReceiptSplit::MAX_PEOPLE - 1)],
         ];
     }
 

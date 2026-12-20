@@ -15,6 +15,7 @@ use OpenApi\Attributes as OA;
 use Platform\Identity\Actions\ConfirmGoogleReauthentication;
 use Platform\Identity\Actions\ResolveGoogleCallback;
 use Platform\Identity\Exceptions\GoogleAuthException;
+use Platform\Identity\Http\GoogleReauthentication;
 use Platform\Identity\Models\User;
 use Throwable;
 
@@ -22,9 +23,6 @@ class GoogleAuthController
 {
     /** Destino de vuelta de este flujo: la URL configurada o una de las permitidas pedida con `return`. */
     private ?string $returnUrl = null;
-
-    /** Segundos durante los que una reautenticación con Google permite una operación sensible. */
-    public const REAUTH_TTL_SECONDS = 300;
 
     #[OA\Post(
         path: '/api/v1/auth/google/invitation',
@@ -181,7 +179,7 @@ class GoogleAuthController
 
             if ($intent === 'reauth') {
                 $confirmReauthentication->execute($profile, $currentUser);
-                $request->session()->put('auth.google_reauthenticated_at', now()->getTimestamp());
+                GoogleReauthentication::record($request->session(), $currentUser);
 
                 return $this->returnToFrontend('ok', action: 'reauthenticated');
             }
@@ -196,6 +194,7 @@ class GoogleAuthController
 
             if ($result['action'] !== 'linked') {
                 Auth::guard('web')->login($result['user']);
+                GoogleReauthentication::forget($request->session());
                 $request->session()->regenerate();
                 $request->session()->put('session_version', $result['user']->session_version);
             }
@@ -229,14 +228,6 @@ class GoogleAuthController
     public static function allowedReturnUrls(): array
     {
         return array_values(array_filter(array_map('trim', (array) config('platform.auth.google_return_urls', [])), fn (string $url): bool => $url !== ''));
-    }
-
-    /** Cierto una sola vez, dentro del plazo, tras un `reauth` correcto; consume la confirmación. */
-    public static function consumeRecentReauthentication(Request $request): bool
-    {
-        $at = $request->session()->pull('auth.google_reauthenticated_at');
-
-        return is_int($at) && now()->getTimestamp() - $at <= self::REAUTH_TTL_SECONDS;
     }
 
     private function returnToFrontend(string $google, ?string $action = null, ?string $code = null): RedirectResponse

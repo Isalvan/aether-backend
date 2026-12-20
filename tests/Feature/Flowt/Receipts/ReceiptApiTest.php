@@ -91,6 +91,7 @@ it('valida el ticket sin guardar nada', function (Closure $change, string $field
     'importe enorme' => [fn (array &$b) => $b['lines'][0]['amount_minor'] = 1_000_001, 'lines.0.amount_minor'],
     'clave desconocida' => [fn (array &$b) => $b['lines'][0]['price'] = 1, 'lines.0'],
     'persona inexistente' => [fn (array &$b) => $b['lines'][0]['people'] = [3], 'lines.0.people'],
+    'persona nula' => [fn (array &$b) => $b['lines'][0]['people'] = [null], 'lines.0.people.0'],
     'personas sin people' => [function (array &$b) {
         unset($b['people']);
     }, 'lines.0.people'],
@@ -107,5 +108,9 @@ it('calcula un reparto de prueba sin guardar nada', function () {
         ->assertJsonPath('data.people', [['name' => 'Yo', 'is_me' => true, 'amount_minor' => 720], ['name' => 'Ana', 'is_me' => false, 'amount_minor' => 180]]);
     $this->postJson('/api/v1/flowt/receipts/split', ['total_minor' => 0, 'lines' => [['amount_minor' => 1]], 'people' => [['name' => 'Yo']]])
         ->assertUnprocessable()->assertJsonValidationErrors('total_minor');
+    $this->postJson('/api/v1/flowt/receipts/split', [
+        'total_minor' => 900, 'lines' => [['amount_minor' => 900, 'people' => [null]]],
+        'people' => [['name' => 'Yo']],
+    ])->assertUnprocessable()->assertJsonValidationErrors('lines.0.people.0');
     expect(Receipt::query()->count())->toBe(0);
 });

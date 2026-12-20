@@ -47,9 +47,7 @@ class SettleWalletDebt
                 'user_id' => $user->id, 'borrower_wallet_id' => $wallet->id, 'lender_wallet_id' => $lender->id,
                 'transaction_id' => $transaction->id, 'amount_minor' => -$amount,
             ]);
-            if ($wallet->debt_installment_minor !== null) {
-                $wallet->update(['debt_installment_minor' => null]);
-            }
+            // Conserva la cuota por si se anula la liquidación y vuelve a haber deuda pendiente.
             $this->audit->execute('flowt.wallet.debt_settled', $user, $wallet);
 
             return ['wallet' => $wallet, 'transaction' => $transaction];

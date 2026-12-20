@@ -15,7 +15,6 @@ use Platform\Identity\Models\UserIdentity;
 class ResolveGoogleCallback
 {
     public function __construct(
-        private ValidateInvitation $validateInvitation,
         private CreateInvitedUser $createInvitedUser,
         private LinkGoogleIdentity $linkGoogleIdentity,
         private RecordAuditEntry $audit,
@@ -70,9 +69,7 @@ class ResolveGoogleCallback
                     return ['user' => $account, 'action' => 'login'];
                 }
 
-                if ($intent !== 'register' || $invitationToken === null
-                    || $this->validateInvitation->execute($invitationToken, $email) === null
-                    || User::where('email', $email)->exists()) {
+                if ($intent !== 'register' || $invitationToken === null) {
                     throw new GoogleAuthException('not_allowed');
                 }
 

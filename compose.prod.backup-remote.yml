@@ -1,0 +1,10 @@
+services:
+  backup:
+    env_file:
+      - .env.backup
+    environment:
+      RCLONE_CONFIG_GDRIVE_TYPE: drive
+      RCLONE_CONFIG_GDRIVE_SCOPE: drive.file
+      RCLONE_CONFIG_GDRIVE_USE_TRASH: "false"
+    networks:
+      - egress

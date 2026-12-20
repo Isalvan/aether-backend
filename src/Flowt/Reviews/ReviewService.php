@@ -154,7 +154,9 @@ class ReviewService
     public function preview(string $userId, string $transactionId, array $proposal): array
     {
         return DB::transaction(function () use ($userId, $transactionId, $proposal): array {
-            [$transaction, $wallets] = $this->lock($userId, $transactionId);
+            User::query()->whereKey($userId)->lock('FOR NO KEY UPDATE')->firstOrFail();
+            $wallets = $this->lockWallets($userId);
+            $transaction = $this->transaction($userId, $transactionId, true);
             $this->openJob($userId, $transaction->id);
             $plan = $this->planner->plan($transaction, $proposal, $wallets);
 
@@ -172,6 +174,7 @@ class ReviewService
         $digest = hash('sha256', self::stableJson(['transaction_id' => strtolower($transactionId), 'proposal' => $proposal]));
 
         return DB::transaction(function () use ($user, $transactionId, $proposal, $operationId, $digest): array {
+            User::query()->whereKey($user->id)->lock('FOR NO KEY UPDATE')->firstOrFail();
             $existing = ReviewHistory::query()->where('user_id', $user->id)->where('operation_id', $operationId)->lockForUpdate()->first();
             if ($existing !== null) {
                 if ($existing->request_digest !== $digest) {
@@ -180,7 +183,8 @@ class ReviewService
 
                 return $existing->result;
             }
-            [$transaction, $wallets] = $this->lock($user->id, $transactionId);
+            $wallets = $this->lockWallets($user->id);
+            $transaction = $this->transaction($user->id, $transactionId, true);
             $job = $this->openJob($user->id, $transaction->id);
             $plan = $this->planner->plan($transaction, $proposal, $wallets);
             $reviewId = (string) Str::uuid7();
@@ -206,7 +210,8 @@ class ReviewService
             if ($plan['wallet_deltas'] !== []) {
                 $this->reassignment->apply($transaction, $plan['wallet_deltas']);
             }
-            $touched = Transaction::query()->where('user_id', $user->id)->whereIn('id', array_keys($effects))->lockForUpdate()->get()->keyBy('id');
+            $touched = Transaction::query()->where('user_id', $user->id)->whereIn('id', array_keys($effects))
+                ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             foreach ($effects as $id => $effect) {
                 $model = $id === $transaction->id ? $transaction : $touched->get($id);
                 $provenance = $model->field_provenance ?? [];
@@ -263,16 +268,18 @@ class ReviewService
     public function revert(User $user, string $reviewId): array
     {
         return DB::transaction(function () use ($user, $reviewId): array {
+            User::query()->whereKey($user->id)->lock('FOR NO KEY UPDATE')->firstOrFail();
             $history = ReviewHistory::query()->where('user_id', $user->id)->whereKey($reviewId)->lockForUpdate()->first()
                 ?? throw new ReviewRejected('not_found', 'Revisión no encontrada.', 'review_id');
             if ($history->reverted) {
                 return ['review_id' => $history->id, 'reverted' => true];
             }
             $conflict = fn (string $message) => new ReviewRejected('revert_conflict', $message, 'review_id');
-            [$root, $wallets] = $this->lock($user->id, $history->transaction_id, false);
-            $current = Transaction::query()->where('user_id', $user->id)->whereIn('id', array_keys($history->effects))
+            $wallets = $this->lockWallets($user->id);
+            $current = Transaction::query()->where('user_id', $user->id)->whereIn('id', [$history->transaction_id, ...array_keys($history->effects)])
                 ->with('entries')->orderBy('id')->lockForUpdate()->get()->keyBy('id');
-            $current->put($root->id, $root);
+            $root = $current->get($history->transaction_id)
+                ?? throw new ReviewRejected('not_found', 'Movimiento no encontrado.', 'transaction_id');
             foreach ($history->effects as $id => $effect) {
                 $model = $current->get($id) ?? throw $conflict('Un movimiento de la revisión ya no existe.');
                 foreach ($effect['after'] as $field => $after) {
@@ -475,7 +482,9 @@ class ReviewService
     public function edit(string $userId, string $transactionId, ?string $name, ?string $categoryId, ?string $walletId): array
     {
         return DB::transaction(function () use ($userId, $transactionId, $name, $categoryId, $walletId): array {
-            [$transaction, $wallets] = $this->lock($userId, $transactionId);
+            User::query()->whereKey($userId)->lock('FOR NO KEY UPDATE')->firstOrFail();
+            $wallets = $this->lockWallets($userId);
+            $transaction = $this->transaction($userId, $transactionId, true);
             if ($transaction->isVoided()) {
                 throw new ReviewRejected('ineligible_movement', 'El movimiento está anulado.', 'transaction_id');
             }
@@ -533,17 +542,13 @@ class ReviewService
     }
 
     /**
-     * Bloquea el movimiento, la cuenta y sus carteras, en ese orden (el movimiento primero, como al anularlo).
+     * Después de bloquear la cuenta y antes de bloquear los movimientos.
      *
-     * @return array{0: Transaction, 1: Collection<string, Wallet>}
+     * @return Collection<string, Wallet>
      */
-    private function lock(string $userId, string $transactionId, bool $lockTransaction = true): array
+    private function lockWallets(string $userId): Collection
     {
-        $transaction = $this->transaction($userId, $transactionId, $lockTransaction);
-        User::query()->whereKey($userId)->lock('FOR NO KEY UPDATE')->firstOrFail();
-        $wallets = Wallet::query()->where('user_id', $userId)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
-
-        return [$transaction, $wallets];
+        return Wallet::query()->where('user_id', $userId)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
     }
 
     private function transaction(string $userId, string $transactionId, bool $lock): Transaction
