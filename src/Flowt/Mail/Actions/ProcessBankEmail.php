@@ -7,6 +7,7 @@ use Flowt\Mail\Clients\RestGmailClient;
 use Flowt\Mail\Contracts\BankEmailParser;
 use Flowt\Mail\Contracts\GmailClient;
 use Flowt\Mail\Exceptions\MailReviewRequired;
+use Flowt\Mail\MailUserAccess;
 use Flowt\Mail\Models\BankEmail;
 use Flowt\Mail\Models\MailConnection;
 use Flowt\Mail\Models\MailMovement;
@@ -19,7 +20,6 @@ use Flowt\Transactions\Models\Transaction;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Platform\Accounts\Models\UserPreference;
-use Platform\Applications\ApplicationAccess;
 use Platform\Identity\Models\User;
 use Platform\Realtime\Actions\NotifyChange;
 use Throwable;
@@ -49,7 +49,7 @@ class ProcessBankEmail
         private ValidateMailMovements $validate,
         private PostMailMovements $post,
         private NotifyChange $notify,
-        private ApplicationAccess $access,
+        private MailUserAccess $access,
     ) {}
 
     public function execute(string $emailId, MailConnection $connection, MailSettings $settings): void
@@ -60,7 +60,7 @@ class ProcessBankEmail
             return;
         }
         $settings = MailSettings::forUser($connection->user_id);
-        if (! $settings->enabled || blank($settings->gemini_api_key) || ! $this->hasAccess($connection->user_id)) {
+        if (! $settings->enabled || blank($settings->gemini_api_key) || ! $this->access->allows($connection->user_id)) {
             return;
         }
         $email = DB::transaction(function () use ($emailId, $connection): ?BankEmail {
@@ -180,7 +180,7 @@ class ProcessBankEmail
                 if ($active === null || $active->status !== 'active' || $currentSettings === null || ! $currentSettings->enabled || blank($currentSettings->gemini_api_key)) {
                     throw new MailReviewRequired('El procesado automático se ha desactivado.');
                 }
-                if (! $this->hasAccess($email->user_id)) {
+                if (! $this->access->allows($email->user_id)) {
                     throw new MailReviewRequired('La cuenta ya no tiene acceso activo a Flowt.');
                 }
                 if ($current->gmail_account !== null && strcasecmp($current->gmail_account, $active->gmail_account) !== 0) {
@@ -289,16 +289,5 @@ class ProcessBankEmail
         if ($updated === 1) {
             $this->notify->execute($email->user_id, 'flowt', 'bank_emails', $status, [$email->id]);
         }
-    }
-
-    private function hasAccess(string $userId): bool
-    {
-        $user = User::query()->find($userId);
-        if ($user === null || ! $user->isActive()) {
-            return false;
-        }
-        $application = $this->access->catalogFor($user)->where('key', 'flowt')->first();
-
-        return $application !== null && $this->access->hasAccess($user, $application);
     }
 }
