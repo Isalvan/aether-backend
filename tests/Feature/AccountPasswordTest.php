@@ -6,7 +6,6 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
-use Platform\Audit\Actions\RecordAuditEntry;
 use Platform\Audit\Models\AuditEntry;
 use Platform\Identity\Actions\ChangePassword;
 use Platform\Identity\Actions\RevokeOtherSessions;
@@ -62,7 +61,7 @@ it('invalidates the requesting session when revocation occurs after the middlewa
         $resolved = true;
         DB::table('users')->where('id', $this->user->id)->increment('session_version');
 
-        return new $actionClass($app->make(RecordAuditEntry::class));
+        return $app->build($actionClass);
     });
 
     $this->json($method, '/api/v1/account'.$path, $data)->assertUnauthorized()
