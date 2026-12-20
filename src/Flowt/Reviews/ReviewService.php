@@ -504,21 +504,21 @@ class ReviewService
             }
             $current = $transaction->kind === Transaction::KIND_EXPENSE ? ReviewFields::expenseWallet($transaction) : null;
             $target = $current;
-            $automatic = false;
             if ($walletId !== null) {
                 $target = strtolower($walletId);
                 $manual[] = 'wallet_id';
             } elseif ($categoryId !== null && $transaction->kind === Transaction::KIND_EXPENSE && ! ReviewFields::locked($transaction, 'wallet_id')) {
                 $target = CategoryWallet::mapFor($userId)[$changes['category_id']] ?? $target;
-                $automatic = $target !== $current;
             }
             if ($target !== $current) {
                 if (! ReviewPlanner::eligible($transaction, $wallets) || $transaction->kind !== Transaction::KIND_EXPENSE) {
                     throw new ReviewRejected('ineligible_movement', 'Este movimiento no admite cambiar de cartera.', 'wallet_id');
                 }
-                $this->reassignment->usable($wallets, (string) $target);
-                $this->reassignment->apply($transaction, $this->reassignment->plan($transaction, (string) $target, $wallets));
-                $changes['wallet_id'] = $target;
+                $deltas = $this->reassignment->plan($transaction, (string) $target, $wallets);
+                if ($deltas !== []) {
+                    $this->reassignment->apply($transaction, $deltas);
+                    $changes['wallet_id'] = $target;
+                }
             }
             if ($changes === [] && $walletId === null) {
                 throw new ReviewRejected('invalid_edit', 'No hay campos para editar.');
@@ -529,7 +529,7 @@ class ReviewService
                 }
             }
             ReviewFields::markManual($transaction, $manual, 'user');
-            if ($automatic) {
+            if ($walletId === null && isset($changes['wallet_id'])) {
                 $provenance = $transaction->field_provenance;
                 $provenance['wallet_id'] = ['source' => 'automatic', 'source_detail' => 'user_category_mapping'];
                 $transaction->field_provenance = $provenance;

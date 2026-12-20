@@ -133,7 +133,9 @@ class ReviewPlanner
         $deltas = [];
         if ($target !== null && $target !== $currentWallet) {
             $deltas = $this->reassignment->plan($transaction, $target, $wallets);
-            $changes['wallet_id'] = $target;
+            if ($deltas !== []) {
+                $changes['wallet_id'] = $target;
+            }
         }
 
         return [

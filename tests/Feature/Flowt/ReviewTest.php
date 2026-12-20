@@ -72,6 +72,85 @@ it('aplica una revisión con categoría y cartera de la categoría, la registra 
     expect(app(WalletBalances::class)->forUser($this->owner->id)[$this->main->id])->toBe(48000);
 });
 
+it('rechaza la reasignación cuando el excedente volvería a la cartera destino', function (string $allocationType, int $goal) {
+    $this->main->update(['allocation_type' => $allocationType]);
+    $this->food->update(['cap_at_goal' => true, 'goal_amount_minor' => $goal]);
+    $expense = flowtPosted($this->owner, 'expense', 2000, [$this->food->id => -2000], ['source' => 'email']);
+    ReviewJob::query()->create(['user_id' => $this->owner->id, 'transaction_id' => $expense->id]);
+    $this->putJson('/api/v1/flowt/reviews/category-wallets/'.$this->category->id, ['wallet_id' => $this->main->id])->assertOk();
+    $proposal = reviewProposal($this, $expense, ['category_id' => $this->category->id]);
+    $url = '/api/v1/flowt/transactions/'.$expense->id;
+
+    $this->postJson($url.'/review/preview', ['proposal' => $proposal])->assertUnprocessable()
+        ->assertJsonPath('reason', 'unallocated_overflow')->assertJsonValidationErrors('wallet_id');
+    $this->postJson($url.'/review', ['proposal' => $proposal])->assertUnprocessable()
+        ->assertJsonPath('reason', 'unallocated_overflow');
+    $this->postJson($url.'/edit', ['wallet_id' => $this->main->id])->assertUnprocessable()
+        ->assertJsonPath('reason', 'unallocated_overflow');
+
+    $this->assertDatabaseCount('flowt_review_history', 0);
+    expect($expense->entries()->count())->toBe(1)
+        ->and($expense->fresh()->category_id)->toBeNull();
+})->with([
+    'excedente total a la principal' => ['none', 48000],
+    'excedente parcial a la cartera de resto' => ['remainder', 49000],
+]);
+
+it('rechaza un destino en otra divisa antes de insertar asientos', function () {
+    $dollars = flowtWallet($this->owner, ['currency' => 'USD']);
+    $expense = reviewExpense($this);
+    $this->putJson('/api/v1/flowt/reviews/category-wallets/'.$this->category->id, ['wallet_id' => $dollars->id])->assertOk();
+    $proposal = reviewProposal($this, $expense, ['category_id' => $this->category->id]);
+    $url = '/api/v1/flowt/transactions/'.$expense->id;
+
+    $this->postJson($url.'/review/preview', ['proposal' => $proposal])->assertUnprocessable()->assertJsonPath('reason', 'currency_conflict');
+    $this->postJson($url.'/review', ['proposal' => $proposal])->assertUnprocessable()->assertJsonValidationErrors('wallet_id');
+    $this->postJson($url.'/edit', ['wallet_id' => $dollars->id])->assertUnprocessable()->assertJsonValidationErrors('wallet_id');
+    expect($expense->entries()->count())->toBe(1);
+});
+
+it('envía el excedente solo a una cartera de la divisa del movimiento y permite revertir', function () {
+    $this->main->update(['cap_at_goal' => true, 'goal_amount_minor' => 49000]);
+    flowtWallet($this->owner, ['allocation_type' => 'remainder', 'currency' => 'USD']);
+    $rest = flowtWallet($this->owner, ['allocation_type' => 'remainder', 'sort_order' => 1]);
+    $expense = reviewExpense($this);
+    $this->putJson('/api/v1/flowt/reviews/category-wallets/'.$this->category->id, ['wallet_id' => $this->food->id])->assertOk();
+    $proposal = reviewProposal($this, $expense, ['category_id' => $this->category->id]);
+    $url = '/api/v1/flowt/transactions/'.$expense->id;
+
+    $this->postJson($url.'/review/preview', ['proposal' => $proposal])->assertOk()
+        ->assertJsonPath('data.wallet_deltas.'.$rest->id, 1000);
+    $reviewId = $this->postJson($url.'/review', ['proposal' => $proposal])->assertOk()
+        ->assertJsonPath('data.changes.wallet_id', $this->food->id)->json('data.review_id');
+    expect(app(WalletBalances::class)->forWallet($this->owner->id, $rest->id))->toBe(1000);
+
+    $this->postJson('/api/v1/flowt/reviews/'.$reviewId.'/revert')->assertOk()->assertJsonPath('data.reverted', true);
+    expect(app(WalletBalances::class)->forWallet($this->owner->id, $rest->id))->toBe(0);
+});
+
+it('resta del gasto agrupado por cartera el abono de una reasignación', function () {
+    $this->main->update(['cap_at_goal' => true, 'goal_amount_minor' => 49000]);
+    $rest = flowtWallet($this->owner, ['allocation_type' => 'remainder']);
+    $expense = reviewExpense($this, 2000, ['occurred_at' => '2026-03-10T12:00:00Z']);
+    $url = '/api/v1/flowt/transactions/'.$expense->id;
+    $this->postJson($url.'/edit', ['wallet_id' => $this->food->id])->assertOk();
+
+    $refund = flowtPosted($this->owner, 'income', 1001, [$this->main->id => 1001], ['occurred_at' => '2026-03-11T12:00:00Z']);
+    $this->postJson($url.'/compensations', [
+        'allocations' => [['transaction_id' => $refund->id, 'amount_minor' => 1001]],
+    ])->assertOk();
+
+    $summaryUrl = '/api/v1/flowt/transactions/summary?group_by=wallet';
+    foreach (['' => [2000, 1000], '&from=2026-03-10&to=2026-03-10' => [999, 499]] as $query => [$total, $overflow]) {
+        $summary = $this->getJson($summaryUrl.$query)->assertOk()->assertJsonPath('data.totals.0.expense_minor', $total)->json('data');
+        $groups = collect($summary['groups'])->keyBy('key');
+        expect($groups[$this->food->id]['expense_minor'])->toBe($total)
+            ->and($groups[$this->main->id]['expense_minor'])->toBe($overflow)
+            ->and($groups[$rest->id]['expense_minor'])->toBe(-$overflow)
+            ->and($groups->sum('expense_minor'))->toBe($total);
+    }
+});
+
 it('rechaza deshacer si el movimiento raíz se editó o anuló tras la revisión', function (string $mutation) {
     $this->putJson('/api/v1/flowt/reviews/category-wallets/'.$this->category->id, ['wallet_id' => $this->food->id])->assertOk();
     $expense = reviewExpense($this);
