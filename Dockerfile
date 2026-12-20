@@ -25,6 +25,9 @@ RUN docker-php-ext-configure gd --with-jpeg --with-webp \
     && docker-php-ext-install pdo_pgsql mbstring exif pcntl bcmath gd zip sockets
 RUN pecl install redis && docker-php-ext-enable redis
 
+# Límites de subida alineados con producción (imágenes de hasta 3 MB con multipart)
+RUN printf "upload_max_filesize = 4M\npost_max_size = 6M\n" > "$PHP_INI_DIR/conf.d/99-aether.ini"
+
 # Obtener Composer desde imagen fija de release
 COPY --from=composer:2.8 /usr/bin/composer /usr/bin/composer
 
