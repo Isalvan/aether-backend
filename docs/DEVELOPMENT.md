@@ -121,7 +121,7 @@ La arquitectura de mensajería asíncrona de Platform (Fase 5, ADR-0005) desacop
 Junto al contenedor `app`, el entorno local incorpora tres servicios adicionales que utilizan la misma imagen de ejecución:
 - `outbox`: ejecuta el proceso en segundo plano de publicación de eventos pendientes (`php artisan aether:outbox:publish`).
 - `consumers`: ejecuta el worker continuo de consumo de eventos de integración (`php artisan aether:events:consume`).
-- `scheduler`: ejecuta el despachador de tareas programadas de Laravel (`php artisan schedule:work`), que invoca periódicamente las tareas de purga.
+- `scheduler`: ejecuta las tareas de `routes/console.php` mediante `php artisan schedule:work` y tiene 90 segundos de gracia al parar. Los bloqueos de solapamiento caducan en 10 minutos para recordatorios push, 15 para el sondeo de Gmail, los recordatorios internos y la sincronización de suscripciones, y 30 para el resto. Los envíos push, el sondeo y la renovación de Gmail y la revisión con Gemini se ejecutan en segundo plano.
 
 Los procesos `outbox` y `consumers` son de larga duración y cargan el código al arrancar: tras cambiar código PHP, la configuración o `.env`, hay que ejecutar `docker compose restart outbox consumers scheduler`.
 

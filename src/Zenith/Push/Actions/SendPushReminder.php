@@ -28,20 +28,21 @@ class SendPushReminder
             return null;
         }
         $now = ($at ?? CarbonImmutable::now())->setTimezone(UserPreference::forUser($userId)->timezone);
-        $days = $settings->reminder_days ?? [0, 1, 2, 3, 4, 5, 6];
-        if (! in_array($now->dayOfWeek, $days, true)) {
-            return null;
-        }
         [$hour, $minute] = array_map('intval', explode(':', substr((string) $settings->reminder_time, 0, 5)));
-        $elapsed = $now->hour * 60 + $now->minute - ($hour * 60 + $minute);
-        if ($elapsed < 0 || $elapsed >= self::WINDOW_MINUTES) {
+        $due = $now->setTime($hour, $minute);
+        if ($now->lt($due)) {
+            $due = $now->subDay()->setTime($hour, $minute);
+        }
+        $days = $settings->reminder_days ?? [0, 1, 2, 3, 4, 5, 6];
+        $elapsed = $due->diffInMinutes($now);
+        if (! in_array($due->dayOfWeek, $days, true) || $elapsed < 0 || $elapsed >= self::WINDOW_MINUTES) {
             return null;
         }
-        $today = $now->toDateString();
+        $date = $due->toDateString();
         // Reclamo atómico del día: dos procesos simultáneos no envían dos avisos.
         $claimed = UserSettings::query()->whereKey($userId)
-            ->where(fn ($query) => $query->whereNull('last_push_reminder_on')->orWhere('last_push_reminder_on', '<>', $today))
-            ->update(['last_push_reminder_on' => $today]);
+            ->where(fn ($query) => $query->whereNull('last_push_reminder_on')->orWhere('last_push_reminder_on', '<>', $date))
+            ->update(['last_push_reminder_on' => $date]);
         if ($claimed === 0) {
             return null;
         }

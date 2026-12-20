@@ -3,7 +3,6 @@
 namespace Zenith\Push\Actions;
 
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 use Zenith\Push\Models\RestAlarm;
@@ -15,14 +14,19 @@ class RestAlarms
 
     public function schedule(string $userId, CarbonImmutable $fireAt, string $exerciseName, int $targetSeconds): RestAlarm
     {
-        $alarm = RestAlarm::query()->find($userId) ?? new RestAlarm;
-        $alarm->user_id = $userId;
-        $alarm->fire_at = Carbon::instance($fireAt->utc());
-        $alarm->exercise_name = mb_substr(trim($exerciseName), 0, 120);
-        $alarm->target_seconds = $targetSeconds;
-        $alarm->save();
+        $now = CarbonImmutable::now()->utc()->format('Y-m-d H:i:s.uP');
+        $saved = DB::selectOne(<<<'SQL'
+            INSERT INTO zenith_rest_alarms (user_id, fire_at, exercise_name, target_seconds, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT (user_id) DO UPDATE SET
+                fire_at = EXCLUDED.fire_at,
+                exercise_name = EXCLUDED.exercise_name,
+                target_seconds = EXCLUDED.target_seconds,
+                updated_at = EXCLUDED.updated_at
+            RETURNING *
+            SQL, [$userId, $fireAt->utc()->format('Y-m-d H:i:s.uP'), mb_substr(trim($exerciseName), 0, 120), $targetSeconds, $now, $now], false);
 
-        return $alarm;
+        return (new RestAlarm)->newFromBuilder((array) $saved);
     }
 
     public function cancel(string $userId): void

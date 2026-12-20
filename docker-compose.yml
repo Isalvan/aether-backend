@@ -181,7 +181,7 @@ services:
     working_dir: /var/www/html
     command: ["php", "artisan", "schedule:work"]
     stop_signal: SIGTERM
-    stop_grace_period: 15s
+    stop_grace_period: 90s
     environment:
       SERVICE_NAME: scheduler
       APP_ENV: local
