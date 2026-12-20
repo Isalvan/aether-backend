@@ -119,11 +119,11 @@ it('removes a forgotten pin without the current one only right after a Google re
     $this->deleteJson('/api/v1/flowt/settings/pin')->assertUnprocessable()->assertJsonValidationErrors('current_pin');
     expect(FlowtSettings::forUser($user->id)->privacy_pin_hash)->not->toBeNull();
 
-    $this->withSession(['auth.google_reauthenticated_at' => now()->subMinutes(6)->getTimestamp()])
+    $this->withSession(['auth.google_reauthenticated_at' => ['user_id' => $user->id, 'at' => now()->subMinutes(6)->getTimestamp()]])
         ->deleteJson('/api/v1/flowt/settings/pin')->assertUnprocessable();
     expect(FlowtSettings::forUser($user->id)->privacy_pin_hash)->not->toBeNull();
 
-    $this->withSession(['auth.google_reauthenticated_at' => now()->subMinutes(4)->getTimestamp()])
+    $this->withSession(['auth.google_reauthenticated_at' => ['user_id' => $user->id, 'at' => now()->subMinutes(4)->getTimestamp()]])
         ->deleteJson('/api/v1/flowt/settings/pin')->assertNoContent();
     expect(FlowtSettings::forUser($user->id)->privacy_pin_hash)->toBeNull();
     $entry = AuditEntry::query()->where('action', 'flowt.settings.pin_removed')->sole();
@@ -134,3 +134,17 @@ it('removes a forgotten pin without the current one only right after a Google re
     $this->deleteJson('/api/v1/flowt/settings/pin')->assertUnprocessable();
     expect(FlowtSettings::forUser($user->id)->privacy_pin_hash)->not->toBeNull();
 });
+
+it('rejects a Google reauthentication from another account or a legacy session', function (bool $legacy) {
+    $user = flowtUser();
+    $other = flowtUser();
+    settingsLogin($this, $user);
+    $this->putJson('/api/v1/flowt/settings/pin', ['pin' => '1234'])->assertNoContent();
+
+    $at = now()->getTimestamp();
+    $this->withSession(['auth.google_reauthenticated_at' => $legacy ? $at : ['user_id' => $other->id, 'at' => $at]])
+        ->deleteJson('/api/v1/flowt/settings/pin')->assertUnprocessable()
+        ->assertJsonValidationErrors('current_pin')->assertSessionMissing('auth.google_reauthenticated_at');
+
+    expect(FlowtSettings::forUser($user->id)->privacy_pin_hash)->not->toBeNull();
+})->with(['otra cuenta' => [false], 'marca anterior sin titular' => [true]]);
