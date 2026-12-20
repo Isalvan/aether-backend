@@ -286,3 +286,30 @@ it('expone la revisión por MCP con el contrato del Worker', function () {
     expect(mcpJson(mcpTool($write, 'set_category_hucha', ['category' => 'alimentacion', 'hucha_id' => $this->food->id]))['configuration']['revision'])->toBe(1);
     expect(mcpJson(mcpTool($write, 'update_movement', ['movement_id' => $expense->id, 'name' => 'Mercadona']))['movement']['concepto'])->toBe('Mercadona');
 });
+
+it('rechaza un identificador de operación de más de 200 caracteres', function () {
+    $expense = reviewExpense($this);
+    $proposal = reviewProposal($this, $expense, ['operation_id' => str_repeat('a', 201)]);
+
+    $this->postJson('/api/v1/flowt/transactions/'.$expense->id.'/review/preview', ['proposal' => $proposal])->assertStatus(422)
+        ->assertJsonPath('reason', 'invalid_operation');
+    $this->postJson('/api/v1/flowt/transactions/'.$expense->id.'/review', ['proposal' => $proposal])->assertStatus(422)
+        ->assertJsonPath('reason', 'invalid_operation');
+});
+
+it('responde 422 y no aplica nada si la suscripción nueva supera el límite', function () {
+    config(['flowt.max_subscriptions' => 0]);
+    $month = now()->startOfMonth()->addDays(9);
+    $expense = reviewExpense($this, 1299, ['occurred_at' => $month->copy()->subMonth()]);
+    $older = collect([2, 3])->map(fn (int $back) => flowtPosted($this->owner, 'expense', 1299, [$this->main->id => -1299],
+        ['concept' => 'NETFLIX', 'occurred_at' => $month->copy()->subMonths($back)])->id)->all();
+    $proposal = reviewProposal($this, $expense, ['new_subscription' => [
+        'name' => 'Netflix', 'amount_minor' => 1299, 'frequency' => 'monthly', 'day' => 10,
+        'anchor_date' => $month->copy()->subMonth()->toDateString(), 'evidence_transaction_ids' => [$expense->id, ...$older],
+        'reason' => 'Cobro mensual del mismo importe.',
+    ]]);
+
+    $this->postJson('/api/v1/flowt/transactions/'.$expense->id.'/review', ['proposal' => $proposal])->assertStatus(422)
+        ->assertJsonPath('reason', 'invalid_subscription');
+    expect($expense->fresh()->review_version)->toBe($expense->review_version);
+});
