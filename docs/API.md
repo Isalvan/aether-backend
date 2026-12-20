@@ -839,8 +839,8 @@ Nunca devolver excepciones de base de datos, trazas completas ni tokens en respu
 
 ## Contrato de sesión de primera parte
 
-- Sanctum v4 activo con middleware `statefulApi` para rutas API.
-- `SANCTUM_STATEFUL_DOMAINS` define los hosts permitidos para SPA de primera parte.
+- Sanctum v4 (guard `auth:sanctum`). Las rutas de la API con sesión llevan el grupo `web` (cookies cifradas, sesión y CSRF); no se usa `statefulApi`, que arrancaba la sesión una segunda vez y estrenaba una por petición.
+- Cerrar sesión invalida la sesión y recuerda su id durante su vida útil: una petición que seguía en curso no puede volver a guardarla con la cuenta dentro.
 - `CORS_ALLOWED_ORIGINS` define orígenes explícitos; credenciales activas (`Access-Control-Allow-Credentials: true`) y prohibición de comodines (`*`).
 - La cookie de sesión es `HttpOnly` (y `Secure` en producción). La cookie CSRF leída por el cliente no es una credencial de sesión.
 

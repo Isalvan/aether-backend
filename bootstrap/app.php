@@ -26,7 +26,9 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->statefulApi();
+        // Sin statefulApi(): las rutas de la API ya llevan el grupo web (cookies, sesión y CSRF).
+        // Con los dos, la sesión se arrancaba dos veces por petición: cada una estrenaba id y copia
+        // de la sesión, y cerrar sesión solo borraba la última (las anteriores seguían valiendo).
         $middleware->prepend(AssignCorrelationId::class);
         // No hay página de login: un anónimo recibe 401 en lugar de una redirección.
         $middleware->redirectGuestsTo(fn (): ?string => null);

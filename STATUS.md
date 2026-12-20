@@ -32,7 +32,7 @@ En `main` están integradas las fases 0 a 8 (Platform, Flowt y Zenith), la 7.5 d
 | Calidad | Pest, Larastan nivel 5 y Pint; CI en GitHub Actions | 1288 pruebas y 7094 aserciones pasan en local; Larastan sin errores; Pint correcto en 379 archivos |
 | Datos | 21 migraciones aplicadas en la base de desarrollo | Añade columnas de subsanar y extra en `flowt_wallets`, `flowt_wallet_debt_entries`, `flowt_wallet_extra_applications` y `flowt_transaction_compensations` |
 | Pruebas | Pruebas en `tests/` contra base aislada `aether_backend_testing` | 263 pruebas, 1393 aserciones; aislamiento verificado por guardia |
-| Sanctum | Sanctum v4, `statefulApi`, cookies de sesión y CSRF, CORS restrictivo | Verificado en pruebas y configuración |
+| Sanctum | Sanctum v4, grupo `web` en las rutas con sesión (sin `statefulApi` desde 2026-12-19), cookies de sesión y CSRF, CORS restrictivo | Verificado en pruebas y configuración |
 | API | Health, /up, Swagger UI, acceso (`/register`, `/login`, `/me`, `/logout`) y administración (`/api/v1/admin/*`) | Implementados y descritos en OpenAPI desde atributos PHP |
 | Sesiones | `session_version`, middleware `account.session`, acciones y comandos `aether:user:disable` / `aether:user:enable` / `aether:admin:grant` / `aether:admin:revoke` | Verificado en pruebas y en navegador |
 
