@@ -95,7 +95,8 @@ class AuthorizationServer
         }
         $grants = $payload['grant_types'] ?? ['authorization_code', 'refresh_token'];
         $responses = $payload['response_types'] ?? ['code'];
-        if (! is_array($grants) || ! in_array('authorization_code', $grants, true) || array_diff($grants, ['authorization_code', 'refresh_token']) !== []
+        if (! is_array($grants) || ! in_array('authorization_code', $grants, true)
+            || array_filter($grants, fn (mixed $grant): bool => ! in_array($grant, ['authorization_code', 'refresh_token'], true)) !== []
             || $responses !== ['code']) {
             throw new OAuthError('invalid_client_metadata', 'Solo se admite el flujo authorization_code con PKCE');
         }
@@ -217,11 +218,13 @@ class AuthorizationServer
         if (! $approve) {
             return self::withQuery($request['redirect_uri'], ['error' => 'access_denied', ...$back]);
         }
+        // La transacción del consentimiento comparte el bloqueo de los cambios de cuenta.
+        $account = $this->lockActiveUser($user->id);
+        abort_unless($account !== null && $account->session_version === $user->session_version, 401);
+
         $application = $request['application'];
         $scopes = array_values(array_filter($request['scopes'], fn (string $scope): bool => $scope !== McpScopes::write($application) || $write));
-        if (! in_array(McpScopes::read($application), $scopes, true)) {
-            array_unshift($scopes, McpScopes::read($application));
-        }
+        $scopes = $this->withReadScope($application, $scopes);
         $code = 'aether_ac_'.self::random();
         DB::table('mcp_oauth_codes')->insert(['digest' => hash('sha256', $code), 'user_id' => $user->id, 'client_id' => $request['client_id'],
             'application' => $application, 'client_name' => $request['client_name'], 'redirect_uri' => $request['redirect_uri'],
@@ -266,8 +269,14 @@ class AuthorizationServer
         if (! is_string($code) || ! is_string($verifier) || preg_match('/^[A-Za-z0-9._~-]{43,128}$/D', $verifier) !== 1) {
             return $invalid;
         }
-        $stored = DB::table('mcp_oauth_codes')->where('digest', hash('sha256', $code))->lockForUpdate()->first();
-        if ($stored === null || $stored->client_id !== $clientId) {
+        $codes = DB::table('mcp_oauth_codes')->where('digest', hash('sha256', $code))->where('client_id', $clientId);
+        // La cuenta se bloquea antes de sus credenciales, en el mismo orden que la revocación.
+        $user = $this->lockActiveUser($codes->value('user_id'));
+        if ($user === null) {
+            return $invalid;
+        }
+        $stored = $codes->where('user_id', $user->id)->lockForUpdate()->first();
+        if ($stored === null) {
             return $invalid;
         }
         if ((bool) $stored->used) {
@@ -289,15 +298,19 @@ class AuthorizationServer
         if ($resource !== null && (! is_string($resource) || rtrim($resource, '/') !== $this->resource($application))) {
             return new OAuthError('invalid_target', 'El recurso solicitado no es este servidor');
         }
+        $storedRedirect = (string) $stored->redirect_uri;
+        if (! self::validRedirect($storedRedirect)) {
+            return new OAuthError('invalid_redirect_uri', 'La dirección de retorno no es válida');
+        }
         $grantId = self::random(18);
-        $host = parse_url((string) $stored->redirect_uri, PHP_URL_HOST);
+        $host = parse_url($storedRedirect, PHP_URL_HOST);
         DB::table('mcp_oauth_grants')->insert(['id' => $grantId, 'user_id' => $stored->user_id, 'client_id' => $clientId, 'application' => $application,
             'client_name' => $stored->client_name, 'scopes' => $stored->scopes, 'redirect_host' => is_string($host) && $host !== '' ? $host : null,
             'last_used_at' => now(), 'created_at' => now()]);
         DB::table('mcp_oauth_codes')->where('digest', $stored->digest)->update(['used' => true, 'grant_id' => $grantId]);
         DB::table('mcp_oauth_clients')->where('id', $clientId)->update(['expires_at' => null]);
 
-        return $this->issue((string) $stored->user_id, $clientId, $application, $grantId, json_decode((string) $stored->scopes, true));
+        return $this->issue($user, $clientId, $application, $grantId, json_decode((string) $stored->scopes, true));
     }
 
     /** @param array<array-key, mixed> $form */
@@ -308,11 +321,17 @@ class AuthorizationServer
         if (! is_string($token)) {
             return $invalid;
         }
-        $stored = DB::table('mcp_oauth_refresh_tokens')->where('digest', hash('sha256', $token))->lockForUpdate()->first();
-        if ($stored === null || $stored->client_id !== $clientId || Carbon::parse($stored->expires_at)->lte(now())) {
+        $tokens = DB::table('mcp_oauth_refresh_tokens')->where('digest', hash('sha256', $token))->where('mcp_oauth_refresh_tokens.client_id', $clientId);
+        $userId = (clone $tokens)->join('mcp_oauth_grants', 'mcp_oauth_grants.id', '=', 'mcp_oauth_refresh_tokens.grant_id')->value('mcp_oauth_grants.user_id');
+        $user = $this->lockActiveUser($userId);
+        if ($user === null) {
             return $invalid;
         }
-        $grant = DB::table('mcp_oauth_grants')->where('id', $stored->grant_id)->lockForUpdate()->first();
+        $stored = $tokens->lockForUpdate()->first();
+        if ($stored === null || Carbon::parse($stored->expires_at)->lte(now())) {
+            return $invalid;
+        }
+        $grant = DB::table('mcp_oauth_grants')->where('id', $stored->grant_id)->where('user_id', $user->id)->lockForUpdate()->first();
         if ($grant === null) {
             return $invalid;
         }
@@ -334,16 +353,29 @@ class AuthorizationServer
         }
         DB::table('mcp_oauth_grants')->where('id', $grant->id)->update(['last_used_at' => now()]);
 
-        return $this->issue((string) $grant->user_id, $clientId, (string) $grant->application, (string) $grant->id, $scopes);
+        return $this->issue($user, $clientId, (string) $grant->application, (string) $grant->id, $scopes);
+    }
+
+    private function lockActiveUser(mixed $userId): ?User
+    {
+        if (! is_string($userId)) {
+            return null;
+        }
+        $user = User::query()->lockForUpdate()->find($userId);
+
+        return $user !== null && $user->isActive() ? $user : null;
     }
 
     /**
      * @param  list<string>  $scopes
      * @return array<string, mixed>
      */
-    private function issue(string $userId, string $clientId, string $application, string $grantId, array $scopes): array
+    private function issue(User $user, string $clientId, string $application, string $grantId, array $scopes): array
     {
-        $user = User::query()->findOrFail($userId);
+        if (! $user->isActive() || $user->trashed()) {
+            throw new OAuthError('invalid_grant', 'La cuenta no está activa');
+        }
+        $scopes = $this->withReadScope($application, $scopes);
         $access = $user->createToken(self::TOKEN_PREFIX.$application.':'.$grantId, $scopes, now()->addSeconds(self::ACCESS_TTL))->plainTextToken;
         $refresh = 'aether_rt_'.self::random();
         DB::table('mcp_oauth_refresh_tokens')->insert(['digest' => hash('sha256', $refresh), 'grant_id' => $grantId, 'client_id' => $clientId,
@@ -403,6 +435,17 @@ class AuthorizationServer
 
     // --- Conexiones del usuario (pantalla de ajustes) -------------------------
 
+    public function revokeAllForUser(User $user): void
+    {
+        DB::transaction(function () use ($user): void {
+            User::withTrashed()->whereKey($user->id)->lockForUpdate()->first();
+            DB::table('mcp_oauth_codes')->where('user_id', $user->id)->delete();
+            $user->tokens()->where('name', 'like', self::TOKEN_PREFIX.'%')->delete();
+            // La clave foránea borra también todos los tokens de renovación de las conexiones.
+            DB::table('mcp_oauth_grants')->where('user_id', $user->id)->delete();
+        });
+    }
+
     /** @return list<array<string, mixed>> */
     public function connections(User $user, ?string $application = null): array
     {
@@ -428,6 +471,20 @@ class AuthorizationServer
 
     // --- Utilidades ------------------------------------------------------------
 
+    /**
+     * @param  list<string>  $scopes
+     * @return list<string>
+     */
+    private function withReadScope(string $application, array $scopes): array
+    {
+        $read = McpScopes::read($application);
+        if (! in_array($read, $scopes, true)) {
+            array_unshift($scopes, $read);
+        }
+
+        return $scopes;
+    }
+
     private static function random(int $bytes = 32): string
     {
         return rtrim(strtr(base64_encode(random_bytes($bytes)), '+/', '-_'), '=');
@@ -443,14 +500,18 @@ class AuthorizationServer
         if ($parts === false || ! isset($parts['scheme']) || isset($parts['user']) || isset($parts['pass'])) {
             return false;
         }
+        $host = $parts['host'] ?? '';
+        if (mb_strlen($host) > 253) {
+            return false;
+        }
         $scheme = strtolower($parts['scheme']);
         if (in_array($scheme, self::BLOCKED_SCHEMES, true)) {
             return false;
         }
 
         return match ($scheme) {
-            'https' => ($parts['host'] ?? '') !== '',
-            'http' => in_array(strtolower($parts['host'] ?? ''), self::LOOPBACK, true),
+            'https' => $host !== '',
+            'http' => in_array(strtolower($host), self::LOOPBACK, true),
             default => true,
         };
     }

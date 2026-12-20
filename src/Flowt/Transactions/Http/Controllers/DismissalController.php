@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use OpenApi\Attributes as OA;
+use Platform\Identity\Models\User;
 use Platform\Realtime\Actions\NotifyChange;
 
 /**
@@ -46,6 +47,7 @@ class DismissalController
             return response()->json(['message' => 'Movimiento no encontrado.'], 404);
         }
         DB::transaction(function () use ($userId, $transaction, $other): void {
+            User::query()->whereKey($userId)->lock('FOR NO KEY UPDATE')->firstOrFail();
             foreach ([[$transaction, $other], [$other, $transaction]] as [$from, $to]) {
                 TransactionDismissal::query()->firstOrCreate(
                     ['kind' => TransactionDismissal::KIND_DUPLICATE, 'transaction_id' => $from, 'other_transaction_id' => $to],
@@ -91,6 +93,7 @@ class DismissalController
             return $this->invalid('expense', 'Solo se descarta la compensación con un gasto.');
         }
         DB::transaction(function () use ($userId, $income, $spent): void {
+            User::query()->whereKey($userId)->lock('FOR NO KEY UPDATE')->firstOrFail();
             Transaction::query()->whereKey($income->id)->lockForUpdate()->first();
             TransactionDismissal::query()->firstOrCreate(
                 ['kind' => TransactionDismissal::KIND_COMPENSATION, 'transaction_id' => $income->id, 'other_transaction_id' => $spent->id],

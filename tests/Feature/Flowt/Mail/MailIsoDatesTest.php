@@ -35,7 +35,7 @@ it('interpreta una fecha sola como el inicio del día local', function () {
     expect(Transaction::query()->sole()->occurred_at->toISOString())->toBe($day->startOfDay()->utc()->toISOString());
 });
 
-it('lee como Flowt las fechas españolas, la hora sin desfase en UTC y lo que no entiende como la fecha del correo', function (Closure $date, Closure $expected) {
+it('lee las fechas españolas, la hora sin desfase en la zona del usuario y lo que no entiende como la fecha del correo', function (Closure $date, Closure $expected) {
     // Reloj congelado: la fecha de entrada y la esperada se calculan en el mismo segundo.
     $this->freezeSecond();
     $this->parser->movements = [mailExtraction(['date' => $date()])];
@@ -44,7 +44,7 @@ it('lee como Flowt las fechas españolas, la hora sin desfase en UTC y lo que no
         ->and(Transaction::query()->sole()->occurred_at->toISOString())->toBe($expected()->utc()->toISOString());
 })->with([
     'española' => [fn () => now('Europe/Madrid')->subDay()->format('d/m/Y'), fn () => CarbonImmutable::now('Europe/Madrid')->subDay()->startOfDay()],
-    'hora sin desfase' => [fn () => now('UTC')->subHour()->format('Y-m-d\TH:i:s'), fn () => CarbonImmutable::now('UTC')->subHour()->startOfSecond()],
+    'hora sin desfase' => [fn () => now('Europe/Madrid')->subHour()->format('Y-m-d\TH:i:s'), fn () => CarbonImmutable::now('Europe/Madrid')->subHour()->startOfSecond()],
     'hora imposible' => [fn () => now()->format('Y-m-d').'T25:00:00+01:00', fn () => BankEmail::query()->sole()->received_at],
     'texto' => [fn () => '23 de noviembre', fn () => BankEmail::query()->sole()->received_at],
 ]);
@@ -63,6 +63,11 @@ it('calcula el instante de cada forma admitida', function (string $value, ?strin
     'desfase' => ['2026-11-23T14:05:00+01:00', '2026-11-23T13:05:00.000000Z'],
     'zulu sin segundos' => ['2026-11-23T08:30Z', '2026-11-23T08:30:00.000000Z'],
     'barras' => ['20/11/26', '2026-11-19T23:00:00.000000Z'],
+    'hora local sin desfase' => ['2026-11-23T10:30:00', '2026-11-23T09:30:00.000000Z'],
+    'siete días naturales antes' => ['2026-11-16', '2026-11-15T23:00:00.000000Z'],
+    'siete días naturales después' => ['30/11/2026', '2026-11-29T23:00:00.000000Z'],
+    'ocho días naturales antes' => ['2026-11-15', null],
+    'ocho días con hora' => ['2026-11-15T23:30:00+01:00', null],
     'mes imposible' => ['2026-13-01', '2026-11-23T12:00:00.000000Z'],
     'lejana' => ['2026-10-01', null],
 ]);

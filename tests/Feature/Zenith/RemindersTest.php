@@ -98,6 +98,25 @@ it('el comando solo recuerda a cuentas activas con acceso a Zenith', function ()
     expect(Notification::query()->where('type', 'zenith.training_reminder')->pluck('user_id')->all())->toBe([$user->id]);
 });
 
+it('envía a medianoche el recordatorio de las 23:58 si no se entrenó en la fecha programada', function () {
+    $user = zenithUser();
+    $settings = reminderSettings($user, '23:58', [1]);
+    $trained = zenithUser();
+    reminderSettings($trained, '23:58', [1]);
+    complianceWorkout($trained, '2026-11-02');
+
+    // El lunes a las 23:00 UTC ya es martes a las 00:00 en Madrid.
+    $this->travelTo(CarbonImmutable::parse('2026-11-02T23:00:00Z'));
+    $this->artisan('zenith:reminders:send')->expectsOutput('Recordatorios enviados: 1.')->assertSuccessful();
+    $this->travelTo(CarbonImmutable::parse('2026-11-02T23:15:00Z'));
+    $this->artisan('zenith:reminders:send')->expectsOutput('Recordatorios enviados: 0.')->assertSuccessful();
+
+    $notification = Notification::query()->where('type', 'zenith.training_reminder')->sole();
+    expect($notification->user_id)->toBe($user->id)
+        ->and($notification->context)->toMatchArray(['date' => '2026-11-02'])
+        ->and($settings->refresh()->getAttribute('last_reminder_on'))->toBe('2026-11-02');
+});
+
 it('no expone la marca interna del último recordatorio en los ajustes', function () {
     $user = zenithUser();
     reminderSettings($user);

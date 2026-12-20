@@ -7,16 +7,19 @@ use Flowt\Mail\Clients\RestGmailClient;
 use Flowt\Mail\Contracts\BankEmailParser;
 use Flowt\Mail\Contracts\GmailClient;
 use Flowt\Mail\Exceptions\MailReviewRequired;
+use Flowt\Mail\MailUserAccess;
 use Flowt\Mail\Models\BankEmail;
 use Flowt\Mail\Models\MailConnection;
+use Flowt\Mail\Models\MailMovement;
 use Flowt\Mail\Models\MailSettings;
 use Flowt\Mail\RegexBankEmailParser;
 use Flowt\Mail\SanitizeBankEmail;
+use Flowt\Mail\UnicajaNoticeParser;
 use Flowt\Mail\ValidateMailMovements;
+use Flowt\Transactions\Models\Transaction;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Platform\Accounts\Models\UserPreference;
-use Platform\Applications\ApplicationAccess;
 use Platform\Identity\Models\User;
 use Platform\Realtime\Actions\NotifyChange;
 use Throwable;
@@ -29,6 +32,11 @@ class ProcessBankEmail
     /** Como en Flowt: un correo con más movimientos va entero a revisión. */
     private const MAX_MOVEMENTS = 10;
 
+    /** Minutos entre dos avisos para sospechar que cuentan el mismo pago (los bancos los mandan con segundos de diferencia). */
+    private const DUPLICATE_WINDOW_MINUTES = 30;
+
+    private const DUPLICATE_REASON = 'Posible duplicado: otro aviso de los mismos minutos ya apuntó un movimiento del mismo tipo e importe. Revisa el correo y apúntalo a mano si es otro pago.';
+
     /** Confianza «alta»: Flowt solo contabiliza solo lo que la IA da por seguro (MIN_CONFIDENCE=alta). */
     private const MIN_CONFIDENCE = 90;
 
@@ -36,11 +44,12 @@ class ProcessBankEmail
         private GmailClient $gmail,
         private BankEmailParser $parser,
         private RegexBankEmailParser $fallback,
+        private UnicajaNoticeParser $templates,
         private SanitizeBankEmail $sanitize,
         private ValidateMailMovements $validate,
         private PostMailMovements $post,
         private NotifyChange $notify,
-        private ApplicationAccess $access,
+        private MailUserAccess $access,
     ) {}
 
     public function execute(string $emailId, MailConnection $connection, MailSettings $settings): void
@@ -51,7 +60,7 @@ class ProcessBankEmail
             return;
         }
         $settings = MailSettings::forUser($connection->user_id);
-        if (! $settings->enabled || blank($settings->gemini_api_key) || ! $this->hasAccess($connection->user_id)) {
+        if (! $settings->enabled || blank($settings->gemini_api_key) || ! $this->access->allows($connection->user_id)) {
             return;
         }
         $email = DB::transaction(function () use ($emailId, $connection): ?BankEmail {
@@ -124,9 +133,11 @@ class ProcessBankEmail
                 $raw = $this->parser->parse($text, $emailDate->toRfc2822String(), $settings->gemini_api_key ?? '', $settings->model, $categories);
                 $usedFallback = false;
             } catch (Throwable) {
-                // Si falla Gemini, el respaldo por expresiones regulares (confianza baja: nunca se contabiliza solo).
-                $raw = $this->fallback->parse(SanitizeBankEmail::htmlToText($email->body ?? ''), $emailDate->toDateString());
-                $usedFallback = true;
+                // Si falla Gemini: primero las plantillas fijas de Unicaja (se contabilizan como con la IA) y, si el
+                // aviso no encaja, el respaldo por expresiones regulares (confianza baja: nunca se contabiliza solo).
+                $raw = str_contains($address, 'unicaja') ? $this->templates->parse($text, $emailDate, $categories) : null;
+                $usedFallback = $raw === null;
+                $raw ??= $this->fallback->parse(SanitizeBankEmail::htmlToText($email->body ?? ''), $emailDate->toDateString());
             }
             // Guardar únicamente campos admitidos y acotados; nunca contenido arbitrario ni texto libre sin límite.
             $raw = array_map(fn (array $movement): array => array_intersect_key($movement, array_flip(['kind', 'amount', 'currency', 'date', 'description', 'confidence', 'category_id', 'category_confidence', 'cash_withdrawal', 'tax_kind'])), $raw);
@@ -159,6 +170,7 @@ class ProcessBankEmail
                 : null;
             $stage = 'post';
             DB::transaction(function () use ($email, $lease, $movements, $address, $partial): void {
+                User::query()->whereKey($email->user_id)->lock('FOR NO KEY UPDATE')->firstOrFail();
                 $current = BankEmail::query()->whereKey($email->id)->lockForUpdate()->firstOrFail();
                 if ($current->status !== 'processing' || $current->processing_token !== $lease) {
                     return;
@@ -168,7 +180,7 @@ class ProcessBankEmail
                 if ($active === null || $active->status !== 'active' || $currentSettings === null || ! $currentSettings->enabled || blank($currentSettings->gemini_api_key)) {
                     throw new MailReviewRequired('El procesado automático se ha desactivado.');
                 }
-                if (! $this->hasAccess($email->user_id)) {
+                if (! $this->access->allows($email->user_id)) {
                     throw new MailReviewRequired('La cuenta ya no tiene acceso activo a Flowt.');
                 }
                 if ($current->gmail_account !== null && strcasecmp($current->gmail_account, $active->gmail_account) !== 0) {
@@ -177,6 +189,15 @@ class ProcessBankEmail
                 if (! in_array($address, array_map('strtolower', $currentSettings->senders), true)
                     || collect($movements)->contains(fn (array $movement): bool => $movement['confidence'] < max(self::MIN_CONFIDENCE, $currentSettings->confidence_threshold))) {
                     throw new MailReviewRequired('Los ajustes han cambiado; revisa el movimiento antes de contabilizar.');
+                }
+                // Con la conexión bloqueada, dos avisos del mismo pago no pueden contabilizarse a la vez sin verse.
+                $duplicates = array_filter($movements, fn (array $movement): bool => $this->postedFromAnotherNotice($current, $movement));
+                if ($duplicates !== []) {
+                    $movements = array_diff_key($movements, $duplicates);
+                    if ($movements === []) {
+                        throw new MailReviewRequired(self::DUPLICATE_REASON);
+                    }
+                    $partial = $partial === null ? self::DUPLICATE_REASON : $partial.' '.self::DUPLICATE_REASON;
                 }
                 $this->post->execute($current, $movements, partialReason: $partial);
             });
@@ -236,6 +257,31 @@ class ProcessBankEmail
         return false;
     }
 
+    /**
+     * Otro aviso recibido a pocos minutos ya apuntó un movimiento vigente del mismo tipo e importe: el banco suele
+     * mandar dos correos por un pago (autorización y cargo, transferencia y cargo). No se descarta: va a revisión.
+     *
+     * @param  array<string, mixed>  $movement
+     */
+    private function postedFromAnotherNotice(BankEmail $email, array $movement): bool
+    {
+        $receivedAt = $email->received_at;
+        if ($receivedAt === null) {
+            return false;
+        }
+        $window = self::DUPLICATE_WINDOW_MINUTES;
+
+        return Transaction::query()
+            ->where('user_id', $email->user_id)
+            ->where('status', '!=', Transaction::STATUS_VOIDED)
+            ->where('kind', ($movement['cash_withdrawal'] ?? false) === true ? Transaction::KIND_TRANSFER : $movement['kind'])
+            ->where('amount_minor', $movement['amount_minor'])
+            ->whereIn('id', MailMovement::query()->select('transaction_id')->whereIn('bank_email_id', BankEmail::query()->select('id')
+                ->where('user_id', $email->user_id)->whereKeyNot($email->id)
+                ->whereBetween('received_at', [$receivedAt->copy()->subMinutes($window), $receivedAt->copy()->addMinutes($window)])))
+            ->exists();
+    }
+
     private function finish(BankEmail $email, ?string $lease, string $status, string $reason): void
     {
         $updated = BankEmail::query()->whereKey($email->id)->where('status', 'processing')->where('processing_token', $lease)
@@ -243,16 +289,5 @@ class ProcessBankEmail
         if ($updated === 1) {
             $this->notify->execute($email->user_id, 'flowt', 'bank_emails', $status, [$email->id]);
         }
-    }
-
-    private function hasAccess(string $userId): bool
-    {
-        $user = User::query()->find($userId);
-        if ($user === null || ! $user->isActive()) {
-            return false;
-        }
-        $application = $this->access->catalogFor($user)->where('key', 'flowt')->first();
-
-        return $application !== null && $this->access->hasAccess($user, $application);
     }
 }

@@ -26,7 +26,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'lender_wallet_name', type: 'string'),
         new OA\Property(property: 'outstanding_minor', type: 'integer', format: 'int64'),
     ]),
-    new OA\Property(property: 'debt_installment_minor', description: 'Cuota del préstamo: lo máximo que devuelve cada nómina. Null: cualquier ingreso automático devuelve todo lo que pueda.', type: 'integer', format: 'int64', minimum: 1, nullable: true),
+    new OA\Property(property: 'debt_installment_minor', description: 'Cuota de la deuda pendiente: lo máximo que devuelve cada nómina. Null si no hay deuda o si cualquier ingreso automático puede devolverla.', type: 'integer', format: 'int64', minimum: 1, nullable: true),
     new OA\Property(property: 'created_at', type: 'string', format: 'date-time'),
     new OA\Property(property: 'updated_at', type: 'string', format: 'date-time'),
 ])]

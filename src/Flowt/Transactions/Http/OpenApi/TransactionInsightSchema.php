@@ -17,7 +17,7 @@ use OpenApi\Attributes as OA;
             new OA\Property(property: 'income_count', type: 'integer'),
             new OA\Property(property: 'expense_count', type: 'integer'),
         ])),
-        new OA\Property(property: 'groups', type: 'array', description: 'Vacío sin group_by. Por mes, en orden cronológico; si no, de más a menos gasto.', items: new OA\Items(type: 'object', required: ['key', 'label', 'currency', 'income_minor', 'expense_minor', 'count'], properties: [
+        new OA\Property(property: 'groups', type: 'array', description: 'Vacío sin group_by. Los grupos por mes siguen el orden cronológico. Las demás agrupaciones se ordenan de mayor a menor gasto. Por cartera, los importes conservan el signo relativo al tipo de movimiento. Un abono de un gasto resta gasto en esa cartera.', items: new OA\Items(type: 'object', required: ['key', 'label', 'currency', 'income_minor', 'expense_minor', 'count'], properties: [
             new OA\Property(property: 'key', type: 'string', nullable: true, description: 'Categoría o cartera (UUID) o mes AAAA-MM; null sin categoría'),
             new OA\Property(property: 'label', type: 'string'),
             new OA\Property(property: 'currency', type: 'string'),

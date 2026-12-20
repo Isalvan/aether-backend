@@ -24,6 +24,7 @@ class CompensateTransaction
     public function execute(User $actor, string $transactionId, array $allocations, bool $historicalImport = false): ?Transaction
     {
         return DB::transaction(function () use ($actor, $transactionId, $allocations, $historicalImport): ?Transaction {
+            User::query()->whereKey($actor->id)->lock('FOR NO KEY UPDATE')->firstOrFail();
             $transactionId = strtolower($transactionId);
             if (! array_is_list($allocations) || count($allocations) < 1 || count($allocations) > 20) {
                 throw new CompensationRejected('Indica entre 1 y 20 movimientos para compensar.');

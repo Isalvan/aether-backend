@@ -42,7 +42,7 @@ class AllocateAutomatically
      */
     public function income(string $userId, int $amountMinor, ?string $occurredAt = null, ?string $categoryId = null, string $concept = ''): IncomeAllocation
     {
-        $wallets = $this->candidates($userId);
+        $wallets = $this->candidates($userId, config('flowt.currencies')[0]);
         if ($wallets->sum(fn (Wallet $wallet): int => $wallet->allocation_type === 'percentage' ? (int) $wallet->allocation_basis_points : 0) > 10_000) {
             throw new InvalidDistribution;
         }
@@ -170,7 +170,7 @@ class AllocateAutomatically
      */
     public function expense(string $userId, int $amountMinor): array
     {
-        $wallet = $this->pick($this->candidates($userId), ['primary', 'remainder']);
+        $wallet = $this->pick($this->candidates($userId, config('flowt.currencies')[0]), ['primary', 'remainder']);
 
         return [['wallet_id' => $wallet->id, 'amount_minor' => -$amountMinor, 'wallet_field' => 'wallet_id']];
     }
@@ -212,7 +212,7 @@ class AllocateAutomatically
         /** @var array<string, int> $credits */
         $credits = [$target->id => $room];
         $overflow = $amount - $room;
-        $rest = $this->pick($this->candidates($userId), ['remainder', 'primary']);
+        $rest = $this->pick($this->candidates($userId, $target->currency), ['remainder', 'primary']);
         if ($rest->id === strtolower($from['wallet_id'])) {
             throw new TransferOverflowToSource;
         }
@@ -237,9 +237,9 @@ class AllocateAutomatically
      *
      * @return array<string, int> Importe por cartera.
      */
-    public function plain(string $userId, int $amountMinor, string $excludeWalletId): array
+    public function plain(string $userId, int $amountMinor, string $excludeWalletId, string $currency): array
     {
-        $wallets = $this->candidates($userId)->reject(fn (Wallet $wallet): bool => $wallet->id === $excludeWalletId)->values();
+        $wallets = $this->candidates($userId, $currency)->reject(fn (Wallet $wallet): bool => $wallet->id === $excludeWalletId)->values();
         if ($wallets->isEmpty()) {
             throw new NoWalletAvailable;
         }
@@ -267,18 +267,17 @@ class AllocateAutomatically
     }
 
     /**
-     * Carteras activas que pueden recibir un movimiento automático, en el orden del usuario y bloqueadas.
-     * Solo las de la divisa por defecto: un movimiento sin cartera no puede adivinar otra divisa.
+     * Carteras activas de la divisa que pueden recibir un movimiento automático, en el orden del usuario y bloqueadas.
      *
      * @return Collection<int, Wallet>
      */
-    private function candidates(string $userId): Collection
+    private function candidates(string $userId, string $currency): Collection
     {
         // Bloqueo en orden ascendente de id, el mismo que usa PostTransaction, para no provocar interbloqueos.
         Wallet::query()->where('user_id', $userId)->orderBy('id')->lockForUpdate()->get();
 
         $wallets = Wallet::query()->where('user_id', $userId)->where('is_active', true)
-            ->where('currency', config('flowt.currencies')[0])->where('wallet_type', '!=', 'cash')
+            ->where('currency', $currency)->where('wallet_type', '!=', 'cash')
             ->orderBy('sort_order')->orderBy('id')->get();
         if ($wallets->isEmpty()) {
             throw new NoWalletAvailable;

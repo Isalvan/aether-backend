@@ -149,7 +149,7 @@ class WebPush
         $response = Http::withHeaders([
             'Authorization' => 'vapid t='.$jwt.', k='.$public,
             'Content-Encoding' => 'aes128gcm', 'TTL' => '3600', 'Urgency' => 'high',
-        ])->withOptions(['allow_redirects' => false])->timeout(10)->withBody($body, 'application/octet-stream')->post($device['endpoint']);
+        ])->withOptions(['allow_redirects' => false])->connectTimeout(3)->timeout(5)->withBody($body, 'application/octet-stream')->post($device['endpoint']);
         $status = $response->status();
 
         return ['ok' => $response->successful(), 'status' => $status, 'gone' => in_array($status, [404, 410], true)];

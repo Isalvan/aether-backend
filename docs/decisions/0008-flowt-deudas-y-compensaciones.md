@@ -39,7 +39,7 @@ El diseño preliminar de base de datos (`docs/database/database.md`, secciones 6
 
 6. **Criterio rector: paridad estricta con la aplicación actual**:
    - Se adopta la paridad con el código de dominio de la aplicación actual en producción (`flowt`):
-     - `distributeIncome`: reparto jerárquico de ingresos sin cartera (fijas → extras de nómina del mes local → porcentajes → resto); amortización previa de deuda en cada asignación (`give`), sin encadenar devoluciones.
+     - `distributeIncome`: reparto jerárquico de ingresos sin cartera (fijas → extras de nómina del mes local → porcentajes → resto). Como en `financeDomain.js`, el tope recorta la asignación antes de que `give` pueda amortizar deuda. Sin margen para la aportación no hay devolución por esa vía. La aportación fija de suscripciones y el resto se asignan sin ese tope. Las devoluciones no se encadenan.
      - `handleSubsanarHucha`: comprobación de saldo respecto al mínimo, selección de prestamista de respaldo si no hay una fija, transferencia automática `POST /top-up`.
      - `handleRevertirDeuda`: devolución íntegra en un solo paso mediante transferencia automática `POST /debt/settle`.
      - `compensationUpdates`: asociación de reembolsos de compras compartidas sin alterar asientos.

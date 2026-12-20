@@ -3,6 +3,7 @@
 use Flowt\Wallets\Actions\WalletMutation;
 use Flowt\Wallets\Exceptions\WalletException;
 use Flowt\Wallets\Models\Wallet;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -14,6 +15,24 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     Auth::forgetGuards();
+});
+
+it('bloquea el usuario antes que las carteras al retirar efectivo y crear su cartera', function () {
+    $user = flowtUser();
+    $source = flowtWallet($user, ['wallet_type' => 'primary']);
+    flowtPosted($user, 'income', 1000, [$source->id => 1000]);
+    $this->actingAs($user, 'web')->withSession(['session_version' => $user->session_version]);
+
+    $locks = [];
+    DB::listen(function (QueryExecuted $query) use (&$locks): void {
+        if (preg_match('/from "(users|flowt_wallets)".*for (?:no key )?update$/i', $query->sql, $match) === 1) {
+            $locks[] = $match[1];
+        }
+    });
+
+    $this->postJson('/api/v1/flowt/wallets/'.$source->id.'/cash-withdrawal', ['amount_minor' => 400, 'concept' => 'Cajero'])
+        ->assertCreated()->assertJsonPath('data.wallet.wallet_type', 'cash')->assertJsonPath('data.wallet.balance_minor', 400);
+    expect(array_values(array_unique($locks)))->toBe(['users', 'flowt_wallets']);
 });
 
 it('creates a wallet with the configured defaults', function () {

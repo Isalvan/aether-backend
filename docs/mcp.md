@@ -75,6 +75,10 @@ Igual que en los Workers: el cliente se registra solo y el usuario aprueba la co
 
 Las aplicaciones conectadas se listan con `GET /api/v1/account/mcp-connections` (`?application=zenith` para filtrar) y se desconectan con `DELETE /api/v1/account/mcp-connections/{id}`. Un código usado dos veces, o un token de renovación antiguo usado después de rotar, termina la conexión.
 
+Cambiar o restablecer la contraseña, deshabilitar la cuenta o eliminarla revoca todos sus códigos, conexiones y tokens OAuth. El canje y la renovación requieren una cuenta activa. Al renovar, el permiso de escritura siempre conserva el de lectura.
+
+El registro responde HTTP 400 con `invalid_client_metadata` si `grant_types` contiene valores distintos de los tipos admitidos, y con `invalid_redirect_uri` si el host de retorno supera los 253 caracteres. El canje de un código antiguo con ese host también devuelve `invalid_redirect_uri`.
+
 ## Widgets de escritorio
 
 `GET /widget/flowt/summary` devuelve las carteras activas con su saldo (`balance_minor`), los totales por divisa y los totales del mes en curso, sin identificadores. Se usa con un token MCP de Flowt de solo lectura en `Authorization: Bearer <token>` y nunca con la cookie de sesión. Admite CORS desde cualquier origen y sin credenciales (`Access-Control-Allow-Origin: *`), porque lo llaman webviews de escritorio como la barra de Seelen UI (origen `http://tauri.localhost`); la petición previa `OPTIONS` se responde sin token. Con `?format=text` el mismo JSON sale como `text/plain`, porque Seelen UI 2.8.12 rompe los elementos de la barra cuyo `remoteData` devuelve `application/json` (issue 2008 de Seelen UI). Comparte el límite de 120 llamadas por minuto y cuenta con los servidores MCP.

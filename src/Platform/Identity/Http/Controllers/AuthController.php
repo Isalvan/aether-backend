@@ -2,6 +2,7 @@
 
 namespace Platform\Identity\Http\Controllers;
 
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -11,8 +12,8 @@ use InvalidArgumentException;
 use OpenApi\Attributes as OA;
 use Platform\Accounts\Models\UserPreference;
 use Platform\Identity\Actions\CreateInvitedUser;
-use Platform\Identity\Actions\ValidateInvitation;
 use Platform\Identity\Enums\UserStatus;
+use Platform\Identity\Http\GoogleReauthentication;
 use Platform\Identity\Models\User;
 use Platform\Identity\Models\UserIdentity;
 use Platform\Identity\Rules\NoNullByte;
@@ -60,7 +61,7 @@ class AuthController
             ),
             new OA\Response(
                 response: 422,
-                description: 'Fallo de validación o invitación no válida',
+                description: 'Fallo de validación, invitación no válida o correo en conflicto. Los dos últimos casos devuelven el mismo error en invitation_token.',
                 content: new OA\JsonContent(ref: '#/components/schemas/ValidationErrorResponse')
             ),
             new OA\Response(
@@ -73,7 +74,7 @@ class AuthController
             ),
         ]
     )]
-    public function register(Request $request, ValidateInvitation $validateInvitation, CreateInvitedUser $createInvitedUser): JsonResponse
+    public function register(Request $request, CreateInvitedUser $createInvitedUser): JsonResponse
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -82,24 +83,16 @@ class AuthController
             'invitation_token' => ['required', 'string', 'min:32', 'max:255'],
         ]);
 
-        $email = strtolower(trim($data['email']));
-        $invitation = $validateInvitation->execute($data['invitation_token'], $email);
-
-        if (! $invitation) {
-            throw ValidationException::withMessages([
-                'invitation_token' => ['Los datos de invitación no son válidos.'],
-            ]);
-        }
-
         try {
-            $user = $createInvitedUser->execute($data['name'], $email, $data['password'], $data['invitation_token']);
-        } catch (InvalidArgumentException $exception) {
+            $user = $createInvitedUser->execute($data['name'], $data['email'], $data['password'], $data['invitation_token']);
+        } catch (InvalidArgumentException|UniqueConstraintViolationException) {
             throw ValidationException::withMessages([
                 'invitation_token' => ['Los datos de invitación no son válidos.'],
             ]);
         }
 
         Auth::guard('web')->login($user);
+        GoogleReauthentication::forget($request->session());
         $request->session()->regenerate();
         $request->session()->put('session_version', $user->session_version);
 
@@ -180,6 +173,7 @@ class AuthController
         }
         RateLimiter::clear($throttleKey);
 
+        GoogleReauthentication::forget($request->session());
         $request->session()->regenerate();
         /** @var User $user */
         $user = Auth::guard('web')->user();

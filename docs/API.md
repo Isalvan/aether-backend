@@ -10,12 +10,12 @@
 - `GET /sanctum/csrf-cookie`: cookie CSRF para clientes de primera parte; no autentica por sí sola.
 
 ### Flujo de autenticación de primera parte (`routes/api.php`)
-- `POST /api/v1/auth/register`: recibe `name`, `email`, `password` (no puede contener el byte nulo `\0`) e `invitation_token`. Exige invitación válida no expirada, crea la cuenta con estado `active` y rol `user` (ignorando roles enviados por cliente), consume la invitación de forma atómica y establece sesión de primera parte (HTTP 201).
+- `POST /api/v1/auth/register`: recibe `name`, `email`, `password` (no puede contener el byte nulo `\0`) e `invitation_token`. Exige invitación válida no expirada, crea la cuenta con estado `active` y rol `user` (ignorando roles enviados por cliente), consume la invitación de forma atómica y establece sesión de primera parte (HTTP 201). Si la invitación es inválida o el correo entra en conflicto con otra cuenta, devuelve el mismo HTTP 422 en `invitation_token`.
 - `POST /api/v1/auth/login`: recibe `email` y `password`. Autentica cuentas en estado `active`, rota la sesión, actualiza `last_login_at` y devuelve la identidad mínima (HTTP 200). Rechaza credenciales inválidas y cuentas inactivas con error genérico (HTTP 422). Además del límite de 10 peticiones por minuto e IP, tras 10 contraseñas fallidas para un mismo correo en 15 minutos responde HTTP 429 con `Retry-After` desde cualquier IP; un inicio de sesión correcto pone el contador a cero.
 - `GET /api/v1/auth/me`: requiere sesión activa de Sanctum (`auth:sanctum`). Devuelve el usuario autenticado (`id`, `name`, `email`, `status`, `role`, `has_password`, `google_linked`). Solicitudes anónimas o con cuenta inactiva devuelven HTTP 401.
 - `POST /api/v1/auth/logout`: requiere sesión autenticada. Cierra la sesión web, la invalida y regenera el token CSRF (HTTP 204).
 
-Las rutas de autenticación aplican middleware `web` y validación estricta. `register` y `login` comparten un límite de 10 peticiones por minuto por IP (`throttle:auth`); `me` y `logout` usan un límite aparte de 120 por minuto por cuenta (`throttle:session`).
+Las rutas de autenticación aplican middleware `web` y validación estricta. `register` y `login` comparten un límite de 10 peticiones por minuto por IP (`throttle:auth`). `me` y `logout` usan un límite aparte de 120 por minuto por cuenta (`throttle:session`). Un inicio de sesión o registro correcto descarta cualquier confirmación previa de reautenticación con Google.
 
 ### Google
 
@@ -23,10 +23,10 @@ Endpoints para el flujo de autenticación federada con Google OAuth y gestión d
 
 #### Endpoints de flujo OAuth (`/api/v1/auth/google`)
 
-Aplican middleware `web` y `throttle:auth` (10 peticiones por minuto por IP).
+Aplican middleware `web` y `throttle:auth`.
 
 - `POST /api/v1/auth/google/invitation`: prepara el registro federado guardando el token de invitación en la sesión del servidor para el posterior redireccionamiento a Google.
-  - Middleware: `web` y `throttle:auth` (10 peticiones por minuto por IP).
+  - Middleware: `web` y `throttle:auth`.
   - Cuerpo JSON:
     - `invitation_token`: cadena obligatoria (token de invitación en claro de 64 caracteres).
   - Comportamiento:
@@ -67,8 +67,8 @@ Aplican middleware `web` y `throttle:auth` (10 peticiones por minuto por IP).
         - Con sesión iniciada: vincula la identidad a la cuenta actual registrando `linked_at` y `provider_email`, audita `identity.google.linked` (actor y objetivo = usuario, sin correo ni `sub` en metadatos) y redirige con `?google=ok&action=linked`. No exige que los correos coincidan.
         - Si la identidad de Google ya pertenece a otra cuenta o la cuenta actual ya tiene otra identidad de Google vinculada: redirige con `?google=error&code=already_linked`.
       - `intent=reauth`:
-        - Con sesión iniciada: comprueba que el `sub` de Google es la identidad vinculada a la cuenta de la sesión. No inicia sesión ni vincula nada. Guarda en la sesión la hora de la confirmación, audita `identity.google.reauthenticated` y redirige con `?google=ok&action=reauthenticated`.
-        - Durante los 5 minutos siguientes, y una sola vez, permite operaciones sensibles sin el secreto actual: hoy, `DELETE /api/v1/flowt/settings/pin` sin `current_pin` (restablecer el PIN olvidado).
+        - Con sesión iniciada, comprueba que el `sub` de Google es la identidad vinculada a la cuenta de la sesión. Guarda el identificador de esa cuenta y la hora de la confirmación en sesión, audita `identity.google.reauthenticated` y redirige con `?google=ok&action=reauthenticated`.
+        - La cuenta confirmada puede omitir `current_pin` en `DELETE /api/v1/flowt/settings/pin` una sola vez durante los 5 minutos siguientes para restablecer un PIN olvidado.
         - Si la cuenta de Google no es la vinculada (o no hay ninguna vinculada): redirige con `?google=error&code=reauth_mismatch`.
     - Siempre termina en una redirección (HTTP 302) a `config('platform.auth.google_return_url')` (por defecto `/console`), o a la URL permitida pedida con `return`, añadiendo los parámetros en query string. **Nunca devuelve datos del usuario ni tokens en la URL.**
   - Respuesta: HTTP 302 Found.
@@ -78,7 +78,7 @@ Aplican middleware `web` y `throttle:auth` (10 peticiones por minuto por IP).
   - Cuerpo JSON: `id_token` (obligatorio, hasta 4096 caracteres) e `intent` (`login` [por defecto] o `reauth`).
   - Comprueba el token en `https://oauth2.googleapis.com/tokeninfo` (firma, caducidad y emisor) y exige que `aud` sea `GOOGLE_CLIENT_ID` o uno de `GOOGLE_ID_TOKEN_AUDIENCES` (p. ej. el cliente web del proyecto de Firebase con el que firma la app Android de Flowt).
   - `intent=login`: mismas reglas que el callback con `login` (identidad vinculada a una cuenta activa; nunca por coincidencia de correo). Rota la sesión y responde `200 {"action":"login"}`.
-  - `intent=reauth`: exige sesión; confirma que el Google es el vinculado a esa cuenta y habilita lo mismo que la reautenticación por redirección (5 minutos, un uso). Responde `200 {"action":"reauthenticated"}`.
+  - `intent=reauth` exige sesión y un token emitido hace como máximo 5 minutos (`iat`). El token se admite una sola vez para reautenticación. Un token antiguo, sin un `iat` válido o reutilizado devuelve `422` con `code=provider_error`. Si la identidad de Google corresponde a la cuenta de la sesión, habilita la misma operación que la reautenticación por redirección (5 minutos, un uso) y responde `200 {"action":"reauthenticated"}`.
   - Errores: `{"message", "code"}` con 422 (`provider_error`, `email_not_verified`, `not_allowed`, `reauth_mismatch`), 401 (`unauthenticated`, reauth sin sesión), 503 (`not_configured`), además de 419 y 429.
 
 #### Tabla de valores de retorno de Google callback
@@ -2555,7 +2555,7 @@ Elimina el PIN de privacidad configurado en la cuenta.
   - `current_pin`: cadena numérica de 4 a 8 dígitos (`^[0-9]{4,8}$`). Obligatoria salvo en los 5 minutos siguientes a `intent=reauth` con Google.
 - **Comportamiento**:
   - Exige verificar `current_pin` bajo la misma política de bloqueo por 5 fallos (HTTP 423).
-  - Sin `current_pin`: solo se acepta si la sesión acaba de volver a entrar con Google (`GET /api/v1/auth/google/redirect?intent=reauth`); esa confirmación se consume en esta petición. Es el «restablecer el PIN con Google» de Flowt.
+  - La petición sin `current_pin` consume una confirmación reciente emitida para esa misma cuenta mediante la redirección de Google o el ID token nativo, ambos con `intent=reauth`.
   - Si es correcto, elimina el PIN (`privacy_pin_hash = null`, `pin_locked_until = null`, `failed_pin_attempts = 0`).
   - Audita `flowt.settings.pin_removed` con `method` = `pin` o `google_reauth`.
 - **Ejemplo de solicitud**:
@@ -4783,7 +4783,7 @@ Web Push estándar (cifrado `aes128gcm` y VAPID), igual que el Worker de la apli
   - Responde `{"data": {"scheduled": true, "fire_at": "…"}}`.
   - El proceso `zenith:push:rest-alarms` (servicio `push-alarms`) lo envía en cuanto vence: «Descanso terminado», con el cuerpo «Press banca · 1:30 — a por la siguiente serie» o «A por la siguiente serie».
 - `DELETE /api/v1/zenith/push/rest`: cancela el aviso pendiente. Responde HTTP 204.
-- Recordatorio diario: `zenith:push:reminders` se ejecuta cada 5 minutos. Envía «Hora de entrenar» a los dispositivos con `internal_reminders_enabled`, en los días `reminder_days` (con `null`, todos) y dentro de los 10 minutos siguientes a `reminder_time` en la zona horaria de la cuenta. Se envía una vez al día, con las mismas reglas que el Worker original.
+- Recordatorio diario: `zenith:push:reminders` se ejecuta cada 5 minutos. Envía «Hora de entrenar» si `internal_reminders_enabled` está activado y han pasado menos de 10 minutos desde la última hora programada en la zona horaria de la cuenta. Se aplican `reminder_days` (`null` permite todos los días) y el límite de un envío a la fecha local de esa hora, incluso si ya pasó la medianoche.
 
 ## Automation
 

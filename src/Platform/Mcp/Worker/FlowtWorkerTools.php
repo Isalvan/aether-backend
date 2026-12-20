@@ -6,6 +6,7 @@ use Carbon\CarbonImmutable;
 use Closure;
 use Flowt\Receipts\ReceiptSplit;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 use Platform\Accounts\Models\UserPreference;
 use Platform\Mcp\Tools\ContractTool;
 use Platform\Mcp\Tools\InternalApi;
@@ -500,11 +501,12 @@ class FlowtWorkerTools
 
     private static function id(mixed $value): string
     {
-        if (! is_string($value) || $value === '') {
+        $id = is_string($value) ? strtolower(FlowtShapes::transactionId($value)) : '';
+        if (! Str::isUuid($id)) {
             throw new ToolFailure('Identificador no válido.');
         }
 
-        return strtolower(FlowtShapes::transactionId($value));
+        return $id;
     }
 
     /** @return array<string, mixed> */

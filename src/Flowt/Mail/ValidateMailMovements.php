@@ -36,7 +36,7 @@ class ValidateMailMovements
             return null;
         }
         $amount = self::amount($movement['amount'] ?? null);
-        if ($amount === null || ! self::digitsInBody($amount, $body)) {
+        if ($amount === null || ! self::amountInBody($amount, $body)) {
             return null;
         }
         $date = self::movementDate($movement['date'], $emailDate, $timezone);
@@ -81,44 +81,120 @@ class ValidateMailMovements
         return $amount > 0 && $amount < 100000 ? $amount : null;
     }
 
-    /** Los dígitos del importe (como str(float) de Python, sin «.0») deben aparecer seguidos en los del cuerpo. */
-    private static function digitsInBody(float $amount, string $body): bool
+    /**
+     * El importe debe aparecer escrito como número en el aviso: 12,50, 12.50, 1.234,56, 1 234,56 o 30. Se compara el
+     * valor exacto en céntimos, no una subcadena de dígitos, para que 12,5 no se acepte por «1.312,50 EUR» de saldo,
+     * 125 por «1.250,00» ni 19,12 por la fecha «19.12.2026».
+     */
+    private static function amountInBody(float $amount, string $body): bool
     {
-        $text = (string) json_encode($amount, JSON_PRESERVE_ZERO_FRACTION);
-        if (str_ends_with($text, '.0')) {
-            $text = substr($text, 0, -2);
-        }
-        $digits = (string) preg_replace('/\D/', '', $text);
+        return in_array((int) round($amount * 100), self::bodyAmounts($body), true);
+    }
 
-        return $digits === '' || str_contains((string) preg_replace('/\D/u', '', $body), $digits);
+    /**
+     * Los importes en céntimos que el texto puede estar escribiendo. Cada número se lee entero; un espacio es la
+     * única unión débil, así que también cuentan los trozos que separa («3 12,50» puede ser 3 y 12,50).
+     *
+     * @return list<int>
+     */
+    public static function bodyAmounts(string $body): array
+    {
+        preg_match_all('/\d+(?:[.,\x{00A0}\x{202F} ]\d+)*/u', $body, $matches);
+        $amounts = [];
+        foreach ($matches[0] as $token) {
+            $parts = preg_split('/([.,\x{00A0}\x{202F} ])/u', $token, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$token];
+            $groups = [];
+            $separators = [];
+            foreach ($parts as $position => $part) {
+                if ($position % 2 === 0) {
+                    $groups[] = $part;
+                } else {
+                    $separators[] = $part;
+                }
+            }
+            $last = count($groups) - 1;
+            for ($start = 0; $start <= $last; $start++) {
+                if ($start > 0 && ! self::isSpace($separators[$start - 1])) {
+                    continue;
+                }
+                for ($end = $start; $end <= $last; $end++) {
+                    if ($end < $last && ! self::isSpace($separators[$end])) {
+                        continue;
+                    }
+                    $value = self::readAmount(array_slice($groups, $start, $end - $start + 1), array_slice($separators, $start, $end - $start));
+                    if ($value !== null) {
+                        $amounts[] = $value;
+                    }
+                }
+            }
+        }
+
+        return array_values(array_unique($amounts));
+    }
+
+    /**
+     * Un número europeo o inglés en céntimos: decimales de una o dos cifras tras coma o punto, y miles de tres cifras
+     * con un mismo separador distinto del decimal. Null si los grupos no forman un importe.
+     *
+     * @param  list<string>  $groups
+     * @param  list<string>  $separators
+     */
+    private static function readAmount(array $groups, array $separators): ?int
+    {
+        $decimals = '';
+        $decimalSeparator = null;
+        $count = count($groups);
+        if ($count > 1 && in_array($separators[$count - 2], ['.', ','], true) && strlen($groups[$count - 1]) <= 2) {
+            $decimals = (string) array_pop($groups);
+            $decimalSeparator = array_pop($separators);
+        }
+        if (count($groups) > 1) {
+            $thousands = array_unique($separators);
+            if (count($thousands) !== 1 || in_array($decimalSeparator, $thousands, true) || strlen($groups[0]) > 3
+                || count(preg_grep('/^\d{3}$/D', array_slice($groups, 1))) !== count($groups) - 1) {
+                return null;
+            }
+        }
+        $integer = ltrim(implode('', $groups), '0');
+        if (strlen($integer) > 9) {
+            return null;
+        }
+
+        return (int) $integer * 100 + (int) str_pad($decimals, 2, '0');
+    }
+
+    private static function isSpace(string $separator): bool
+    {
+        return ! in_array($separator, ['.', ','], true);
     }
 
     /**
      * La fecha del movimiento como la normaliza main.py: ISO con hora, AAAA-MM-DD o DD/MM/AAAA; si no se
-     * entiende, la del correo. Null si queda a más de siete días de la fecha del correo.
+     * entiende, la del correo. Null si queda a más de siete días naturales (en la zona del usuario) del correo.
      */
     public static function movementDate(mixed $value, CarbonImmutable $emailDate, string $timezone): ?CarbonImmutable
     {
         $date = is_string($value) ? self::parseDate($value, $timezone) : null;
         $date ??= $emailDate;
-        // timedelta.days de Python redondea hacia abajo.
-        $days = (int) floor(($date->getTimestamp() - $emailDate->getTimestamp()) / 86400);
+        // Por días del calendario local: una fecha sola (medianoche) de hace siete días no cae por las horas del correo.
+        $day = fn (CarbonImmutable $instant): CarbonImmutable => CarbonImmutable::parse($instant->setTimezone($timezone)->toDateString(), 'UTC');
+        $days = (int) abs($day($date)->diffInDays($day($emailDate)));
 
-        return abs($days) > self::MAX_DAYS_FROM_EMAIL ? null : $date;
+        return $days > self::MAX_DAYS_FROM_EMAIL ? null : $date;
     }
 
     private static function parseDate(string $value, string $timezone): ?CarbonImmutable
     {
         try {
             if (str_contains($value, 'T')) {
-                // datetime.fromisoformat: sin desfase cuenta como UTC.
+                // Una hora sin desfase es la hora del aviso, en la zona del usuario (no UTC).
                 if (preg_match('/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?$/D', $value, $parts) !== 1
                     || ! checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])
                     || (int) $parts[4] > 23 || (int) $parts[5] > 59 || (int) ($parts[6] ?? 0) > 59) {
                     return null;
                 }
 
-                return CarbonImmutable::parse($value, 'UTC');
+                return CarbonImmutable::parse($value, $timezone);
             }
             $separator = str_contains($value, '-') ? '-' : (str_contains($value, '/') ? '/' : null);
             $parts = $separator === null ? [] : explode($separator, $value);
