@@ -17,6 +17,7 @@ resources/console
 docker-compose*.yml
 docker-compose.override.yml
 compose.prod.yml
+compose.prod.backup-remote.yml
 
 # Caché y registros de Laravel
 storage/logs/*
