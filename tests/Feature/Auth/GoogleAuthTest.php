@@ -197,12 +197,16 @@ it('logs in by subject, rotates the session and exposes the linked identity in m
     $identity = googleAuthIdentity($user);
     mockGoogleAuthProfile(googleAuthProfile());
 
-    $this->withSession(['google' => ['intent' => 'login']]);
+    $this->withSession([
+        'google' => ['intent' => 'login'],
+        'auth.google_reauthenticated_at' => ['user_id' => $user->id, 'at' => now()->getTimestamp()],
+    ]);
     $previousSession = session()->getId();
     $this->get('/api/v1/auth/google/callback?state=testing-state&code=testing-code')
         ->assertRedirect('/console?google=ok&action=login')
         ->assertSessionHas('session_version', 3)
-        ->assertSessionMissing('google');
+        ->assertSessionMissing('google')
+        ->assertSessionMissing('auth.google_reauthenticated_at');
 
     $this->assertAuthenticatedAs($user, 'web');
     expect(session()->getId())->not->toBe($previousSession)
@@ -503,6 +507,7 @@ it('rejects incomplete or invalid verified Google profiles without creating iden
 ]);
 
 it('confirms reauthentication only for the Google identity linked to the session account', function (string $kind) {
+    $this->freezeTime();
     $user = UserFactory::new()->create();
     if ($kind !== 'unlinked') {
         googleAuthIdentity($user, $kind === 'other-subject' ? 'another-subject' : 'google-subject-test');
@@ -516,7 +521,8 @@ it('confirms reauthentication only for the Google identity linked to the session
     ])->get('/api/v1/auth/google/callback');
 
     if ($kind === 'linked') {
-        $response->assertRedirect('/console?google=ok&action=reauthenticated')->assertSessionHas('auth.google_reauthenticated_at');
+        $response->assertRedirect('/console?google=ok&action=reauthenticated')
+            ->assertSessionHas('auth.google_reauthenticated_at', ['user_id' => $user->id, 'at' => now()->getTimestamp()]);
         expect(AuditEntry::sole()->action)->toBe('identity.google.reauthenticated');
     } else {
         $response->assertRedirect('/console?google=error&code=reauth_mismatch')->assertSessionMissing('auth.google_reauthenticated_at');

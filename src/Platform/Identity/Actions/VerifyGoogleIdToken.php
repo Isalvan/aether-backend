@@ -2,6 +2,7 @@
 
 namespace Platform\Identity\Actions;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Laravel\Socialite\Two\User as GoogleUser;
 use Platform\Identity\Exceptions\GoogleAuthException;
@@ -21,7 +22,12 @@ class VerifyGoogleIdToken
 
     private const ISSUERS = ['accounts.google.com', 'https://accounts.google.com'];
 
-    public function execute(string $idToken): GoogleUser
+    private const REAUTH_MAX_TOKEN_AGE_SECONDS = 300;
+
+    /** Margen para relojes desfasados entre Google y el servidor. */
+    private const CLOCK_SKEW_SECONDS = 60;
+
+    public function execute(string $idToken, bool $reauthenticate = false): GoogleUser
     {
         try {
             $response = Http::timeout(10)->acceptJson()->get(self::TOKENINFO_URL, ['id_token' => $idToken]);
@@ -32,12 +38,23 @@ class VerifyGoogleIdToken
             throw new GoogleAuthException('provider_error');
         }
 
+        $now = now();
         $audience = (string) ($claims['aud'] ?? '');
         $expires = (int) ($claims['exp'] ?? 0);
         if (! in_array($audience, self::audiences(), true)
             || ! in_array($claims['iss'] ?? null, self::ISSUERS, true)
-            || $expires <= now()->getTimestamp()) {
+            || $expires <= $now->getTimestamp()) {
             throw new GoogleAuthException('provider_error');
+        }
+
+        if ($reauthenticate) {
+            $issuedAt = $claims['iat'] ?? null;
+            $issuedAt = is_int($issuedAt) || is_string($issuedAt) ? filter_var($issuedAt, FILTER_VALIDATE_INT) : false;
+            if ($issuedAt === false || $issuedAt > $now->getTimestamp() + self::CLOCK_SKEW_SECONDS
+                || $issuedAt < $now->getTimestamp() - self::REAUTH_MAX_TOKEN_AGE_SECONDS
+                || ! Cache::add('auth:google:reauth:'.hash('sha256', $idToken), true, $now->copy()->setTimestamp($expires))) {
+                throw new GoogleAuthException('provider_error');
+            }
         }
 
         $profile = new GoogleUser;
