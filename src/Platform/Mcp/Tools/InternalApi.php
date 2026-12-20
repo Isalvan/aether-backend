@@ -32,7 +32,16 @@ class InternalApi
      */
     public function call(string $method, string $path, array $data = []): array
     {
-        $uri = '/api/v1/'.ltrim($path, '/');
+        // La ruta se arma con valores que vienen del cliente MCP (ids, códigos): cada tramo tiene que ser
+        // un identificador simple. Así nadie puede colar «?», «#», «..» o tramos extra para que la
+        // llamada acabe en otra ruta (p. ej. una de escritura desde una herramienta de solo lectura).
+        $trimmed = ltrim($path, '/');
+        foreach (explode('/', $trimmed) as $segment) {
+            if (preg_match('/^[A-Za-z0-9_-][A-Za-z0-9_.:-]*$/D', $segment) !== 1 || str_contains($segment, '..')) {
+                throw new ToolFailure('Identificador no válido.');
+            }
+        }
+        $uri = '/api/v1/'.$trimmed;
         $request = $method === 'GET'
             ? HttpRequest::create($uri, 'GET', $data, server: ['HTTP_ACCEPT' => 'application/json'])
             : HttpRequest::create($uri, $method, server: ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'],
