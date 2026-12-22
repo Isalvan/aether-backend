@@ -10,6 +10,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use LogicException;
 use Platform\Applications\ApplicationImageStorage;
+use Platform\Applications\CatalogFrontends;
 use Platform\Applications\Enums\ApplicationAvailability;
 use Platform\Applications\Enums\ApplicationStatus;
 use Platform\System\Traits\HasUuidV7;
@@ -61,6 +62,14 @@ class Application extends Model
                 throw new LogicException('La clave de una aplicación es inmutable.');
             }
         });
+
+        // Las URLs de vuelta de Google y los orígenes CORS salen del catálogo (CatalogFrontends).
+        // Un alta por SQL directo tarda como mucho la caché de CatalogFrontends (5 min) en contar.
+        $forgetFrontends = static function (): void {
+            DB::afterCommit(static fn () => CatalogFrontends::forget());
+        };
+        static::saved($forgetFrontends);
+        static::deleted($forgetFrontends);
 
         static::deleted(function (Application $application): void {
             $applicationId = $application->id;

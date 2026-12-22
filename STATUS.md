@@ -66,6 +66,10 @@ En `main` están integradas las fases 0 a 8 (Platform, Flowt y Zenith), la 7.5 d
 
 ## Verificaciones
 
+### Frontends del catálogo en Google y CORS (2026-12-22)
+
+Al publicar Percha, el login con Google volvía a Flowt porque su URL no estaba en `AETHER_GOOGLE_RETURN_URLS`. Ahora la `frontend_url` de cada aplicación del catálogo no desactivada vale como URL de vuelta (salvo la barra final) y su origen entra en CORS (`Platform\Applications\CatalogFrontends`, middleware `AllowCatalogFrontendsCors`). Las listas del `.env` siguen funcionando. Pruebas: `tests/Feature/Auth/GoogleAuthTest.php` y `tests/Feature/Applications/CatalogFrontendsCorsTest.php`, pasadas en CI.
+
 ### Auditoría de seguridad tras hacer público el repositorio (2026-12-19)
 
 - Revisado: aislamiento entre cuentas (rutas con `whereUuid`, consultas por `user_id`, ids del cuerpo validados contra la cuenta), OAuth de los MCP (PKCE S256, rotación y reutilización de códigos y tokens de renovación, retorno validado), `EnsureMcpAccess` y permisos de escritura de las herramientas, CORS, CSRF de Sanctum, PIN de Flowt con bloqueo, conexión de Gmail con `state` ligado a la sesión, ID token de Google con audiencia, SQL sin interpolar, sin asignación masiva abierta.
