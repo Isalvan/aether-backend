@@ -6,6 +6,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Platform\Applications\Http\Middleware\AllowCatalogFrontendsCors;
 use Platform\Applications\Http\Middleware\EnsureApplicationAccess;
 use Platform\Identity\Http\Middleware\EnsureAccountSessionIsValid;
 use Platform\Mcp\Http\Middleware\EnsureMcpAccess;
@@ -30,6 +31,8 @@ return Application::configure(basePath: dirname(__DIR__))
         // Con los dos, la sesión se arrancaba dos veces por petición: cada una estrenaba id y copia
         // de la sesión, y cerrar sesión solo borraba la última (las anteriores seguían valiendo).
         $middleware->prepend(AssignCorrelationId::class);
+        // Los frontends del catálogo de aplicaciones entran en CORS sin tocar CORS_ALLOWED_ORIGINS.
+        $middleware->prepend(AllowCatalogFrontendsCors::class);
         // No hay página de login: un anónimo recibe 401 en lugar de una redirección.
         $middleware->redirectGuestsTo(fn (): ?string => null);
         $middleware->alias([

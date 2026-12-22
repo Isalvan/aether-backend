@@ -38,7 +38,7 @@ Aplican middleware `web` y `throttle:auth`.
 - `GET /api/v1/auth/google/redirect`: inicia el flujo OAuth guardando la intención en la sesión y redirigiendo a la pantalla de consentimiento de Google.
   - Parámetros de consulta (query string):
     - `intent`: cadena opcional (`login` [por defecto], `register`, `link`, `reauth`).
-    - `return`: URL de vuelta opcional. Solo se usa si coincide exactamente con una de `AETHER_GOOGLE_RETURN_URLS` (`config('platform.auth.google_return_urls')`); si no, se ignora y se vuelve a `google_return_url`. Así cada frontend (consola, Flowt, Zenith) recibe su propio retorno sin abrir una redirección arbitraria.
+    - `return`: URL de vuelta opcional. Solo se usa si coincide, salvo la barra final, con una de `AETHER_GOOGLE_RETURN_URLS` (`config('platform.auth.google_return_urls')`) o con la `frontend_url` de una aplicación del catálogo no desactivada; si no, se ignora y se vuelve a `google_return_url`. Así cada frontend (consola, Flowt, Zenith) recibe su propio retorno sin abrir una redirección arbitraria.
     - Ya no acepta `invitation_token` en la consulta; si se envía dicho parámetro en la query string, responde HTTP 422 Unprocessable Entity.
   - Comportamiento:
     - Si Google no está configurado (`client_id` vacío o no definido), redirige inmediatamente a `config('platform.auth.google_return_url')` con `?google=error&code=not_configured` sin llamar al proveedor.
@@ -841,7 +841,7 @@ Nunca devolver excepciones de base de datos, trazas completas ni tokens en respu
 
 - Sanctum v4 (guard `auth:sanctum`). Las rutas de la API con sesión llevan el grupo `web` (cookies cifradas, sesión y CSRF); no se usa `statefulApi`, que arrancaba la sesión una segunda vez y estrenaba una por petición.
 - Cerrar sesión invalida la sesión y recuerda su id durante su vida útil: una petición que seguía en curso no puede volver a guardarla con la cuenta dentro.
-- `CORS_ALLOWED_ORIGINS` define orígenes explícitos; credenciales activas (`Access-Control-Allow-Credentials: true`) y prohibición de comodines (`*`).
+- `CORS_ALLOWED_ORIGINS` define orígenes explícitos, y se le suma el origen de la `frontend_url` de cada aplicación del catálogo no desactivada (caché de 5 minutos, que se vacía al guardar una aplicación); así una app nueva no necesita tocar el `.env`; credenciales activas (`Access-Control-Allow-Credentials: true`) y prohibición de comodines (`*`).
 - La cookie de sesión es `HttpOnly` (y `Secure` en producción). La cookie CSRF leída por el cliente no es una credencial de sesión.
 
 ## OpenAPI y Swagger

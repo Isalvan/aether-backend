@@ -12,6 +12,7 @@ use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\GoogleProvider;
 use Laravel\Socialite\Two\User as GoogleUser;
 use OpenApi\Attributes as OA;
+use Platform\Applications\CatalogFrontends;
 use Platform\Identity\Actions\ConfirmGoogleReauthentication;
 use Platform\Identity\Actions\ResolveGoogleCallback;
 use Platform\Identity\Exceptions\GoogleAuthException;
@@ -62,10 +63,10 @@ class GoogleAuthController
         operationId: 'authGoogleRedirect',
         tags: ['Auth'],
         summary: 'Iniciar acceso o vinculación con Google',
-        description: 'Guarda la intención en sesión y redirige a Google con state y los scopes openid, email y profile. register exige un token guardado previamente mediante POST /api/v1/auth/google/invitation; sin él retorna google=error&code=not_allowed. invitation_token en la consulta se rechaza con 422. login, link y reauth descartan cualquier invitación guardada; link y reauth exigen sesión válida. reauth confirma que quien usa la sesión es el titular de su Google vinculado y habilita durante cinco minutos operaciones sensibles (quitar el PIN de Flowt sin conocerlo). return elige el destino de vuelta entre los permitidos en AETHER_GOOGLE_RETURN_URLS; uno no permitido se ignora. Sin configuración retorna google=error&code=not_configured; sin sesión para link o reauth, code=unauthenticated.',
+        description: 'Guarda la intención en sesión y redirige a Google con state y los scopes openid, email y profile. register exige un token guardado previamente mediante POST /api/v1/auth/google/invitation; sin él retorna google=error&code=not_allowed. invitation_token en la consulta se rechaza con 422. login, link y reauth descartan cualquier invitación guardada; link y reauth exigen sesión válida. reauth confirma que quien usa la sesión es el titular de su Google vinculado y habilita durante cinco minutos operaciones sensibles (quitar el PIN de Flowt sin conocerlo). return elige el destino de vuelta entre los permitidos: AETHER_GOOGLE_RETURN_URLS y la frontend_url de las aplicaciones del catálogo no desactivadas (la barra final no cuenta); uno no permitido se ignora. Sin configuración retorna google=error&code=not_configured; sin sesión para link o reauth, code=unauthenticated.',
         parameters: [
             new OA\Parameter(name: 'intent', in: 'query', description: 'Intención del flujo', schema: new OA\Schema(type: 'string', enum: ['login', 'register', 'link', 'reauth'], default: 'login')),
-            new OA\Parameter(name: 'return', in: 'query', description: 'URL de vuelta, exactamente una de las permitidas', schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'return', in: 'query', description: 'URL de vuelta: una de AETHER_GOOGLE_RETURN_URLS o la frontend_url de una aplicación del catálogo', schema: new OA\Schema(type: 'string')),
         ],
         responses: [
             new OA\Response(response: 302, description: 'Redirección a Google o a la URL de retorno configurada', headers: [new OA\Header(header: 'Location', description: 'Destino de la redirección', schema: new OA\Schema(type: 'string'))]),
@@ -78,7 +79,7 @@ class GoogleAuthController
         $invitationToken = $request->session()->get('google.invitation_token');
         $request->session()->forget(['google', 'state']);
         $requested = $request->query('return');
-        if (is_string($requested) && in_array($requested, self::allowedReturnUrls(), true)) {
+        if (is_string($requested) && self::isAllowedReturnUrl($requested)) {
             $this->returnUrl = $requested;
             $request->session()->put('google.return_url', $requested);
         }
@@ -148,7 +149,7 @@ class GoogleAuthController
     public function callback(Request $request, ResolveGoogleCallback $resolveGoogleCallback, ConfirmGoogleReauthentication $confirmReauthentication): RedirectResponse
     {
         $stored = $request->session()->get('google.return_url');
-        $this->returnUrl = is_string($stored) && in_array($stored, self::allowedReturnUrls(), true) ? $stored : null;
+        $this->returnUrl = is_string($stored) && self::isAllowedReturnUrl($stored) ? $stored : null;
         try {
             if (blank(config('services.google.client_id'))) {
                 return $this->returnToFrontend('error', code: 'not_configured');
@@ -228,6 +229,22 @@ class GoogleAuthController
     public static function allowedReturnUrls(): array
     {
         return array_values(array_filter(array_map('trim', (array) config('platform.auth.google_return_urls', [])), fn (string $url): bool => $url !== ''));
+    }
+
+    /**
+     * Una URL de vuelta vale si es exactamente una de AETHER_GOOGLE_RETURN_URLS o la frontend_url de una
+     * aplicación del catálogo no desactivada. La barra final no cuenta; un prefijo o un subcamino, sí.
+     */
+    public static function isAllowedReturnUrl(string $url): bool
+    {
+        $normalized = CatalogFrontends::normalize($url);
+        foreach (self::allowedReturnUrls() as $allowed) {
+            if ($url === $allowed || ($normalized !== null && $normalized === CatalogFrontends::normalize($allowed))) {
+                return true;
+            }
+        }
+
+        return $normalized !== null && in_array($normalized, CatalogFrontends::urls(), true);
     }
 
     private function returnToFrontend(string $google, ?string $action = null, ?string $code = null): RedirectResponse
