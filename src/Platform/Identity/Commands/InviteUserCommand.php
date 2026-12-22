@@ -4,6 +4,7 @@ namespace Platform\Identity\Commands;
 
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Validator;
+use Platform\Applications\Models\Application;
 use Platform\Identity\Actions\CreateInvitation;
 
 class InviteUserCommand extends Command
@@ -15,7 +16,8 @@ class InviteUserCommand extends Command
      */
     protected $signature = 'aether:invite 
                             {email : El correo electrónico a invitar} 
-                            {--days= : Días hasta la expiración de la invitación (por defecto 7)}';
+                            {--days= : Días hasta la expiración de la invitación (por defecto 7)}
+                            {--app=* : Clave de una aplicación que se concede al aceptarla (repetible)}';
 
     /**
      * Descripción del comando.
@@ -40,10 +42,21 @@ class InviteUserCommand extends Command
             return self::FAILURE;
         }
 
+        $keys = array_values(array_unique(array_map('strval', (array) $this->option('app'))));
+        $applications = Application::whereIn('key', $keys)->pluck('id', 'key');
+        $unknown = array_diff($keys, $applications->keys()->all());
+
+        if ($unknown !== []) {
+            $this->error('Aplicaciones desconocidas: '.implode(', ', $unknown).'.');
+
+            return self::FAILURE;
+        }
+
         $result = $createInvitation->execute(
             email: $email,
             invitedByUserId: null,
-            expirationDays: $days
+            expirationDays: $days,
+            applicationIds: $applications->values()->all(),
         );
 
         $invitation = $result['invitation'];

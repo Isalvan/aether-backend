@@ -58,11 +58,13 @@ Aplican middleware `web` y `throttle:auth`.
       - `intent=login`:
         - Identidad (`sub`) ya vinculada a una cuenta `active`: inicia sesión (rota la sesión, almacena `session_version`, actualiza `last_login_at` y `last_used_at` en `user_identities`) y redirige con `?google=ok&action=login`.
         - Cuenta vinculada no activa (`disabled` o `deleted`): redirige con `?google=error&code=not_allowed`.
-        - Identidad no vinculada: redirige con `?google=error&code=not_allowed` (mismo código genérico que el caso anterior: no permite saber si existe una cuenta con ese correo). **Nunca se vincula automáticamente por coincidencia de correo.**
+        - Identidad no vinculada y existe una invitación pendiente (no aceptada, no revocada, no caducada) para el correo verificado de Google, sin cuenta no eliminada con ese correo: crea la cuenta como en `intent=register` sin necesidad de token, acepta esa invitación, concede y activa sus aplicaciones y redirige con `?google=ok&action=registered`. Así el administrador solo tiene que invitar el correo (desde 2026-12-22).
+        - Identidad no vinculada sin invitación pendiente: redirige con `?google=error&code=not_allowed` (mismo código genérico que el caso anterior: no permite saber si existe una cuenta con ese correo). **Nunca se vincula automáticamente por coincidencia de correo** a una cuenta existente.
       - `intent=register`:
         - Exige invitación válida y no expirada para el correo de Google (misma validación que el registro con contraseña).
         - Si es válida y el correo no está en uso por una cuenta no eliminada: crea la cuenta con estado `active`, rol `user`, sin contraseña (`password = null`), `email_verified_at` fijado, crea la identidad en `user_identities` y consume la invitación en una sola transacción atómica; inicia sesión (rota sesión, guarda `session_version` y `last_login_at`), audita `identity.user.registered_with_google` (actor y objetivo = usuario, sin correo ni `sub` en metadatos) y redirige con `?google=ok&action=registered`.
         - Si la invitación no es válida, ha expirado, ya fue consumida o el correo ya pertenece a una cuenta no eliminada: redirige con `?google=error&code=not_allowed`.
+        - Al aceptar cualquier invitación (contraseña o Google) se conceden y activan las aplicaciones guardadas en ella (`applications`).
       - `intent=link`:
         - Con sesión iniciada: vincula la identidad a la cuenta actual registrando `linked_at` y `provider_email`, audita `identity.google.linked` (actor y objetivo = usuario, sin correo ni `sub` en metadatos) y redirige con `?google=ok&action=linked`. No exige que los correos coincidan.
         - Si la identidad de Google ya pertenece a otra cuenta o la cuenta actual ya tiene otra identidad de Google vinculada: redirige con `?google=error&code=already_linked`.
@@ -505,6 +507,12 @@ Parámetros comunes de consulta en query string:
   - Respuesta HTTP 200 OK: `{ "user": { ... } }`.
   - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 409 (cuenta eliminada o último administrador), HTTP 419, HTTP 422, HTTP 429.
 
+- `POST /api/v1/admin/users`: creación directa de una cuenta con contraseña, sin invitación.
+  - Cuerpo JSON: `{ "name": "...", "email": "...", "password": "...", "applications": ["flowt"] }` (`password` mínimo 12 caracteres y sin byte nulo; `applications` opcional, claves del catálogo que se conceden y activan).
+  - Comportamiento: crea la cuenta `active` con rol `user`, revoca invitaciones pendientes de ese correo, audita `identity.user.created_by_admin` y emite `platform.user.registered`.
+  - Respuesta HTTP 201 Created: `{ "user": { ... } }`.
+  - Errores: HTTP 401, HTTP 403, HTTP 409 (correo en uso por una cuenta no eliminada), HTTP 419, HTTP 422, HTTP 429.
+
 - `DELETE /api/v1/admin/users/{user}`: borrado lógico (`soft delete`) de la cuenta.
   - Parámetros de ruta: `user` (UUID).
   - Comportamiento: Marca `status = "deleted"`, asigna `deleted_at`, incrementa `session_version` e invalida sesiones activas. Si la cuenta ya estaba eliminada, la operación es idempotente (HTTP 204). Si se intenta eliminar al último administrador activo, responde HTTP 409.
@@ -521,11 +529,11 @@ Parámetros comunes de consulta en query string:
 
 - `GET /api/v1/admin/invitations`: listado paginado de invitaciones en orden descendente de creación e identificador.
   - Parámetros de consulta: `state` (`pending`, `accepted`, `revoked`, `expired`; estado derivado con precedencia `accepted > revoked > expired > pending`), `search` (subcadena literal del correo, máximo 255 caracteres), `per_page`, `page`.
-  - Respuesta HTTP 200 OK: `{ "data": [ { "id": "uuid", "email": "...", "state": "pending|accepted|revoked|expired", "invited_by_user_id": "uuid|null", "accepted_by_user_id": "uuid|null", "expires_at": "ISO 8601", "accepted_at": "ISO 8601|null", "revoked_at": "ISO 8601|null", "created_at": "ISO 8601" } ], "meta": { ... } }`.
+  - Respuesta HTTP 200 OK: `{ "data": [ { "id": "uuid", "email": "...", "state": "pending|accepted|revoked|expired", "invited_by_user_id": "uuid|null", "accepted_by_user_id": "uuid|null", "expires_at": "ISO 8601", "accepted_at": "ISO 8601|null", "revoked_at": "ISO 8601|null", "created_at": "ISO 8601", "applications": ["flowt"] } ], "meta": { ... } }`.
   - Errores: HTTP 401, HTTP 403, HTTP 422, HTTP 429.
 
 - `POST /api/v1/admin/invitations`: creación de una nueva invitación.
-  - Cuerpo JSON: `{ "email": "correo@ejemplo.com", "expires_in_days": 7 }` (`email` obligatorio, formato email válido, máx. 255; `expires_in_days` opcional entre 1 y 30, valor por defecto: 7).
+  - Cuerpo JSON: `{ "email": "correo@ejemplo.com", "expires_in_days": 7, "applications": ["flowt", "zenith"] }` (`email` obligatorio, formato email válido, máx. 255; `expires_in_days` opcional entre 1 y 30, valor por defecto: 7; `applications` opcional, claves del catálogo que se conceden y activan al aceptarla). Con la invitación creada, esa persona ya puede entrar con Google con ese correo sin usar el token.
   - Comportamiento: Genera la invitación y devuelve el token en claro de 64 caracteres **una sola vez** en la respuesta. En base de datos se almacena únicamente el hash SHA-256. Revoca de forma automática cualquier invitación pendiente previa para el mismo correo (`reason: superseded`). Si ya existe una cuenta con ese correo o se produce un conflicto concurrente, responde HTTP 409.
   - Respuesta HTTP 201 Created: `{ "invitation": { ... }, "token": "..." }`.
   - Errores: HTTP 401, HTTP 403, HTTP 409 (cuenta ya existente o conflicto concurrente), HTTP 419, HTTP 422, HTTP 429.
