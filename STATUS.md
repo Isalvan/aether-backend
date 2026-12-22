@@ -15,7 +15,7 @@ En `main` están integradas las fases 0 a 8 (Platform, Flowt y Zenith), la 7.5 d
 | Modularidad | Autoload Platform/Flowt/Zenith y PlatformServiceProvider | Estructura inicial |
 | Salud | HealthCheckController (`/api/v1/health`), `/up` y Swagger UI (`/api/documentation`) | Responden 200; PostgreSQL, Redis y RabbitMQ en ok |
 | Usuarios | User y migración users | UUIDv7, correo normalizado, rol, estados, soft delete, índice único parcial para cuentas no eliminadas; restauración en disabled e invalidación por session_version |
-| Invitaciones | 5 acciones, modelo, migración, comando `aether:invite` y API admin | Integrado con registro HTTP y administración |
+| Invitaciones | 5 acciones, modelo, migración, comando `aether:invite` (`--app`) y API admin; desde 2026-12-22 una invitación pendiente basta para entrar con Google (sin token) y concede sus aplicaciones; `POST /admin/users` crea cuentas con contraseña | Integrado con registro HTTP y administración; `tests/Feature/Admin/DirectAccessTest.php` |
 | Administración | Endpoints `/api/v1/admin/*`, gate `platform.admin`, protección del último admin y comandos Artisan | Verificado en Docker y descrito en OpenAPI |
 | Auditoría | Tabla `audit_entries` y acciones de auditoría en `Platform\Audit` | Inmutable, transaccional, metadatos sanitizados, actor nulo para consola |
 | Aplicaciones | Módulo `Platform/Applications`, 11 endpoints, regla de acceso única (`ApplicationAccess`) y middleware `app.access` | Verificado en pruebas y en navegador |

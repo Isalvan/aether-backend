@@ -16,14 +16,15 @@ class CreateInvitation
     /**
      * Crea una nueva invitación revocando previamente cualquier invitación pendiente anterior para el mismo e-mail.
      *
+     * @param  list<string>  $applicationIds  aplicaciones a las que se concede acceso al aceptarla
      * @return array{invitation: Invitation, token: string}
      */
-    public function execute(string $email, ?string $invitedByUserId = null, ?int $expirationDays = null, ?User $actor = null, ?string $ipAddress = null): array
+    public function execute(string $email, ?string $invitedByUserId = null, ?int $expirationDays = null, ?User $actor = null, ?string $ipAddress = null, array $applicationIds = []): array
     {
         $normalizedEmail = strtolower(trim($email));
         $expirationDays ??= (int) config('platform.invitations.ttl_days', 7);
 
-        return DB::transaction(function () use ($normalizedEmail, $invitedByUserId, $expirationDays, $actor, $ipAddress) {
+        return DB::transaction(function () use ($normalizedEmail, $invitedByUserId, $expirationDays, $actor, $ipAddress, $applicationIds) {
             $audit = app(RecordAuditEntry::class);
 
             // El índice parcial incluye también las caducadas sin consumir ni revocar.
@@ -45,9 +46,10 @@ class CreateInvitation
                 'token_hash' => $tokenData['hash'],
                 'invited_by_user_id' => $invitedByUserId,
                 'expires_at' => now()->addDays($expirationDays),
+                'application_ids' => array_values(array_unique($applicationIds)),
             ]);
 
-            $audit->execute('identity.invitation.created', $actor, $invitation, ['expires_in_days' => $expirationDays], ipAddress: $ipAddress);
+            $audit->execute('identity.invitation.created', $actor, $invitation, ['expires_in_days' => $expirationDays] + ($invitation->application_ids === [] ? [] : ['application_count' => count($invitation->application_ids)]), ipAddress: $ipAddress);
 
             return [
                 'invitation' => $invitation,

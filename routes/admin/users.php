@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Route;
 use Platform\Identity\Http\Controllers\Admin\UserController;
 
 Route::get('/users', [UserController::class, 'index']);
+Route::post('/users', [UserController::class, 'store']);
 Route::get('/users/{user}', [UserController::class, 'show'])->whereUuid('user')->withTrashed();
 Route::patch('/users/{user}/status', [UserController::class, 'status'])->whereUuid('user')->withTrashed();
 Route::patch('/users/{user}/role', [UserController::class, 'role'])->whereUuid('user')->withTrashed();
