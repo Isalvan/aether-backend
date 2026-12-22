@@ -6,11 +6,13 @@ la llave de despliegue solo puede ejecutar `/opt/aether/vps/deploy-hook`.
 | Qué | Cuándo | Cómo |
 | --- | --- | --- |
 | Backend (`api.aetherhub.es`) | push a `main` con la CI en verde | `.github/workflows/deploy.yml` construye las imágenes → `deploy-hook backend <sha>` (código + `docker save`) → `deploy-backend` |
-| Flowt, Zenith, Hub | push a la rama `vps` de cada repo | `site-workflow.yml` (copiado en esa rama) → `deploy-hook site <sitio> <sha>` → `deploy-site` |
+| Flowt, Zenith, Hub | push a `main` de cada repo (con `VPS_DEPLOY_ENABLED=true`) o *Run workflow* | `.github/workflows/deploy-vps.yml` de ese repo → `deploy-hook site <sitio> <sha>` → `deploy-site` |
 
-Los fronts se publican desde la rama `vps` porque sus cambios del backend viven en
-ramas que nunca se fusionan a `main` (las apps de Firebase siguen saliendo de `main`).
-Para publicar una rama de trabajo: fusionarla en `vps` y hacer push.
+Desde el 22-12-2026, `main` de flowt, zenith-fit y aether es la versión del VPS; la de
+Firebase vive en la rama `firebase` de cada repo y se despliega desde allí. Los fronts usan
+su propia llave (`github-actions-fronts`, con la misma restricción a `deploy-hook` en
+`authorized_keys`), distinta de la del backend, y los secretos `VPS_*` en su entorno
+`production`.
 
 ## Backend: qué hace cada despliegue
 
