@@ -36,6 +36,8 @@ En `main` están integradas las fases 0 a 8 (Platform, Flowt y Zenith), la 7.5 d
 | API | Health, /up, Swagger UI, acceso (`/register`, `/login`, `/me`, `/logout`) y administración (`/api/v1/admin/*`) | Implementados y descritos en OpenAPI desde atributos PHP |
 | Sesiones | `session_version`, middleware `account.session`, acciones y comandos `aether:user:disable` / `aether:user:enable` / `aether:admin:grant` / `aether:admin:revoke` | Verificado en pruebas y en navegador |
 
+2026-12-23: [cuadro del Hub](docs/ecosistema/cuadro-del-hub.md) implementado para Flowt y Zenith (`hub_card_url` en `GET /api/v1/applications` y `GET /api/v1/{flowt,zenith}/hub-card`, con el dibujo en `public/hub/`). Verificado con Pest en local (`HubCard*Test.php`); sin desplegar ni probar contra el Hub.
+
 ## Pendiente
 
 - **Integración (2026-10-15)**: los stacks de Flowt (7.1 a 7.4, 7.2, API del frontend y tiempo real), Zenith (8.1 a 8.4) y la 9.1, y las pruebas en paralelo, están fusionados en `main`. Las entregas de abajo marcadas como "pendiente de revisión" quedan integradas.

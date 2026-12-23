@@ -37,7 +37,7 @@ it('lists only available applications in name order with the exact public fields
     $response = $this->getJson('/api/v1/applications')->assertOk()->assertJsonCount(2, 'data')
         ->assertJsonPath('data.0.key', $development->key)->assertJsonPath('data.1.key', $everyone->key);
     expect(array_keys($response->json('data.0')))->toBe([
-        'key', 'name', 'description', 'icon_url', 'frontend_url', 'version', 'is_mandatory', 'activated', 'activated_at', 'public_config',
+        'key', 'name', 'description', 'icon_url', 'frontend_url', 'version', 'is_mandatory', 'activated', 'activated_at', 'public_config', 'hub_card_url',
     ])->and(json_decode($response->getContent())->data[0]->public_config)->toBeInstanceOf(stdClass::class);
 });
 
