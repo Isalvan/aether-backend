@@ -44,6 +44,7 @@ Todo es opcional menos `version`. Las URL relativas se resuelven contra la del p
 | Campo | Qué es |
 | --- | --- |
 | `look.background` | Uno o dos colores `#rrggbb`. Con dos, degradado. |
+| `look.floor` | Color de una franja de suelo en la parte de abajo. |
 | `look.ink`, `look.button`, `look.button_ink` | Colores del texto y del botón. Contraste mínimo de 4,5. |
 | `look.title_font` | `plain` (por defecto), `condensed` o `pixel`. |
 | `look.size` | Tamaño preferido: `wide` (dos columnas), `tall` (dos filas) o `normal`. El Hub lo ajusta para no dejar huecos. |

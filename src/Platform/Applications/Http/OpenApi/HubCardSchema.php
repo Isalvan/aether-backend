@@ -14,6 +14,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'version', type: 'integer', enum: [1]),
         new OA\Property(property: 'look', type: 'object', properties: [
             new OA\Property(property: 'background', type: 'array', minItems: 1, maxItems: 2, items: new OA\Items(type: 'string', pattern: '^#[0-9a-f]{6}$')),
+            new OA\Property(property: 'floor', type: 'string', pattern: '^#[0-9a-f]{6}$'),
             new OA\Property(property: 'ink', type: 'string', pattern: '^#[0-9a-f]{6}$'),
             new OA\Property(property: 'button', type: 'string', pattern: '^#[0-9a-f]{6}$'),
             new OA\Property(property: 'button_ink', type: 'string', pattern: '^#[0-9a-f]{6}$'),
