@@ -71,3 +71,5 @@ El cuadro es solo de lectura y no incluye identificadores internos.
 | Flowt | Un cobro en los próximos 7 días | El más próximo, con su día y su importe. |
 | Percha | Hay prendas marcadas para hoy | «Hoy llevas», sus nombres y sus fotos, de arriba abajo, y «Cambiar». |
 | Percha | No hay ninguna | «¿Qué te pones hoy?» y «Elegir». |
+| Radar | Hay algo que comprar hoy | «Para comprar hoy», el producto, su precio y hasta 3 más. |
+| Radar | No hay nada | «Nada que comprar hoy» y cuántos productos vigila. |
