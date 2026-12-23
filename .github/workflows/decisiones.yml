@@ -1,0 +1,28 @@
+name: Decisiones
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: decisiones-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  apuntadas:
+    name: Decisiones apuntadas
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Buscar la línea «Decisiones:»
+        env:
+          CUERPO: ${{ github.event.pull_request.body }}
+        run: |
+          if printf '%s\n' "$CUERPO" | grep -qiP '^[\s>*_-]*decisiones[*_]*:[*_\s]*[^\s*_]'; then
+            exit 0
+          fi
+          echo '::error::Falta la línea «Decisiones:» en la descripción. Escribe lo que se ha decidido, o «Decisiones: ninguna».'
+          exit 1

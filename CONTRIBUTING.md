@@ -2,6 +2,8 @@
 
 ## Método de trabajo por fases (acordado el 2026-10-12)
 
+> Las fases terminaron. Desde el 2026-11-28 se trabaja con una rama por PR, sin esperar a la siguiente fase; ver «Lo vigente» en [AGENTS.md](AGENTS.md). Se conserva el formato de entrega.
+
 - Se avanza una fase cada vez; no se inicia la siguiente sin el visto bueno explícito del propietario.
 - Cada fase tiene su issue asociada, su rama de trabajo `<tipo>/<issue>/<descripcion_corta>` y termina en un Pull Request hacia `main`.
 - El PR de una fase se fusiona al comenzar la siguiente; la nueva rama parte siempre de `main` actualizado (`git pull`).
