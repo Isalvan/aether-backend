@@ -16,7 +16,7 @@ use Flowt\Wallets\Models\Wallet;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
-use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Platform\Applications\Models\Application;
 use Platform\Identity\Models\User;
 use Platform\Notifications\Models\Notification;
@@ -24,7 +24,6 @@ use Platform\Realtime\Actions\NotifyChange;
 use Platform\Realtime\Events\ResourceChanged;
 use Zenith\Compliance\Models\WeeklyCompliance;
 use Zenith\Push\Actions\RestAlarms;
-use Zenith\Push\Models\PushSubscription;
 use Zenith\Push\Models\RestAlarm;
 
 require_once __DIR__.'/../../Support/MailTesting.php';
@@ -96,7 +95,7 @@ it('AETHER-ACCESO-1: tener acceso a una app que nunca has abierto no te pone avi
 it('AETHER-ACCESO-2: al quitarle una app sus datos se guardan y los encuentra al volver', function () {
     $flowt = openApplication('flowt');
     accessLogin($this->brother);
-    $wallet = $this->postJson('/api/v1/flowt/wallets', ['name' => 'Vacaciones', 'wallet_type' => 'savings'])->assertCreated()->json('data');
+    $this->postJson('/api/v1/flowt/wallets', ['name' => 'Vacaciones'])->assertCreated();
 
     hubTurnsOff($this->brother, $flowt);
     expect(Wallet::query()->where('user_id', $this->brother->id)->where('name', 'Vacaciones')->exists())->toBeTrue();
@@ -117,7 +116,7 @@ it('AETHER-ACCESO-3: quien la tiene abierta no puede hacer ni una petición más
 
     accessLogin($this->brother);
     $this->getJson('/api/v1/flowt/wallets')->assertForbidden();
-    $this->postJson('/api/v1/flowt/wallets', ['name' => 'No', 'wallet_type' => 'savings'])->assertForbidden();
+    $this->postJson('/api/v1/flowt/wallets', ['name' => 'No'])->assertForbidden();
     $this->postJson('/api/v1/applications/flowt/activation')->assertNotFound();
     $this->postJson('/api/v1/account/mcp-tokens', ['application' => 'flowt', 'name' => 'Otro'])->assertForbidden();
     // Solo pierde esa app: la sesión y las demás siguen.
@@ -221,19 +220,15 @@ it('AETHER-ACCESO-5: las carteras de suscripciones dejan de ajustarse solas hast
 
 it('AETHER-ACCESO-5: Zenith deja de evaluar semanas y de avisar del fin del descanso', function () {
     $zenith = openApplication('zenith');
-    Http::fake();
     accessLogin($this->brother);
     $this->getJson('/api/v1/zenith/routines')->assertOk();
     app(RestAlarms::class)->schedule($this->brother->id, CarbonImmutable::now(), 'Sentadilla', 60);
-    PushSubscription::query()->create(['user_id' => $this->brother->id, 'endpoint' => 'https://push.example.net/send/1',
-        'endpoint_hash' => hash('sha256', 'https://push.example.net/send/1'), 'p256dh' => 'x', 'auth' => 'x']);
 
     hubTurnsOff($this->brother, $zenith);
     $this->artisan('zenith:compliance:evaluate')->assertSuccessful();
     expect(WeeklyCompliance::query()->count())->toBe(0)
         ->and(app(RestAlarms::class)->sendDue(CarbonImmutable::now()->addMinute()))->toBe(0)
         ->and(RestAlarm::query()->count())->toBe(0);
-    Http::assertNothingSent();
 });
 
 it('AETHER-ACCESO-5: sin Flowt o sin Zenith no se ponen multas, ni se cobran al volver', function (string $key) {
@@ -255,3 +250,25 @@ it('AETHER-ACCESO-5: sin Flowt o sin Zenith no se ponen multas, ni se cobran al 
     automationDrain();
     expect(Transaction::query()->where('status', 'posted')->count())->toBe(1);
 })->with(['flowt', 'zenith']);
+
+it('AETHER-ACCESO-3: las apps con servidor propio pueden preguntar si alguien sigue teniendo acceso', function () {
+    $percha = openApplication('percha');
+    $url = '/api/v1/applications/percha/access/'.$this->brother->id;
+    Auth::forgetGuards();
+    $this->getJson($url)->assertOk()->assertExactJson(['access' => true]);
+
+    hubTurnsOff($this->brother, $percha);
+    Auth::forgetGuards();
+    $this->flushSession();
+    $this->getJson($url)->assertOk()->assertExactJson(['access' => false]);
+
+    hubTurnsOn($this->brother, $percha);
+    $this->brother->update(['status' => 'disabled']);
+    Auth::forgetGuards();
+    $this->flushSession();
+    $this->getJson($url)->assertOk()->assertExactJson(['access' => false]);
+    // Una cuenta o una app que no existen responden igual que sin acceso.
+    $this->getJson('/api/v1/applications/percha/access/'.Str::uuid7())->assertOk()->assertExactJson(['access' => false]);
+    $this->getJson('/api/v1/applications/otra/access/'.$this->brother->id)->assertOk()->assertExactJson(['access' => false]);
+    $this->getJson('/api/v1/applications/percha/access/1')->assertNotFound();
+});

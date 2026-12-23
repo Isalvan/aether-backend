@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
+use Platform\Applications\Http\Controllers\AccountAccessController;
 use Platform\Applications\Http\Controllers\ApplicationImageController;
 use Platform\Identity\Http\Controllers\AuthController;
 
@@ -34,6 +35,13 @@ Route::get('v1/applications/{key}/images/{kind}', [ApplicationImageController::c
     ->middleware('throttle:public-media')
     ->where('key', '[a-z][a-z0-9-]{1,31}')
     ->whereIn('kind', ['icon', 'background']);
+
+// Consulta de las aplicaciones con servidor propio (Percha, Radar): sin sesión ni cookies, responde solo sí o no.
+Route::get('v1/applications/{key}/access/{userId}', AccountAccessController::class)
+    ->withoutMiddleware([EnsureFrontendRequestsAreStateful::class])
+    ->middleware('throttle:6000,1')
+    ->where('key', '[a-z][a-z0-9-]{1,31}')
+    ->whereUuid('userId');
 
 // Aplicaciones del usuario autenticado.
 Route::prefix('v1/applications')

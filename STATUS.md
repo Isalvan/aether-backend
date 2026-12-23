@@ -66,6 +66,10 @@ En `main` están integradas las fases 0 a 8 (Platform, Flowt y Zenith), la 7.5 d
 
 ## Verificaciones
 
+### Una cuenta entra en todas las apps salvo en las que se le quiten (2026-12-23)
+
+Quitar el acceso a una persona no hacía nada si la aplicación estaba abierta a todas. Ahora `DELETE /admin/applications/{app}/users/{user}` la bloquea (`user_applications.blocked_at`) y `PUT` la devuelve; las abiertas no necesitan activarse y las nuevas nacen abiertas. El bloqueo se comprueba en cada petición (sesión, MCP y widget), avisa por WebSocket (`access`) y para correos, suscripciones, cumplimiento, recordatorios y multas nuevas sin borrar nada. Los reembolsos de multas ya cobradas sí se procesan. Pruebas: `tests/Feature/Applications/AccountAccessTest.php` (reglas AETHER-ACCESO-1 a 5).
+
 ### Frontends del catálogo en Google y CORS (2026-12-22)
 
 Al publicar Percha, el login con Google volvía a Flowt porque su URL no estaba en `AETHER_GOOGLE_RETURN_URLS`. Ahora la `frontend_url` de cada aplicación del catálogo no desactivada vale como URL de vuelta (salvo la barra final) y su origen entra en CORS (`Platform\Applications\CatalogFrontends`, middleware `AllowCatalogFrontendsCors`). Las listas del `.env` siguen funcionando. Pruebas: `tests/Feature/Auth/GoogleAuthTest.php` y `tests/Feature/Applications/CatalogFrontendsCorsTest.php`, pasadas en CI.

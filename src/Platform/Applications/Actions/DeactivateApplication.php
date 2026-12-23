@@ -21,6 +21,10 @@ class DeactivateApplication
                 throw new ConflictHttpException('No se puede desactivar una aplicación obligatoria.');
             }
 
+            if ($this->access->activatesByItself($application)) {
+                throw new ConflictHttpException('Esta aplicación está abierta a todas las cuentas y no se puede desactivar.');
+            }
+
             $assignment = $this->access->assignment($user, $application);
             if ($assignment?->activated_at !== null) {
                 $assignment->activated_at = null;
