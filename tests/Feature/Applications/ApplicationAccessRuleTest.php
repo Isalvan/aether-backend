@@ -51,7 +51,8 @@ it('evaluates every combination consistently for a model and a catalog query', f
     ]);
     $available = ($status === 'active' && ($availability === 'everyone' || $granted))
         || ($status === 'development' && $granted);
-    $expectedActivated = $activated || ($mandatory && $available);
+    // Las abiertas a todas las cuentas no necesitan activarse (AETHER-ACCESO-1).
+    $expectedActivated = $activated || (($mandatory || $availability === 'everyone') && $available);
     $access = app(ApplicationAccess::class);
 
     expect($access->state($user, $application))->toBe([

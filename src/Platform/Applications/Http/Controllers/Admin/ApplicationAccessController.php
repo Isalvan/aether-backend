@@ -61,8 +61,8 @@ class ApplicationAccessController
 
     #[OA\Put(
         path: '/api/v1/admin/applications/{application}/users/{user}',
-        summary: 'Conceder acceso explícito',
-        description: 'Idempotente. No activa la aplicación. No permite conceder acceso a cuentas eliminadas.',
+        summary: 'Dar o devolver una aplicación',
+        description: 'Idempotente. Levanta el bloqueo si se la habían quitado. No permite conceder acceso a cuentas eliminadas.',
         operationId: 'adminApplicationUsersGrant',
         tags: ['Admin · Aplicaciones'],
         security: [['sessionCookie' => []]],
@@ -96,8 +96,8 @@ class ApplicationAccessController
 
     #[OA\Delete(
         path: '/api/v1/admin/applications/{application}/users/{user}',
-        summary: 'Retirar una concesión explícita',
-        description: 'Idempotente. Conserva la fila y la activación; anula granted_at y granted_by_user_id.',
+        summary: 'Quitar una aplicación a una cuenta',
+        description: 'Idempotente. Bloquea la aplicación aunque esté abierta a todas las cuentas: rechaza sus peticiones desde ese momento, desaparece de su catálogo y se para lo automático. Conserva datos, activación y tokens. Avisa por WebSocket con el recurso access.',
         operationId: 'adminApplicationUsersRevoke',
         tags: ['Admin · Aplicaciones'],
         security: [['sessionCookie' => []]],
@@ -106,7 +106,7 @@ class ApplicationAccessController
             new OA\Parameter(name: 'user', in: 'path', required: true, description: 'UUID del recurso', schema: new OA\Schema(type: 'string', format: 'uuid')),
         ],
         responses: [
-            new OA\Response(response: 204, description: 'Concesión retirada'),
+            new OA\Response(response: 204, description: 'Aplicación quitada'),
             new OA\Response(response: 401, description: 'Sin sesión válida o cuenta no activa', content: new OA\JsonContent(ref: '#/components/schemas/MessageResponse')),
             new OA\Response(response: 403, description: 'Se requiere el permiso global de administración', content: new OA\JsonContent(ref: '#/components/schemas/MessageResponse')),
             new OA\Response(response: 404, description: 'Recurso inexistente, no disponible o UUID no válido', content: new OA\JsonContent(ref: '#/components/schemas/MessageResponse')),

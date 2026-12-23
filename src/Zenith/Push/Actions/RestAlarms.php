@@ -4,13 +4,14 @@ namespace Zenith\Push\Actions;
 
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Platform\Applications\ApplicationAccess;
 use Throwable;
 use Zenith\Push\Models\RestAlarm;
 
 /** Aviso de fin de descanso: uno pendiente por cuenta; programar otro sustituye al anterior. */
 class RestAlarms
 {
-    public function __construct(private SendToDevices $send) {}
+    public function __construct(private SendToDevices $send, private ApplicationAccess $access) {}
 
     public function schedule(string $userId, CarbonImmutable $fireAt, string $exerciseName, int $targetSeconds): RestAlarm
     {
@@ -42,6 +43,10 @@ class RestAlarms
         $due = DB::select('DELETE FROM zenith_rest_alarms WHERE user_id IN (SELECT user_id FROM zenith_rest_alarms WHERE fire_at <= ? ORDER BY fire_at LIMIT 100 FOR UPDATE SKIP LOCKED) RETURNING user_id, exercise_name, target_seconds',
             [$now->utc()->format('Y-m-d H:i:s.u')]);
         foreach ($due as $alarm) {
+            // Caducan en segundos: a quien le han quitado Zenith se le descartan.
+            if ($this->access->isBlocked((string) $alarm->user_id, (string) config('zenith.application_key'))) {
+                continue;
+            }
             try {
                 $this->send->execute((string) $alarm->user_id, self::payload((string) $alarm->exercise_name, (int) $alarm->target_seconds));
                 $sent++;

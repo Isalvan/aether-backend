@@ -37,7 +37,7 @@ class EvaluateComplianceCommand extends Command
         $count = 0;
         foreach ($query->lazyById(100) as $user) {
             $application = $access->availableFor($user)->where('key', config('zenith.application_key'))->first();
-            if ($application === null || ! $access->hasAccess($user, $application)) {
+            if ($application === null || ! $access->isInUse($user, $application)) {
                 continue;
             }
             $evaluate->execute($user->id, $weeks);

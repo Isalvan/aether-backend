@@ -191,17 +191,21 @@ Endpoints para modificación de contraseñas, revocación de sesiones concurrent
   - Respuesta: HTTP 204 No Content.
   - Errores: HTTP 419 (CSRF), HTTP 422 (error de validación estándar de Laravel o byte nulo), HTTP 429.
 
+### Acceso de una cuenta para aplicaciones con servidor propio
+
+- `GET /api/v1/applications/{key}/access/{userId}` responde `{ "access": true|false }`, sin sesión ni cookies. Lo llama el servidor de una aplicación que no vive en este backend (Percha, Radar) antes de atender una petición y antes de hacer algo solo para esa persona. Es `false` si se la han quitado, la cuenta no está activa, o la cuenta o la aplicación no existen. No da el motivo ni datos de la cuenta. Límite: 6000 por minuto e IP.
+
 ### Aplicaciones para el usuario autenticado (`/api/v1/applications`)
 
 Endpoints que permiten al usuario autenticado consultar el catálogo de aplicaciones disponibles y gestionar su activación personal ("instalación"). Aplican los middleware `web`, `account.session`, `auth:sanctum` y `throttle:session` (120 peticiones por minuto por cuenta).
 
 #### Reglas de disponibilidad, activación y acceso
 
-- **Disponible para un usuario**: Una aplicación está disponible si su estado es `status = active` y (su disponibilidad es `availability = everyone` o el usuario cuenta con concesión administrativa explícita en `user_applications`), o bien si `status = development` y el usuario cuenta con concesión administrativa explícita. Si `status = disabled`, la aplicación no está disponible para ningún usuario.
-- **Activada**: Una aplicación está activada si el usuario tiene una fila con `activated_at` no nulo en `user_applications`, o bien si la aplicación es obligatoria (`is_mandatory = true`) y está disponible para el usuario (activación implícita, sin necesidad de fila previa).
+- **Disponible para un usuario**: Una aplicación está disponible si su estado es `status = active` y (su disponibilidad es `availability = everyone` o el usuario cuenta con concesión administrativa explícita en `user_applications`), o bien si `status = development` y el usuario cuenta con concesión administrativa explícita. Si `status = disabled`, la aplicación no está disponible para ningún usuario. Por encima de todo, si el administrador se la ha quitado (`blocked_at` no nulo) no está disponible.
+- **Activada**: Una aplicación está activada si el usuario tiene una fila con `activated_at` no nulo en `user_applications`, o bien si la aplicación es obligatoria (`is_mandatory = true`) y está disponible para el usuario (activación implícita, sin necesidad de fila previa). Lo mismo ocurre con las abiertas a todas las cuentas (`availability = everyone`): se entra sin activarlas, y `activated_at` guarda la primera vez que se usaron.
 - **Con acceso**: Una aplicación cuenta con acceso efectivo para un usuario cuando está simultáneamente disponible y activada.
 - **Conservación de datos**: Desactivar una aplicación o retirar una concesión nunca elimina datos de negocio ni borra filas en `user_applications`: se anula la fecha correspondiente (`activated_at = null` o `granted_at = null`) y la fila se conserva.
-- **Aplicaciones obligatorias**: Una aplicación con `is_mandatory = true` no se puede desactivar (responde HTTP 409 Conflict).
+- **Aplicaciones obligatorias**: Una aplicación con `is_mandatory = true` no se puede desactivar (responde HTTP 409 Conflict), ni tampoco una abierta a todas las cuentas.
 - **Indiferenciabilidad y aislamiento**: Un usuario no puede ver, activar ni desactivar una aplicación que no tiene disponible: cualquier intento responde HTTP 404 Not Found, exactamente igual que si la aplicación no existiera en la plataforma.
 - **Límites de administración**: Ser administrador no concede acceso a las aplicaciones; un administrador las consume bajo las mismas reglas que cualquier otro usuario.
 
@@ -449,6 +453,7 @@ Aviso mínimo emitido por el backend a través del canal privado `users.{id}` cu
     - En Zenith: el primer segmento de la ruta tras `/api/v1/zenith/` con guiones bajos (`"workouts"`, `"routines"`, `"exercises"`, `"plan"`, `"plan_templates"`, `"body_weight"`, `"streak_protections"`, `"settings"`, `"achievements"`…). Se emite tras cada escritura correcta (`POST`, `PUT`, `PATCH`, `DELETE` con respuesta 2xx), con `action` `"created"` (POST), `"updated"` (PUT/PATCH) o `"deleted"`, e `ids` con el UUID de la ruta si lo hay (`/workouts/{id}/complete` → `[id]`; `/routines` → `[]`). Los efectos colaterales (racha, marcas, cumplimiento) no se avisan aparte: el cliente vuelve a leer lo que depende del recurso.
     - En Platform: `"notifications"`.
     - En importaciones completas: `"*"`.
+    - En cualquier aplicación del catálogo: `"access"`, con acción `"revoked"` o `"granted"` e `ids` vacío, cuando el administrador se la quita o devuelve a la cuenta. La pantalla abierta debe cerrarse o volver a comprobar el acceso.
   - `action`: mutación producida (`"created"`, `"updated"`, `"deleted"`, `"voided"`, `"imported"`).
   - `ids`: array de identificadores UUID de los recursos afectados (vacío `[]` cuando `resource: "*"`).
 - **Reglas de emisión y efectos colaterales**:
@@ -599,7 +604,7 @@ Endpoints administrativos para gestionar el catálogo central de aplicaciones y 
     - `frontend_url`: URL nullable opcional.
     - `version`: cadena nullable opcional (máx. 32 caracteres).
     - `status`: cadena opcional (`active`, `development`, `disabled`; por defecto `development`).
-    - `availability`: cadena opcional (`everyone`, `restricted`; por defecto `restricted`).
+    - `availability`: cadena opcional (`everyone`, `restricted`; por defecto `everyone`).
     - `is_mandatory`: booleano opcional (por defecto `false`).
     - `public_config`: objeto JSON opcional (por defecto `{}`).
   - Comportamiento: Valida la unicidad de `key`. Si la clave ya está registrada en otra aplicación, responde HTTP 422 con error en el campo `key`.
@@ -634,7 +639,8 @@ Endpoints administrativos para gestionar el catálogo central de aplicaciones y 
           },
           "granted_at": "ISO 8601|null",
           "granted_by_user_id": "uuid|null",
-          "activated_at": "ISO 8601|null"
+          "activated_at": "ISO 8601|null",
+          "blocked_at": "ISO 8601|null"
         }
       ],
       "meta": { "current_page": 1, "per_page": 25, "total": 1, "last_page": 1 }
@@ -642,15 +648,15 @@ Endpoints administrativos para gestionar el catálogo central de aplicaciones y 
     ```
   - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 422, HTTP 429.
 
-- `PUT /api/v1/admin/applications/{application}/users/{user}`: concede acceso explícito a una aplicación para un usuario específico. Operación idempotente.
+- `PUT /api/v1/admin/applications/{application}/users/{user}`: da (o devuelve) una aplicación a un usuario. Operación idempotente.
   - Parámetros de ruta: `application` (UUID), `user` (UUID).
-  - Comportamiento: Asigna `granted_at` al timestamp actual y `granted_by_user_id` al ID del administrador autenticado. No permite conceder acceso a cuentas en estado `deleted` (responde HTTP 409 Conflict: `{ "message": "..." }`).
+  - Comportamiento: Asigna `granted_at` al timestamp actual y `granted_by_user_id` al ID del administrador autenticado, y anula `blocked_at`. No permite conceder acceso a cuentas en estado `deleted` (responde HTTP 409 Conflict: `{ "message": "..." }`).
   - Respuesta HTTP 200 OK: `{ "access": { ... ApplicationUserAccess ... } }`.
   - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 409 (usuario eliminado), HTTP 419, HTTP 429.
 
-- `DELETE /api/v1/admin/applications/{application}/users/{user}`: retira la concesión explícita de acceso para el usuario. Operación idempotente.
+- `DELETE /api/v1/admin/applications/{application}/users/{user}`: quita la aplicación al usuario, aunque esté abierta a todas las cuentas o nunca haya entrado. Operación idempotente.
   - Parámetros de ruta: `application` (UUID), `user` (UUID).
-  - Comportamiento: Establece `granted_at = null` y `granted_by_user_id = null`. La fila relacional y el estado de `activated_at` se conservan, preservando la integridad de los datos de dominio del usuario.
+  - Comportamiento: Establece `blocked_at` y anula `granted_at` y `granted_by_user_id`. Desde ese momento se rechazan sus peticiones (también con tokens MCP), la aplicación desaparece de su catálogo, se para lo que hacía sola (correos del banco, carteras de suscripciones, cumplimiento, recordatorios, multas nuevas) y se emite `resource.changed` con recurso `access` y acción `revoked`. Conexiones y tokens se conservan: al devolvérsela sigue donde estaba, y Flowt lee los correos de esos días. La fila relacional y el estado de `activated_at` se conservan, preservando la integridad de los datos de dominio del usuario.
   - Respuesta HTTP 204 No Content.
   - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 419, HTTP 429.
 
@@ -672,7 +678,8 @@ Endpoints administrativos para gestionar el catálogo central de aplicaciones y 
           "available": true,
           "activated": false,
           "granted_at": "ISO 8601|null",
-          "activated_at": "ISO 8601|null"
+          "activated_at": "ISO 8601|null",
+          "blocked_at": "ISO 8601|null"
         }
       ]
     }

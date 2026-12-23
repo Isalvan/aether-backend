@@ -45,7 +45,7 @@ class Application extends Model
 
     protected $attributes = [
         'status' => 'development',
-        'availability' => 'restricted',
+        'availability' => 'everyone',
         'is_mandatory' => false,
         'public_config' => '{}',
     ];

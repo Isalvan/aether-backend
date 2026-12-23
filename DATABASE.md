@@ -72,7 +72,9 @@ UUIDv7 generado por `HasUuidV7`. Tabla relacional que gestiona las concesiones e
   - `application_id`: UUIDv7, clave foránea referenciando a `applications.id` con borrado en cascada (`cascade`).
   - `granted_at`: timestamp nullable que registra el momento de la concesión administrativa explícita de acceso.
   - `granted_by_user_id`: UUIDv7 nullable, clave foránea referenciando al administrador que otorgó la concesión (`users.id`, `set null`).
-  - `activated_at`: timestamp nullable que registra el momento en que el usuario activó ("instaló") la aplicación en su cuenta.
+  - `activated_at`: timestamp nullable que registra el momento en que el usuario activó ("instaló") la aplicación en su cuenta, o la abrió por primera vez si está abierta a todas.
+  - `blocked_at`: timestamp nullable; el administrador le ha quitado la aplicación. Manda sobre la concesión, la activación y `availability`.
+  - `blocked_by_user_id`: UUIDv7 nullable, administrador que se la quitó.
   - `created_at`, `updated_at`: timestamps del framework.
 - **Restricciones e índices**: Restricción de unicidad compuesta sobre `(user_id, application_id)` que garantiza una única fila por par usuario-aplicación.
 - **Regla de conservación de datos**: Desactivar una aplicación o retirar una concesión administrativa nunca borra filas ni datos de dominio asociados: la operación establece `activated_at = null` o `granted_at = null`, preservando el registro relacional y la integridad de los datos de negocio. No se conceden accesos a cuentas eliminadas (HTTP 409).

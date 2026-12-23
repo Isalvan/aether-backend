@@ -79,6 +79,7 @@ class ApplicationPayload
             'granted_at' => $assignment->granted_at?->toISOString(),
             'granted_by_user_id' => $assignment->granted_by_user_id,
             'activated_at' => $assignment->activated_at?->toISOString(),
+            'blocked_at' => $assignment->blocked_at?->toISOString(),
         ];
     }
 
@@ -101,6 +102,7 @@ class ApplicationPayload
             'activated' => $state['activated'],
             'granted_at' => $assignment?->granted_at?->toISOString(),
             'activated_at' => $assignment?->activated_at?->toISOString(),
+            'blocked_at' => $assignment?->blocked_at?->toISOString(),
         ];
     }
 
