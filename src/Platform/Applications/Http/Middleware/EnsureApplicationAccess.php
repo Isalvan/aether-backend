@@ -24,6 +24,8 @@ class EnsureApplicationAccess
             return response()->json(['message' => 'No tienes acceso a esta aplicación.'], 403);
         }
 
+        $this->access->recordFirstUse($user, $application);
+
         return $next($request);
     }
 }

@@ -20,7 +20,7 @@ beforeEach(function () {
 
 it('creates an application with contract defaults, object configuration and a safe audit entry', function () {
     $response = $this->postJson('/api/v1/admin/applications', ['key' => 'flowt', 'name' => 'Flowt'])->assertCreated()
-        ->assertJsonPath('application.status', 'development')->assertJsonPath('application.availability', 'restricted')
+        ->assertJsonPath('application.status', 'development')->assertJsonPath('application.availability', 'everyone')
         ->assertJsonPath('application.is_mandatory', false)->assertJsonPath('application.users_granted_count', 0)
         ->assertJsonPath('application.users_activated_count', 0);
     expect(json_decode($response->getContent())->application->public_config)->toBeInstanceOf(stdClass::class);
@@ -174,7 +174,7 @@ it('grants and revokes idempotently without deleting activation or duplicating a
     $first = $this->putJson($uri)->assertOk()->assertJsonPath('access.user.id', $user->id)
         ->assertJsonPath('access.user.status', 'active')->assertJsonPath('access.granted_by_user_id', $this->applicationsAdmin->id)
         ->assertJsonPath('access.activated_at', $assignment->activated_at->toISOString());
-    expect(array_keys($first->json('access')))->toBe(['user', 'granted_at', 'granted_by_user_id', 'activated_at'])
+    expect(array_keys($first->json('access')))->toBe(['user', 'granted_at', 'granted_by_user_id', 'activated_at', 'blocked_at'])
         ->and(array_keys($first->json('access.user')))->toBe(['id', 'name', 'email', 'status']);
     $granted = $assignment->fresh();
     $this->travel(1)->minutes();
@@ -211,11 +211,15 @@ it('creates only a grant when granting a user without an assignment and ignores 
     expect(UserApplication::count())->toBe(1)->and(AuditEntry::count())->toBe(1);
 });
 
-it('does not create an assignment or audit when revoking an absent grant', function () {
+it('blocks an account without an assignment and audits it once', function () {
     $application = ApplicationFactory::new()->create();
     $user = UserFactory::new()->create();
-    $this->deleteJson('/api/v1/admin/applications/'.$application->id.'/users/'.$user->id)->assertNoContent();
-    expect(UserApplication::count())->toBe(0)->and(AuditEntry::count())->toBe(0);
+    for ($i = 0; $i < 2; $i++) {
+        $this->deleteJson('/api/v1/admin/applications/'.$application->id.'/users/'.$user->id)->assertNoContent();
+    }
+    $assignment = UserApplication::sole();
+    expect($assignment->blocked_at)->not->toBeNull()->and($assignment->blocked_by_user_id)->toBe($this->applicationsAdmin->id)
+        ->and($assignment->granted_at)->toBeNull()->and(AuditEntry::sole()->action)->toBe('applications.access.revoked');
 });
 
 it('rejects grants for deleted accounts but permits revocation and administrative inspection', function () {
@@ -263,7 +267,7 @@ it('shows the entire catalog with the specified user state and no other user ass
         ->assertJsonPath('data.1.available', false)->assertJsonPath('data.1.activated', true)
         ->assertJsonPath('data.1.activated_at', $assignment->activated_at->toISOString())
         ->assertJsonPath('data.2.available', false)->assertJsonPath('data.2.activated', false)->assertJsonPath('data.2.granted_at', null);
-    expect(array_keys($response->json('data.0')))->toBe(['application', 'available', 'activated', 'granted_at', 'activated_at'])
+    expect(array_keys($response->json('data.0')))->toBe(['application', 'available', 'activated', 'granted_at', 'activated_at', 'blocked_at'])
         ->and(array_keys($response->json('data.0.application')))->toBe(['id', 'key', 'name', 'status', 'availability', 'is_mandatory']);
 });
 

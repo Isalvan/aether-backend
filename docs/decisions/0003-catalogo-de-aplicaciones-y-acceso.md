@@ -6,6 +6,8 @@
 - Origen: Fase 3 — Aplicaciones (issue #16, rama `feat/16/fase-3-aplicaciones`)
 - Autoridad: decisión del coordinador dentro del alcance aprobado por el propietario para la Fase 3
 
+> **Cambio del propietario, 2026-12-23.** Una cuenta de Aether entra en todas las aplicaciones, salvo en las que el administrador le quite en el Hub; ninguna aplicación restringe usuarios por su cuenta. Las aplicaciones nacen `everyone`, no hace falta activarlas y retirar una concesión la bloquea para esa cuenta (`user_applications.blocked_at`). Sustituye los puntos 2 y 4 de la decisión y la parte de concesiones del 5. Las reglas AETHER-ACCESO-1 a 5 están en `tests/Feature/Applications/AccountAccessTest.php`.
+
 ## Contexto
 
 La Fase 3 introduce el catálogo de aplicaciones de `aether-backend` y la gestión del acceso y activación de cada aplicación por usuario. Resulta necesario establecer un contrato formal para el ciclo de vida de las aplicaciones (`applications`), la relación de activación y concesión por usuario (`user_applications`), el mecanismo de protección que usarán los módulos de negocio satélite (Flowt y Zenith), y una vía de comprobación manual que permita verificar los flujos completos sin depender de la existencia de interfaces de usuario externas terminadas (CRM o portales clientes).

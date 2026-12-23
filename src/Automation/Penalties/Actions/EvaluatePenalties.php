@@ -5,13 +5,14 @@ namespace Automation\Penalties\Actions;
 use Automation\Penalties\Models\Penalty;
 use Automation\Penalties\Models\PenaltyRule;
 use Illuminate\Support\Facades\DB;
+use Platform\Applications\ApplicationAccess;
 use Platform\Events\Actions\RecordOutboxMessage;
 use Platform\Identity\Models\User;
 use Platform\Realtime\Actions\NotifyChange;
 
 class EvaluatePenalties
 {
-    public function __construct(private RecordOutboxMessage $outbox, private NotifyChange $notify) {}
+    public function __construct(private RecordOutboxMessage $outbox, private NotifyChange $notify, private ApplicationAccess $access) {}
 
     /** @param list<string> $missedDates  días del plan vencidos sin cubrir en la semana */
     public function execute(string $userId, string $weekStart, int $shortfall, int $previousShortfall, array $missedDates = []): void
@@ -23,7 +24,9 @@ class EvaluatePenalties
             }
             $rule = PenaltyRule::forUser($userId);
             $eligible = ! $user->trashed() && $rule->enabled && $rule->activation_week_start !== null
-                && $weekStart >= $rule->activation_week_start->toDateString();
+                && $weekStart >= $rule->activation_week_start->toDateString()
+                // Sin Zenith o sin Flowt no hay multas nuevas: quedan omitidas y no se cobran al volver.
+                && ! $this->access->isBlocked($userId, 'zenith') && ! $this->access->isBlocked($userId, 'flowt');
 
             $existing = Penalty::query()->where('user_id', $userId)->where('week_start', $weekStart)->get()->keyBy('unit');
             $usedDates = [];
