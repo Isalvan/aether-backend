@@ -5,6 +5,7 @@ namespace Zenith\HubCard;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Zenith\Planning\Actions\GetPlan;
+use Zenith\Planning\Actions\ProposedRoutine;
 use Zenith\Routines\Models\Routine;
 use Zenith\Workouts\Models\Workout;
 
@@ -13,7 +14,7 @@ class HubCard
 {
     private const DAYS = [['L', 'Lunes'], ['M', 'Martes'], ['X', 'Miércoles'], ['J', 'Jueves'], ['V', 'Viernes'], ['S', 'Sábado'], ['D', 'Domingo']];
 
-    public function __construct(private GetPlan $plan) {}
+    public function __construct(private GetPlan $plan, private ProposedRoutine $proposed) {}
 
     /** @return array<string, mixed> */
     public function forUser(string $userId): array
@@ -40,15 +41,15 @@ class HubCard
 
         $current = Workout::query()->where('user_id', $userId)->where('status', 'in_progress')->first();
         $last = $completed->first(fn (Workout $workout): bool => $workout->local_date->toDateString() === $today);
-        $routine = $week[CarbonImmutable::parse($today, 'UTC')->dayOfWeek] ?? null;
+        $proposal = $current === null && $last === null ? $this->proposed->execute($userId, $today, $plan) : null;
 
         [$label, $title, $button] = match (true) {
             $current !== null => ['Entreno a medias', $current->name, 'Seguir'],
             $last !== null => ['Hecho', $last->name, 'Ver'],
-            $routine !== null => ['Hoy toca', $routine['name'], 'Empezar'],
+            $proposal !== null => [$this->label($proposal['date'], $today), $proposal['routine']->name, 'Empezar'],
             default => ['Hoy', 'Descanso', 'Abrir'],
         };
-        $detail = $current === null && $last === null && $routine !== null ? $this->detail($userId, $routine['id']) : null;
+        $detail = $proposal === null ? null : $this->detail($proposal['routine']);
 
         return [
             'version' => 1,
@@ -63,9 +64,18 @@ class HubCard
         ];
     }
 
-    private function detail(string $userId, string $routineId): ?string
+    private function label(?string $date, string $today): string
     {
-        $slots = Routine::query()->where('user_id', $userId)->findOrFail($routineId)->slots()->withCount('sets')->get();
+        return match ($date) {
+            null => 'Última rutina',
+            $today => 'Hoy toca',
+            default => 'Pendiente del '.mb_strtolower(self::DAYS[CarbonImmutable::parse($date, 'UTC')->dayOfWeekIso - 1][1]),
+        };
+    }
+
+    private function detail(Routine $routine): ?string
+    {
+        $slots = $routine->slots()->withCount('sets')->get();
         if ($slots->isEmpty()) {
             return null;
         }

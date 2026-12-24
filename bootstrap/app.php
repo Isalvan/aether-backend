@@ -30,6 +30,13 @@ return Application::configure(basePath: dirname(__DIR__))
         // Sin statefulApi(): las rutas de la API ya llevan el grupo web (cookies, sesión y CSRF).
         // Con los dos, la sesión se arrancaba dos veces por petición: cada una estrenaba id y copia
         // de la sesión, y cerrar sesión solo borraba la última (las anteriores seguían valiendo).
+        // Caddy (en Docker) es el único que llega a la app: fiarse de su X-Forwarded-For para ver la IP real.
+        // Sin esto todos los clientes comparten la IP de Caddy, y con ella el límite de intentos de login.
+        // Solo X-Forwarded-For: Caddy la reescribe, pero deja pasar otras X-Forwarded-* (Port, Prefix) del cliente.
+        $middleware->trustProxies(
+            at: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '127.0.0.1'],
+            headers: Request::HEADER_X_FORWARDED_FOR,
+        );
         $middleware->prepend(AssignCorrelationId::class);
         // Los frontends del catálogo de aplicaciones entran en CORS sin tocar CORS_ALLOWED_ORIGINS.
         $middleware->prepend(AllowCatalogFrontendsCors::class);
