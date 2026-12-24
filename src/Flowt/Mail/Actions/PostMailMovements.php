@@ -3,6 +3,7 @@
 namespace Flowt\Mail\Actions;
 
 use Carbon\CarbonImmutable;
+use Flowt\Banks\BankFromSender;
 use Flowt\Categories\Models\Category;
 use Flowt\Mail\Exceptions\MailReviewRequired;
 use Flowt\Mail\Models\BankEmail;
@@ -20,7 +21,7 @@ use Platform\Realtime\Actions\NotifyChange;
 
 class PostMailMovements
 {
-    public function __construct(private PostTransaction $post, private NotifyChange $notify, private CreateWallet $createWallet) {}
+    public function __construct(private PostTransaction $post, private NotifyChange $notify, private CreateWallet $createWallet, private BankFromSender $banks) {}
 
     /**
      * El consumidor bloquea la cuenta y el correo, en ese orden, en la transacción que contiene libro, recibos y estado.
@@ -46,6 +47,7 @@ class PostMailMovements
         Wallet::query()->where('user_id', $email->user_id)->orderBy('id')->lockForUpdate()->get();
         $ids = [];
         $posted = [];
+        $bankId = $this->banks->find($email->user_id, $email->sender);
         if ($manual) {
             // Lo ya apuntado de una extracción parcial se conserva; lo aprobado a mano va detrás.
             $previous = MailMovement::query()->where('bank_email_id', $email->id)->orderBy('movement_index')->get();
@@ -61,7 +63,7 @@ class PostMailMovements
                 continue;
             }
             if (($movement['cash_withdrawal'] ?? false) === true) {
-                $transaction = $this->cashWithdrawal($email, $movement, $manual);
+                $transaction = $this->cashWithdrawal($email, $movement, $manual, $bankId);
                 MailMovement::query()->create(['bank_email_id' => $email->id, 'movement_index' => $index, 'transaction_id' => $transaction->id]);
                 $ids[] = $transaction->id;
 
@@ -105,6 +107,7 @@ class PostMailMovements
                 'suggested_category_id' => $suggestedId,
                 'suggested_category_confidence' => $suggestedId === null ? null : ($movement['category_confidence'] ?? 'baja'),
                 'subscription_id' => $subscription?->id,
+                'financial_account_id' => $bankId,
                 'suggested_tax_kind' => $movement['suggested_tax_kind'] ?? null,
                 'tax_reviewed_at' => ($movement['tax_reviewed'] ?? false) === true ? now()->utc()->toISOString() : null,
                 'entries' => [['wallet_id' => $wallet->id, 'amount_minor' => ($movement['kind'] === 'expense' ? -1 : 1) * $movement['amount_minor']]],
@@ -136,7 +139,7 @@ class PostMailMovements
      *
      * @param  array<string, mixed>  $movement
      */
-    private function cashWithdrawal(BankEmail $email, array $movement, bool $manual): Transaction
+    private function cashWithdrawal(BankEmail $email, array $movement, bool $manual, ?string $bankId): Transaction
     {
         if ($movement['kind'] !== 'expense') {
             throw new MailReviewRequired('Un reintegro en cajero solo puede ser una salida de la cuenta.');
@@ -163,6 +166,7 @@ class PostMailMovements
         return $this->post->execute($email->user_id, [
             'kind' => Transaction::KIND_TRANSFER, 'concept' => 'Retirada de efectivo: '.$movement['concept'],
             'amount_minor' => $movement['amount_minor'], 'occurred_at' => $movement['occurred_at'],
+            'financial_account_id' => $bankId,
             'entries' => [
                 ['wallet_id' => $source->id, 'amount_minor' => -$movement['amount_minor']],
                 ['wallet_id' => $cash->id, 'amount_minor' => $movement['amount_minor']],
