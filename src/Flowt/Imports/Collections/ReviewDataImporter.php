@@ -5,6 +5,7 @@ namespace Flowt\Imports\Collections;
 use Flowt\Imports\ImportContext;
 use Flowt\Imports\ImportSkipped;
 use Flowt\Reviews\Models\CategoryWallet;
+use Flowt\Reviews\WalletReassignment;
 use Flowt\Transactions\Models\Transaction;
 use Flowt\Transactions\Models\TransactionDismissal;
 use Flowt\Transactions\TaxKind;
@@ -149,7 +150,7 @@ class ReviewDataImporter
                 continue;
             }
             $categoryId = $context->category((string) $code, Transaction::KIND_EXPENSE, (string) $code);
-            if ($categoryId === null || ! $wallet->is_active) {
+            if ($categoryId === null || ! WalletReassignment::takesExpenses($wallet)) {
                 $context->report->incident('regla_categoria_cartera_invalida', (string) $code);
 
                 continue;

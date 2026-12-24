@@ -5,17 +5,17 @@
 ### Servicios y salud
 - `GET /api/v1/health`: registrado en `PlatformServiceProvider`. Devuelve estado general (`ok`), timestamp y estado de conectividad con `database`, `redis` y `rabbitmq` (HTTP 200 o 503). No equivale a una prueba completa de consumo del broker.
 - `GET /up`: comprobación de salud nativa de Laravel.
-- `/api/documentation`: Swagger UI interactivo generado por L5 Swagger. Expone la documentación interactiva y permite probar los endpoints de salud y autenticación.
+- `/api/documentation`: Swagger UI interactivo generado por L5 Swagger. Expone la documentación interactiva y permite probar los endpoints de salud y autenticación. Junto con `/docs` (el JSON de OpenAPI) solo se sirve con `AETHER_API_DOCS=true`; por defecto está activo fuera de producción y en producción responde 404.
 - `/`: vista inicial del framework.
 - `GET /sanctum/csrf-cookie`: cookie CSRF para clientes de primera parte; no autentica por sí sola.
 
 ### Flujo de autenticación de primera parte (`routes/api.php`)
-- `POST /api/v1/auth/register`: recibe `name`, `email`, `password` (no puede contener el byte nulo `\0`) e `invitation_token`. Exige invitación válida no expirada, crea la cuenta con estado `active` y rol `user` (ignorando roles enviados por cliente), consume la invitación de forma atómica y establece sesión de primera parte (HTTP 201).
-- `POST /api/v1/auth/login`: recibe `email` y `password`. Autentica cuentas en estado `active`, rota la sesión, actualiza `last_login_at` y devuelve la identidad mínima (HTTP 200). Rechaza credenciales inválidas y cuentas inactivas con error genérico (HTTP 422).
+- `POST /api/v1/auth/register`: recibe `name`, `email`, `password` (no puede contener el byte nulo `\0`) e `invitation_token`. Exige invitación válida no expirada, crea la cuenta con estado `active` y rol `user` (ignorando roles enviados por cliente), consume la invitación de forma atómica y establece sesión de primera parte (HTTP 201). Si la invitación es inválida o el correo entra en conflicto con otra cuenta, devuelve el mismo HTTP 422 en `invitation_token`.
+- `POST /api/v1/auth/login`: recibe `email` y `password`. Autentica cuentas en estado `active`, rota la sesión, actualiza `last_login_at` y devuelve la identidad mínima (HTTP 200). Rechaza credenciales inválidas y cuentas inactivas con error genérico (HTTP 422). Además del límite de 10 peticiones por minuto e IP, tras 10 contraseñas fallidas para un mismo correo en 15 minutos responde HTTP 429 con `Retry-After` desde cualquier IP; un inicio de sesión correcto pone el contador a cero.
 - `GET /api/v1/auth/me`: requiere sesión activa de Sanctum (`auth:sanctum`). Devuelve el usuario autenticado (`id`, `name`, `email`, `status`, `role`, `has_password`, `google_linked`). Solicitudes anónimas o con cuenta inactiva devuelven HTTP 401.
 - `POST /api/v1/auth/logout`: requiere sesión autenticada. Cierra la sesión web, la invalida y regenera el token CSRF (HTTP 204).
 
-Las rutas de autenticación aplican middleware `web` y validación estricta. `register` y `login` comparten un límite de 10 peticiones por minuto por IP (`throttle:auth`); `me` y `logout` usan un límite aparte de 120 por minuto por cuenta (`throttle:session`).
+Las rutas de autenticación aplican middleware `web` y validación estricta. `register` y `login` comparten un límite de 10 peticiones por minuto por IP (`throttle:auth`). `me` y `logout` usan un límite aparte de 120 por minuto por cuenta (`throttle:session`). Un inicio de sesión o registro correcto descarta cualquier confirmación previa de reautenticación con Google.
 
 ### Google
 
@@ -23,10 +23,10 @@ Endpoints para el flujo de autenticación federada con Google OAuth y gestión d
 
 #### Endpoints de flujo OAuth (`/api/v1/auth/google`)
 
-Aplican middleware `web` y `throttle:auth` (10 peticiones por minuto por IP).
+Aplican middleware `web` y `throttle:auth`.
 
 - `POST /api/v1/auth/google/invitation`: prepara el registro federado guardando el token de invitación en la sesión del servidor para el posterior redireccionamiento a Google.
-  - Middleware: `web` y `throttle:auth` (10 peticiones por minuto por IP).
+  - Middleware: `web` y `throttle:auth`.
   - Cuerpo JSON:
     - `invitation_token`: cadena obligatoria (token de invitación en claro de 64 caracteres).
   - Comportamiento:
@@ -38,7 +38,7 @@ Aplican middleware `web` y `throttle:auth` (10 peticiones por minuto por IP).
 - `GET /api/v1/auth/google/redirect`: inicia el flujo OAuth guardando la intención en la sesión y redirigiendo a la pantalla de consentimiento de Google.
   - Parámetros de consulta (query string):
     - `intent`: cadena opcional (`login` [por defecto], `register`, `link`, `reauth`).
-    - `return`: URL de vuelta opcional. Solo se usa si coincide exactamente con una de `AETHER_GOOGLE_RETURN_URLS` (`config('platform.auth.google_return_urls')`); si no, se ignora y se vuelve a `google_return_url`. Así cada frontend (consola, Flowt, Zenith) recibe su propio retorno sin abrir una redirección arbitraria.
+    - `return`: URL de vuelta opcional. Solo se usa si coincide, salvo la barra final, con una de `AETHER_GOOGLE_RETURN_URLS` (`config('platform.auth.google_return_urls')`) o con la `frontend_url` de una aplicación del catálogo no desactivada; si no, se ignora y se vuelve a `google_return_url`. Así cada frontend (consola, Flowt, Zenith) recibe su propio retorno sin abrir una redirección arbitraria.
     - Ya no acepta `invitation_token` en la consulta; si se envía dicho parámetro en la query string, responde HTTP 422 Unprocessable Entity.
   - Comportamiento:
     - Si Google no está configurado (`client_id` vacío o no definido), redirige inmediatamente a `config('platform.auth.google_return_url')` con `?google=error&code=not_configured` sin llamar al proveedor.
@@ -58,17 +58,19 @@ Aplican middleware `web` y `throttle:auth` (10 peticiones por minuto por IP).
       - `intent=login`:
         - Identidad (`sub`) ya vinculada a una cuenta `active`: inicia sesión (rota la sesión, almacena `session_version`, actualiza `last_login_at` y `last_used_at` en `user_identities`) y redirige con `?google=ok&action=login`.
         - Cuenta vinculada no activa (`disabled` o `deleted`): redirige con `?google=error&code=not_allowed`.
-        - Identidad no vinculada: redirige con `?google=error&code=not_allowed` (mismo código genérico que el caso anterior: no permite saber si existe una cuenta con ese correo). **Nunca se vincula automáticamente por coincidencia de correo.**
+        - Identidad no vinculada y existe una invitación pendiente (no aceptada, no revocada, no caducada) para el correo verificado de Google, sin cuenta no eliminada con ese correo: crea la cuenta como en `intent=register` sin necesidad de token, acepta esa invitación, concede y activa sus aplicaciones y redirige con `?google=ok&action=registered`. Así el administrador solo tiene que invitar el correo (desde 2026-12-22).
+        - Identidad no vinculada sin invitación pendiente: redirige con `?google=error&code=not_allowed` (mismo código genérico que el caso anterior: no permite saber si existe una cuenta con ese correo). **Nunca se vincula automáticamente por coincidencia de correo** a una cuenta existente.
       - `intent=register`:
         - Exige invitación válida y no expirada para el correo de Google (misma validación que el registro con contraseña).
         - Si es válida y el correo no está en uso por una cuenta no eliminada: crea la cuenta con estado `active`, rol `user`, sin contraseña (`password = null`), `email_verified_at` fijado, crea la identidad en `user_identities` y consume la invitación en una sola transacción atómica; inicia sesión (rota sesión, guarda `session_version` y `last_login_at`), audita `identity.user.registered_with_google` (actor y objetivo = usuario, sin correo ni `sub` en metadatos) y redirige con `?google=ok&action=registered`.
         - Si la invitación no es válida, ha expirado, ya fue consumida o el correo ya pertenece a una cuenta no eliminada: redirige con `?google=error&code=not_allowed`.
+        - Al aceptar cualquier invitación (contraseña o Google) se conceden y activan las aplicaciones guardadas en ella (`applications`).
       - `intent=link`:
         - Con sesión iniciada: vincula la identidad a la cuenta actual registrando `linked_at` y `provider_email`, audita `identity.google.linked` (actor y objetivo = usuario, sin correo ni `sub` en metadatos) y redirige con `?google=ok&action=linked`. No exige que los correos coincidan.
         - Si la identidad de Google ya pertenece a otra cuenta o la cuenta actual ya tiene otra identidad de Google vinculada: redirige con `?google=error&code=already_linked`.
       - `intent=reauth`:
-        - Con sesión iniciada: comprueba que el `sub` de Google es la identidad vinculada a la cuenta de la sesión. No inicia sesión ni vincula nada. Guarda en la sesión la hora de la confirmación, audita `identity.google.reauthenticated` y redirige con `?google=ok&action=reauthenticated`.
-        - Durante los 5 minutos siguientes, y una sola vez, permite operaciones sensibles sin el secreto actual: hoy, `DELETE /api/v1/flowt/settings/pin` sin `current_pin` (restablecer el PIN olvidado).
+        - Con sesión iniciada, comprueba que el `sub` de Google es la identidad vinculada a la cuenta de la sesión. Guarda el identificador de esa cuenta y la hora de la confirmación en sesión, audita `identity.google.reauthenticated` y redirige con `?google=ok&action=reauthenticated`.
+        - La cuenta confirmada puede omitir `current_pin` en `DELETE /api/v1/flowt/settings/pin` una sola vez durante los 5 minutos siguientes para restablecer un PIN olvidado.
         - Si la cuenta de Google no es la vinculada (o no hay ninguna vinculada): redirige con `?google=error&code=reauth_mismatch`.
     - Siempre termina en una redirección (HTTP 302) a `config('platform.auth.google_return_url')` (por defecto `/console`), o a la URL permitida pedida con `return`, añadiendo los parámetros en query string. **Nunca devuelve datos del usuario ni tokens en la URL.**
   - Respuesta: HTTP 302 Found.
@@ -78,7 +80,7 @@ Aplican middleware `web` y `throttle:auth` (10 peticiones por minuto por IP).
   - Cuerpo JSON: `id_token` (obligatorio, hasta 4096 caracteres) e `intent` (`login` [por defecto] o `reauth`).
   - Comprueba el token en `https://oauth2.googleapis.com/tokeninfo` (firma, caducidad y emisor) y exige que `aud` sea `GOOGLE_CLIENT_ID` o uno de `GOOGLE_ID_TOKEN_AUDIENCES` (p. ej. el cliente web del proyecto de Firebase con el que firma la app Android de Flowt).
   - `intent=login`: mismas reglas que el callback con `login` (identidad vinculada a una cuenta activa; nunca por coincidencia de correo). Rota la sesión y responde `200 {"action":"login"}`.
-  - `intent=reauth`: exige sesión; confirma que el Google es el vinculado a esa cuenta y habilita lo mismo que la reautenticación por redirección (5 minutos, un uso). Responde `200 {"action":"reauthenticated"}`.
+  - `intent=reauth` exige sesión y un token emitido hace como máximo 5 minutos (`iat`). El token se admite una sola vez para reautenticación. Un token antiguo, sin un `iat` válido o reutilizado devuelve `422` con `code=provider_error`. Si la identidad de Google corresponde a la cuenta de la sesión, habilita la misma operación que la reautenticación por redirección (5 minutos, un uso) y responde `200 {"action":"reauthenticated"}`.
   - Errores: `{"message", "code"}` con 422 (`provider_error`, `email_not_verified`, `not_allowed`, `reauth_mismatch`), 401 (`unauthenticated`, reauth sin sesión), 503 (`not_configured`), además de 419 y 429.
 
 #### Tabla de valores de retorno de Google callback
@@ -189,17 +191,21 @@ Endpoints para modificación de contraseñas, revocación de sesiones concurrent
   - Respuesta: HTTP 204 No Content.
   - Errores: HTTP 419 (CSRF), HTTP 422 (error de validación estándar de Laravel o byte nulo), HTTP 429.
 
+### Acceso de una cuenta para aplicaciones con servidor propio
+
+- `GET /api/v1/applications/{key}/access/{userId}` responde `{ "access": true|false }`, sin sesión ni cookies. Lo llama el servidor de una aplicación que no vive en este backend (Percha, Radar) antes de atender una petición y antes de hacer algo solo para esa persona. Es `false` si se la han quitado, la cuenta no está activa, o la cuenta o la aplicación no existen. No da el motivo ni datos de la cuenta. Límite: 6000 por minuto e IP.
+
 ### Aplicaciones para el usuario autenticado (`/api/v1/applications`)
 
 Endpoints que permiten al usuario autenticado consultar el catálogo de aplicaciones disponibles y gestionar su activación personal ("instalación"). Aplican los middleware `web`, `account.session`, `auth:sanctum` y `throttle:session` (120 peticiones por minuto por cuenta).
 
 #### Reglas de disponibilidad, activación y acceso
 
-- **Disponible para un usuario**: Una aplicación está disponible si su estado es `status = active` y (su disponibilidad es `availability = everyone` o el usuario cuenta con concesión administrativa explícita en `user_applications`), o bien si `status = development` y el usuario cuenta con concesión administrativa explícita. Si `status = disabled`, la aplicación no está disponible para ningún usuario.
-- **Activada**: Una aplicación está activada si el usuario tiene una fila con `activated_at` no nulo en `user_applications`, o bien si la aplicación es obligatoria (`is_mandatory = true`) y está disponible para el usuario (activación implícita, sin necesidad de fila previa).
+- **Disponible para un usuario**: Una aplicación está disponible si su estado es `status = active` y (su disponibilidad es `availability = everyone` o el usuario cuenta con concesión administrativa explícita en `user_applications`), o bien si `status = development` y el usuario cuenta con concesión administrativa explícita. Si `status = disabled`, la aplicación no está disponible para ningún usuario. Por encima de todo, si el administrador se la ha quitado (`blocked_at` no nulo) no está disponible.
+- **Activada**: Una aplicación está activada si el usuario tiene una fila con `activated_at` no nulo en `user_applications`, o bien si la aplicación es obligatoria (`is_mandatory = true`) y está disponible para el usuario (activación implícita, sin necesidad de fila previa). Lo mismo ocurre con las abiertas a todas las cuentas (`availability = everyone`): se entra sin activarlas, y `activated_at` guarda la primera vez que se usaron.
 - **Con acceso**: Una aplicación cuenta con acceso efectivo para un usuario cuando está simultáneamente disponible y activada.
 - **Conservación de datos**: Desactivar una aplicación o retirar una concesión nunca elimina datos de negocio ni borra filas en `user_applications`: se anula la fecha correspondiente (`activated_at = null` o `granted_at = null`) y la fila se conserva.
-- **Aplicaciones obligatorias**: Una aplicación con `is_mandatory = true` no se puede desactivar (responde HTTP 409 Conflict).
+- **Aplicaciones obligatorias**: Una aplicación con `is_mandatory = true` no se puede desactivar (responde HTTP 409 Conflict), ni tampoco una abierta a todas las cuentas.
 - **Indiferenciabilidad y aislamiento**: Un usuario no puede ver, activar ni desactivar una aplicación que no tiene disponible: cualquier intento responde HTTP 404 Not Found, exactamente igual que si la aplicación no existiera en la plataforma.
 - **Límites de administración**: Ser administrador no concede acceso a las aplicaciones; un administrador las consume bajo las mismas reglas que cualquier otro usuario.
 
@@ -447,6 +453,7 @@ Aviso mínimo emitido por el backend a través del canal privado `users.{id}` cu
     - En Zenith: el primer segmento de la ruta tras `/api/v1/zenith/` con guiones bajos (`"workouts"`, `"routines"`, `"exercises"`, `"plan"`, `"plan_templates"`, `"body_weight"`, `"streak_protections"`, `"settings"`, `"achievements"`…). Se emite tras cada escritura correcta (`POST`, `PUT`, `PATCH`, `DELETE` con respuesta 2xx), con `action` `"created"` (POST), `"updated"` (PUT/PATCH) o `"deleted"`, e `ids` con el UUID de la ruta si lo hay (`/workouts/{id}/complete` → `[id]`; `/routines` → `[]`). Los efectos colaterales (racha, marcas, cumplimiento) no se avisan aparte: el cliente vuelve a leer lo que depende del recurso.
     - En Platform: `"notifications"`.
     - En importaciones completas: `"*"`.
+    - En cualquier aplicación del catálogo: `"access"`, con acción `"revoked"` o `"granted"` e `ids` vacío, cuando el administrador se la quita o devuelve a la cuenta. La pantalla abierta debe cerrarse o volver a comprobar el acceso.
   - `action`: mutación producida (`"created"`, `"updated"`, `"deleted"`, `"voided"`, `"imported"`).
   - `ids`: array de identificadores UUID de los recursos afectados (vacío `[]` cuando `resource: "*"`).
 - **Reglas de emisión y efectos colaterales**:
@@ -505,6 +512,12 @@ Parámetros comunes de consulta en query string:
   - Respuesta HTTP 200 OK: `{ "user": { ... } }`.
   - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 409 (cuenta eliminada o último administrador), HTTP 419, HTTP 422, HTTP 429.
 
+- `POST /api/v1/admin/users`: creación directa de una cuenta con contraseña, sin invitación.
+  - Cuerpo JSON: `{ "name": "...", "email": "...", "password": "...", "applications": ["flowt"] }` (`password` mínimo 12 caracteres y sin byte nulo; `applications` opcional, claves del catálogo que se conceden y activan).
+  - Comportamiento: crea la cuenta `active` con rol `user`, revoca invitaciones pendientes de ese correo, audita `identity.user.created_by_admin` y emite `platform.user.registered`.
+  - Respuesta HTTP 201 Created: `{ "user": { ... } }`.
+  - Errores: HTTP 401, HTTP 403, HTTP 409 (correo en uso por una cuenta no eliminada), HTTP 419, HTTP 422, HTTP 429.
+
 - `DELETE /api/v1/admin/users/{user}`: borrado lógico (`soft delete`) de la cuenta.
   - Parámetros de ruta: `user` (UUID).
   - Comportamiento: Marca `status = "deleted"`, asigna `deleted_at`, incrementa `session_version` e invalida sesiones activas. Si la cuenta ya estaba eliminada, la operación es idempotente (HTTP 204). Si se intenta eliminar al último administrador activo, responde HTTP 409.
@@ -521,11 +534,11 @@ Parámetros comunes de consulta en query string:
 
 - `GET /api/v1/admin/invitations`: listado paginado de invitaciones en orden descendente de creación e identificador.
   - Parámetros de consulta: `state` (`pending`, `accepted`, `revoked`, `expired`; estado derivado con precedencia `accepted > revoked > expired > pending`), `search` (subcadena literal del correo, máximo 255 caracteres), `per_page`, `page`.
-  - Respuesta HTTP 200 OK: `{ "data": [ { "id": "uuid", "email": "...", "state": "pending|accepted|revoked|expired", "invited_by_user_id": "uuid|null", "accepted_by_user_id": "uuid|null", "expires_at": "ISO 8601", "accepted_at": "ISO 8601|null", "revoked_at": "ISO 8601|null", "created_at": "ISO 8601" } ], "meta": { ... } }`.
+  - Respuesta HTTP 200 OK: `{ "data": [ { "id": "uuid", "email": "...", "state": "pending|accepted|revoked|expired", "invited_by_user_id": "uuid|null", "accepted_by_user_id": "uuid|null", "expires_at": "ISO 8601", "accepted_at": "ISO 8601|null", "revoked_at": "ISO 8601|null", "created_at": "ISO 8601", "applications": ["flowt"] } ], "meta": { ... } }`.
   - Errores: HTTP 401, HTTP 403, HTTP 422, HTTP 429.
 
 - `POST /api/v1/admin/invitations`: creación de una nueva invitación.
-  - Cuerpo JSON: `{ "email": "correo@ejemplo.com", "expires_in_days": 7 }` (`email` obligatorio, formato email válido, máx. 255; `expires_in_days` opcional entre 1 y 30, valor por defecto: 7).
+  - Cuerpo JSON: `{ "email": "correo@ejemplo.com", "expires_in_days": 7, "applications": ["flowt", "zenith"] }` (`email` obligatorio, formato email válido, máx. 255; `expires_in_days` opcional entre 1 y 30, valor por defecto: 7; `applications` opcional, claves del catálogo que se conceden y activan al aceptarla). Con la invitación creada, esa persona ya puede entrar con Google con ese correo sin usar el token.
   - Comportamiento: Genera la invitación y devuelve el token en claro de 64 caracteres **una sola vez** en la respuesta. En base de datos se almacena únicamente el hash SHA-256. Revoca de forma automática cualquier invitación pendiente previa para el mismo correo (`reason: superseded`). Si ya existe una cuenta con ese correo o se produce un conflicto concurrente, responde HTTP 409.
   - Respuesta HTTP 201 Created: `{ "invitation": { ... }, "token": "..." }`.
   - Errores: HTTP 401, HTTP 403, HTTP 409 (cuenta ya existente o conflicto concurrente), HTTP 419, HTTP 422, HTTP 429.
@@ -591,7 +604,7 @@ Endpoints administrativos para gestionar el catálogo central de aplicaciones y 
     - `frontend_url`: URL nullable opcional.
     - `version`: cadena nullable opcional (máx. 32 caracteres).
     - `status`: cadena opcional (`active`, `development`, `disabled`; por defecto `development`).
-    - `availability`: cadena opcional (`everyone`, `restricted`; por defecto `restricted`).
+    - `availability`: cadena opcional (`everyone`, `restricted`; por defecto `everyone`).
     - `is_mandatory`: booleano opcional (por defecto `false`).
     - `public_config`: objeto JSON opcional (por defecto `{}`).
   - Comportamiento: Valida la unicidad de `key`. Si la clave ya está registrada en otra aplicación, responde HTTP 422 con error en el campo `key`.
@@ -626,7 +639,8 @@ Endpoints administrativos para gestionar el catálogo central de aplicaciones y 
           },
           "granted_at": "ISO 8601|null",
           "granted_by_user_id": "uuid|null",
-          "activated_at": "ISO 8601|null"
+          "activated_at": "ISO 8601|null",
+          "blocked_at": "ISO 8601|null"
         }
       ],
       "meta": { "current_page": 1, "per_page": 25, "total": 1, "last_page": 1 }
@@ -634,15 +648,15 @@ Endpoints administrativos para gestionar el catálogo central de aplicaciones y 
     ```
   - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 422, HTTP 429.
 
-- `PUT /api/v1/admin/applications/{application}/users/{user}`: concede acceso explícito a una aplicación para un usuario específico. Operación idempotente.
+- `PUT /api/v1/admin/applications/{application}/users/{user}`: da (o devuelve) una aplicación a un usuario. Operación idempotente.
   - Parámetros de ruta: `application` (UUID), `user` (UUID).
-  - Comportamiento: Asigna `granted_at` al timestamp actual y `granted_by_user_id` al ID del administrador autenticado. No permite conceder acceso a cuentas en estado `deleted` (responde HTTP 409 Conflict: `{ "message": "..." }`).
+  - Comportamiento: Asigna `granted_at` al timestamp actual y `granted_by_user_id` al ID del administrador autenticado, y anula `blocked_at`. No permite conceder acceso a cuentas en estado `deleted` (responde HTTP 409 Conflict: `{ "message": "..." }`).
   - Respuesta HTTP 200 OK: `{ "access": { ... ApplicationUserAccess ... } }`.
   - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 409 (usuario eliminado), HTTP 419, HTTP 429.
 
-- `DELETE /api/v1/admin/applications/{application}/users/{user}`: retira la concesión explícita de acceso para el usuario. Operación idempotente.
+- `DELETE /api/v1/admin/applications/{application}/users/{user}`: quita la aplicación al usuario, aunque esté abierta a todas las cuentas o nunca haya entrado. Operación idempotente.
   - Parámetros de ruta: `application` (UUID), `user` (UUID).
-  - Comportamiento: Establece `granted_at = null` y `granted_by_user_id = null`. La fila relacional y el estado de `activated_at` se conservan, preservando la integridad de los datos de dominio del usuario.
+  - Comportamiento: Establece `blocked_at` y anula `granted_at` y `granted_by_user_id`. Desde ese momento se rechazan sus peticiones (también con tokens MCP), la aplicación desaparece de su catálogo, se para lo que hacía sola (correos del banco, carteras de suscripciones, cumplimiento, recordatorios, multas nuevas) y se emite `resource.changed` con recurso `access` y acción `revoked`. Conexiones y tokens se conservan: al devolvérsela sigue donde estaba, y Flowt lee los correos de esos días. La fila relacional y el estado de `activated_at` se conservan, preservando la integridad de los datos de dominio del usuario.
   - Respuesta HTTP 204 No Content.
   - Errores: HTTP 401, HTTP 403, HTTP 404, HTTP 419, HTTP 429.
 
@@ -664,7 +678,8 @@ Endpoints administrativos para gestionar el catálogo central de aplicaciones y 
           "available": true,
           "activated": false,
           "granted_at": "ISO 8601|null",
-          "activated_at": "ISO 8601|null"
+          "activated_at": "ISO 8601|null",
+          "blocked_at": "ISO 8601|null"
         }
       ]
     }
@@ -839,9 +854,9 @@ Nunca devolver excepciones de base de datos, trazas completas ni tokens en respu
 
 ## Contrato de sesión de primera parte
 
-- Sanctum v4 activo con middleware `statefulApi` para rutas API.
-- `SANCTUM_STATEFUL_DOMAINS` define los hosts permitidos para SPA de primera parte.
-- `CORS_ALLOWED_ORIGINS` define orígenes explícitos; credenciales activas (`Access-Control-Allow-Credentials: true`) y prohibición de comodines (`*`).
+- Sanctum v4 (guard `auth:sanctum`). Las rutas de la API con sesión llevan el grupo `web` (cookies cifradas, sesión y CSRF); no se usa `statefulApi`, que arrancaba la sesión una segunda vez y estrenaba una por petición.
+- Cerrar sesión invalida la sesión y recuerda su id durante su vida útil: una petición que seguía en curso no puede volver a guardarla con la cuenta dentro.
+- `CORS_ALLOWED_ORIGINS` define orígenes explícitos, y se le suma el origen de la `frontend_url` de cada aplicación del catálogo no desactivada (caché de 5 minutos, que se vacía al guardar una aplicación); así una app nueva no necesita tocar el `.env`; credenciales activas (`Access-Control-Allow-Credentials: true`) y prohibición de comodines (`*`).
 - La cookie de sesión es `HttpOnly` (y `Secure` en producción). La cookie CSRF leída por el cliente no es una credencial de sesión.
 
 ## OpenAPI y Swagger
@@ -2555,7 +2570,7 @@ Elimina el PIN de privacidad configurado en la cuenta.
   - `current_pin`: cadena numérica de 4 a 8 dígitos (`^[0-9]{4,8}$`). Obligatoria salvo en los 5 minutos siguientes a `intent=reauth` con Google.
 - **Comportamiento**:
   - Exige verificar `current_pin` bajo la misma política de bloqueo por 5 fallos (HTTP 423).
-  - Sin `current_pin`: solo se acepta si la sesión acaba de volver a entrar con Google (`GET /api/v1/auth/google/redirect?intent=reauth`); esa confirmación se consume en esta petición. Es el «restablecer el PIN con Google» de Flowt.
+  - La petición sin `current_pin` consume una confirmación reciente emitida para esa misma cuenta mediante la redirección de Google o el ID token nativo, ambos con `intent=reauth`.
   - Si es correcto, elimina el PIN (`privacy_pin_hash = null`, `pin_locked_until = null`, `failed_pin_attempts = 0`).
   - Audita `flowt.settings.pin_removed` con `method` = `pin` o `google_reauth`.
 - **Ejemplo de solicitud**:
@@ -3248,7 +3263,7 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
 
 ### Endpoints de ejercicios (`/api/v1/zenith/exercises`)
 
-- `GET /api/v1/zenith/exercises`: catálogo de ejercicios visibles para el usuario autenticado (los 35 ejercicios predefinidos globales y los ejercicios propios no eliminados).
+- `GET /api/v1/zenith/exercises`: catálogo de ejercicios visibles para el usuario autenticado (los 419 ejercicios del sistema: los 35 originales y los 384 de la biblioteca ilustrada de la aplicación, más los ejercicios propios no eliminados).
   - Parámetros de consulta:
     - `scope`: `"all"` (por defecto), `"system"`, `"custom"`.
     - `status`: `"active"` (por defecto), `"archived"`, `"all"`.
@@ -3552,6 +3567,32 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
   - Parámetros de ruta: `date` (`YYYY-MM-DD`).
   - Respuesta HTTP 204 No Content.
   - Errores: HTTP 401, HTTP 403, HTTP 404 (si no existe pesaje para ese día), HTTP 422 (fecha malformada).
+
+### Endpoints de salud diaria (`/api/v1/zenith/health/days`)
+
+Resumen por día que la app Android de Zenith lee de Health Connect (pasos, sueño, pulso, oxígeno en sangre…). Un registro por cuenta y día local; la noche cuenta para el día en que te despiertas. Toda métrica es opcional.
+
+- `GET /api/v1/zenith/health/days`: lista paginada por fecha descendente.
+  - Parámetros: `from`, `to` (`YYYY-MM-DD`, inclusivos), `per_page` (1–400, por defecto 90), `page`.
+  - Respuesta: `{ "data": [ZenithHealthDay], "meta": PaginationMeta }`.
+- `PUT /api/v1/zenith/health/days`: guarda hasta 400 días de una vez (`{ "days": [...] }`). Fusiona como Firestore con merge: un campo que no viene se conserva y uno a `null` se borra (`sleep: null` borra todo el bloque de sueño).
+  - Cada día: `date` (obligatoria, hasta mañana en la zona de la cuenta, sin repetir), `steps`, `distance_km`, `active_kcal`, `heart_rate {avg,min,max}`, `resting_heart_rate`, `hrv_ms`, `spo2 {avg,min}`, `respiratory_rate`, `vo2max`, `sleep {minutes, in_bed_minutes, deep_minutes, rem_minutes, light_minutes, awake_minutes, start, end}`.
+  - Rangos: pasos 0–200000; distancia 0–500 km (2 decimales); calorías 0–20000; pulso 20–250; reposo 20–200; VFC 1–500 ms; SpO2 50–100 % (1 decimal); respiración 3–80 (1 decimal); VO2 máx. 5–100 (1 decimal); minutos de sueño 0–1440 (en cama hasta 2880); `start`/`end` en ISO 8601 con zona (se devuelven en UTC).
+  - Respuesta HTTP 200: `{ "data": [ZenithHealthDay] }` con los días tal como quedan guardados.
+  - Errores: HTTP 401, HTTP 403, HTTP 422 (clave desconocida, valor fuera de rango, día repetido o futuro).
+- `DELETE /api/v1/zenith/health/days/{date}`: borra un día. HTTP 204; HTTP 404 si no existe; HTTP 422 si la fecha está mal escrita.
+
+Tiempo real: cada escritura avisa con `resource.changed` (app `zenith`, recurso `health`).
+
+### Series por minuto, fases del sueño y salud de cada entreno
+
+Series de Health Connect (24/7) agrupadas por minuto en UTC, en `zenith_health_minutes`: `heart_rate`, `hrv`, `spo2`, `respiratory_rate` (media del minuto) y `steps`, `active_kcal` (suma del minuto).
+
+- `PUT /api/v1/zenith/health/minutes`: `{ "series": [{ "metric": "heart_rate", "points": [["2026-12-18T10:31:00Z", 72, 68, 77, 6], ...] }] }`. Cada punto es `[instante, valor, mínimo?, máximo?, muestras?]`; el instante se redondea al minuto y un minuto repetido se sustituye. Hasta 20000 puntos por petición. Rangos: pulso 20–250, HRV 1–500, SpO2 50–100, respiración 3–80, pasos 0–5000 y kcal 0–500 por minuto. HTTP 200 `{ "data": { "saved": { "heart_rate": 1440 } } }`; HTTP 422 con los puntos no válidos.
+- `GET /api/v1/zenith/health/minutes?metric=&from=&to=&bucket=`: tramos de `bucket` minutos (1–1440, por defecto 1) entre dos instantes ISO; como mucho 20000 tramos. Cada tramo: `{ t, value, min, max, samples }` (media ponderada; en pasos y kcal, suma y `min`/`max` nulos).
+- `PUT /api/v1/zenith/health/sleep-stages`: `{ from, to, stages: [{ start, end, stage }] }` sustituye las fases que empiezan en `[from, to)`. Fases: `in_bed`, `asleep`, `awake`, `light`, `deep`, `rem`.
+- `GET /api/v1/zenith/health/sleep-stages?from=&to=`: fases que se solapan con el rango.
+- `GET /api/v1/zenith/health/workouts?workout_id=|from=&to=&limit=`: cada entreno terminado (del más reciente; `limit` 1–30, por defecto 5) con `heart_rate {avg,min,max,minutes_with_data,coverage_pct}`, `zones` (minutos en Z1–Z5 sobre el pulso máximo por edad, 208 − 0,7 × edad, o el máximo registrado en 180 días si es mayor), `curve` (`[minuto, lpm]`, hasta 90 puntos), `recovery` (pico de los últimos 5 minutos frente a la media 1–3 minutos después), `steps`, `active_kcal` y `day` (sueño, reposo y HRV de ese día).
 
 ---
 
@@ -4658,15 +4699,15 @@ El cálculo se ejecuta en memoria mediante `StreakCalculator` a partir de consul
 
 ### Endpoints de logros
 
-Son los 33 logros de la aplicación ZenithFit (rediseño del 2026-10-21, `docs/LOGROS.md` de zenith-fit): 6 familias, 4 niveles (Bronce, Plata, Oro y Zenith) y un árbol de habilidades de 10 nodos. El progreso se deriva siempre del historial completo y la tabla solo guarda cuándo se guardó cada nivel, así que cambiar las definiciones no exige migrar datos.
+Son los 33 logros de la nueva aplicación de Zenith (React + TypeScript, `src/stat-logic.ts`, 2026-12-17): 6 familias, 4 niveles (Bronce, Plata, Oro y Zenith) y un árbol de 10 nodos (ramas fuerza, constancia, cardio y cima). El progreso se deriva siempre del historial completo y la tabla solo guarda cuándo se guardó cada nivel, así que cambiar las definiciones no exige migrar datos. Los niveles guardados con los códigos del catálogo anterior (`trono_de_banca`…) se ignoran.
 
 #### Catálogo y cálculo
 
-- El catálogo está copiado tal cual de `src/utils/achievements/catalog.js` de zenith-fit en `resources/zenith/achievements.json` (`Zenith\Achievements\Catalog`).
-- `Zenith\Achievements\AchievementEngine` es el port del motor de la aplicación (`src/utils/achievements/engine.js`): mismas series efectivas (sin calentamiento), mismo reconocimiento de los básicos por clave del sistema o por nombre, mismas semanas del plan (versión vigente en cada semana, semanas de descarga, justificantes y semana en curso fuera) y el mismo calendario de Europe/Madrid.
-- `AchievementHistory` monta la entrada como la aplicación desde la API: entrenos terminados con ejercicios, pesajes, todos los justificantes, plan con su cambio pendiente y `/plan/versions`.
-- `tests/Unit/Zenith/AchievementEngineParityTest.php` pasa siete historiales sintéticos por los dos motores y exige el mismo resultado; la fixture se regenera con `tools/zenith/achievements-parity.mjs`.
-- Las recompensas del árbol (títulos, temas, etc.) son solo texto, como en la aplicación.
+- El catálogo (`id`, familia, umbrales, unidad, decimales, secreto, icono, etiquetas por nivel) está copiado de `stat-logic.ts` en `resources/zenith/achievements.json` (`Zenith\Achievements\Catalog`). Los temas antiguos se conservan porque los valida el ajuste `theme`.
+- `Zenith\Achievements\AchievementEngine` es el port de `computeAchievements` y del árbol de la aplicación: series efectivas sin calentamiento, básicos por clave de la biblioteca o por nombre, semanas de lunes a domingo con la meta semanal (días disponibles del perfil, si no `weekly_workout_goal`, si no 4), semanas de descarga y justificantes, y la semana en curso fuera.
+- `AchievementHistory` monta la entrada como la aplicación desde la API: entrenos terminados con su `local_date` y horas en la zona de la cuenta, pesajes, justificantes y plan (`0` = domingo en la API, lunes primero en la app).
+- `tests/Unit/Zenith/AchievementEngineParityTest.php` pasa ocho historiales sintéticos por los dos motores y exige el mismo resultado; la fixture se regenera con `tools/zenith/achievements-parity.mjs` sobre `stat-logic.ts` empaquetado con esbuild.
+- Los nodos del árbol no dan recompensas (`reward: null`), como en la aplicación nueva.
 
 #### Niveles ya celebrados (`/achievements/seen`)
 
@@ -4690,11 +4731,11 @@ La aplicación calcula sus logros y guarda el nivel que ya ha celebrado de cada 
     {
       "data": [
         {
-          "code": "trono_de_banca",
-          "name": "Trono de Banca",
+          "code": "bench",
+          "name": "Press de banca",
           "family": "fuerza",
-          "icon": "Crown",
-          "description": "Carga máxima levantada en Press de Banca plano con barra en serie efectiva.",
+          "icon": "Dumbbell",
+          "description": "Carga máxima en press de banca en serie efectiva.",
           "secret": false,
           "composite": false,
           "thresholds": [70, 90, 110, 130],
@@ -4729,10 +4770,10 @@ La aplicación calcula sus logros y guarda el nivel que ya ha celebrado de cada 
   - Respuesta HTTP 200 OK con lo mismo que el `GET` y además `meta.newly_unlocked`, los niveles guardados en esta llamada:
     ```json
     {
-      "data": [{ "code": "trono_de_banca", "level": 2, "unlocked": [{ "level": 1, "achieved_at": "2026-10-13T12:00:00.000000Z" }, { "level": 2, "achieved_at": "2026-10-13T12:00:00.000000Z" }] }],
+      "data": [{ "code": "bench", "level": 2, "unlocked": [{ "level": 1, "achieved_at": "2026-10-13T12:00:00.000000Z" }, { "level": 2, "achieved_at": "2026-10-13T12:00:00.000000Z" }] }],
       "meta": {
         "summary": { "unlocked": 1, "total": 33, "levels": 2, "max_levels": 132 },
-        "newly_unlocked": [{ "code": "trono_de_banca", "level": 2, "threshold": 90, "reached_on": "2026-10-05" }]
+        "newly_unlocked": [{ "code": "bench", "level": 2, "threshold": 90, "reached_on": "2026-10-05" }]
       }
     }
     ```
@@ -4746,7 +4787,7 @@ Web Push estándar (cifrado `aes128gcm` y VAPID), igual que el Worker de la apli
 
 - `GET /api/v1/zenith/push/config`: `{"data": {"enabled": true, "vapid_public_key": "B…", "devices_count": 1}}`. Con el push desactivado, `enabled` es `false` y `vapid_public_key` es `null`.
 - `PUT /api/v1/zenith/push/subscriptions`: da de alta o renueva el dispositivo con el resultado de `PushSubscription.toJSON()`:
-  - Cuerpo: `endpoint` (https, hasta 2000 caracteres), `keys.p256dh` (punto P-256 en base64url), `keys.auth` (base64url, de 16 a 50 caracteres) y `user_agent` (opcional; se guardan los primeros 300 caracteres).
+  - Cuerpo: `endpoint` (https, hasta 2000 caracteres, de un servicio push admitido en `ZENITH_PUSH_ALLOWED_HOSTS`: por defecto FCM, Mozilla, Apple y Windows; sin IP, puertos distintos de 443 ni credenciales, para que el servidor no llame a hosts internos), `keys.p256dh` (punto P-256 en base64url), `keys.auth` (base64url, de 16 a 50 caracteres) y `user_agent` (opcional; se guardan los primeros 300 caracteres).
   - El endpoint identifica el dispositivo. Si estaba en otra cuenta (otro usuario en el mismo navegador), pasa a la actual.
   - Hasta 20 dispositivos por cuenta; uno más responde HTTP 422 en `endpoint`.
   - Responde HTTP 200 con `{"data": {"id", "user_agent", "created_at", "updated_at"}}`. Las claves y el endpoint nunca se devuelven.
@@ -4757,7 +4798,7 @@ Web Push estándar (cifrado `aes128gcm` y VAPID), igual que el Worker de la apli
   - Responde `{"data": {"scheduled": true, "fire_at": "…"}}`.
   - El proceso `zenith:push:rest-alarms` (servicio `push-alarms`) lo envía en cuanto vence: «Descanso terminado», con el cuerpo «Press banca · 1:30 — a por la siguiente serie» o «A por la siguiente serie».
 - `DELETE /api/v1/zenith/push/rest`: cancela el aviso pendiente. Responde HTTP 204.
-- Recordatorio diario: `zenith:push:reminders` se ejecuta cada 5 minutos. Envía «Hora de entrenar» a los dispositivos con `internal_reminders_enabled`, en los días `reminder_days` (con `null`, todos) y dentro de los 10 minutos siguientes a `reminder_time` en la zona horaria de la cuenta. Se envía una vez al día, con las mismas reglas que el Worker original.
+- Recordatorio diario: `zenith:push:reminders` se ejecuta cada 5 minutos. Envía «Hora de entrenar» si `internal_reminders_enabled` está activado y han pasado menos de 10 minutos desde la última hora programada en la zona horaria de la cuenta. Se aplican `reminder_days` (`null` permite todos los días) y el límite de un envío a la fecha local de esa hora, incluso si ya pasó la medianoche.
 
 ## Automation
 

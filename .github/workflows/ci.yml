@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # docker/build-push-action sube un artefacto .dockerbuild por imagen y ejecución;
+  # en un repositorio público cualquiera podría descargarlos. No hacen falta.
+  DOCKER_BUILD_RECORD_UPLOAD: false
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

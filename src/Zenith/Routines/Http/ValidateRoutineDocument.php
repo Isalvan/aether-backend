@@ -4,6 +4,8 @@ namespace Zenith\Routines\Http;
 
 use Illuminate\Http\Request;
 use Zenith\Shared\Http\Validation;
+use Zenith\Shared\Support\ClientKey;
+use Zenith\Workouts\Http\ValidateWorkoutDocument;
 
 class ValidateRoutineDocument
 {
@@ -48,6 +50,12 @@ class ValidateRoutineDocument
             ...self::entryRules('slots.*.sets.*.drops.*', true),
             ...Validation::rest(),
         ];
+        if (! $replacing) {
+            // Id que pone la app al crear sin conexión: reintentar el alta no duplica la rutina.
+            $rules['client_id'] = ValidateWorkoutDocument::clientId();
+            // Id generado en la app: la rutina tiene el mismo id en el dispositivo y en el backend.
+            $rules['id'] = ClientKey::rule();
+        }
         if ($replacing) {
             $rules['version'] = ['required', Validation::integer(), 'integer'];
             $rules['slots.*.id'] = ['sometimes', 'uuid', 'distinct:strict'];

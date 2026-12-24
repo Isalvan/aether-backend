@@ -14,6 +14,9 @@ class BroadcastAuthController
      */
     public function __invoke(Request $request): mixed
     {
+        $request->validate([
+            'socket_id' => ['required', 'string', 'regex:/^\d+\.\d+$/D'],
+        ]);
         $channel = $request->input('channel_name');
         abort_unless(is_string($channel) && str_starts_with($channel, 'private-users.'), Response::HTTP_FORBIDDEN);
 

@@ -1,6 +1,9 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
+use Platform\Applications\Http\Controllers\AccountAccessController;
+use Platform\Applications\Http\Controllers\ApplicationImageController;
 use Platform\Identity\Http\Controllers\AuthController;
 
 Route::prefix('v1/auth')->middleware(['web', 'throttle:auth'])->group(function () {
@@ -25,6 +28,20 @@ Route::prefix('v1/admin')
         require __DIR__.'/admin/events_outbox.php';
         require __DIR__.'/admin/events_failed.php';
     });
+
+// Imágenes públicas del catálogo de aplicaciones (sin sesión ni cookies).
+Route::get('v1/applications/{key}/images/{kind}', [ApplicationImageController::class, 'show'])
+    ->withoutMiddleware([EnsureFrontendRequestsAreStateful::class])
+    ->middleware('throttle:public-media')
+    ->where('key', '[a-z][a-z0-9-]{1,31}')
+    ->whereIn('kind', ['icon', 'background']);
+
+// Consulta de las aplicaciones con servidor propio (Percha, Radar): sin sesión ni cookies, responde solo sí o no.
+Route::get('v1/applications/{key}/access/{userId}', AccountAccessController::class)
+    ->withoutMiddleware([EnsureFrontendRequestsAreStateful::class])
+    ->middleware('throttle:6000,1')
+    ->where('key', '[a-z][a-z0-9-]{1,31}')
+    ->whereUuid('userId');
 
 // Aplicaciones del usuario autenticado.
 Route::prefix('v1/applications')
@@ -84,6 +101,7 @@ Route::prefix('v1/zenith')
         require __DIR__.'/zenith/exercises.php';
         require __DIR__.'/zenith/routines.php';
         require __DIR__.'/zenith/body-weight.php';
+        require __DIR__.'/zenith/health.php';
         require __DIR__.'/zenith/workouts.php';
         require __DIR__.'/zenith/stats.php';
         require __DIR__.'/zenith/plan.php';
@@ -91,6 +109,7 @@ Route::prefix('v1/zenith')
         require __DIR__.'/zenith/compliance.php';
         require __DIR__.'/zenith/achievements.php';
         require __DIR__.'/zenith/push.php';
+        require __DIR__.'/zenith/hub-card.php';
     });
 
 // Flujos de acceso sin sesión previa.

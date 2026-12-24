@@ -17,6 +17,8 @@ use Platform\System\Traits\HasUuidV7;
  * @property Carbon|null $granted_at
  * @property string|null $granted_by_user_id
  * @property Carbon|null $activated_at
+ * @property Carbon|null $blocked_at
+ * @property string|null $blocked_by_user_id
  * @property Carbon $created_at
  * @property Carbon $updated_at
  * @property User $user
@@ -27,7 +29,7 @@ class UserApplication extends Model
     use HasFactory, HasUuidV7;
 
     protected $fillable = [
-        'user_id', 'application_id', 'granted_at', 'granted_by_user_id', 'activated_at',
+        'user_id', 'application_id', 'granted_at', 'granted_by_user_id', 'activated_at', 'blocked_at', 'blocked_by_user_id',
     ];
 
     protected static function newFactory(): UserApplicationFactory
@@ -37,7 +39,7 @@ class UserApplication extends Model
 
     protected function casts(): array
     {
-        return ['granted_at' => 'datetime', 'activated_at' => 'datetime'];
+        return ['granted_at' => 'datetime', 'activated_at' => 'datetime', 'blocked_at' => 'datetime'];
     }
 
     /** @return BelongsTo<User, $this> */

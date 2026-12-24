@@ -10,11 +10,13 @@ use Platform\Identity\Models\User;
 use Platform\System\Http\Pagination;
 use Zenith\Shared\Http\HandlesZenithExceptions;
 use Zenith\Shared\Http\Validation;
+use Zenith\Shared\Support\ClientKey;
 use Zenith\Workouts\Actions\CancelWorkout;
 use Zenith\Workouts\Actions\CompleteWorkout;
 use Zenith\Workouts\Actions\DeleteWorkout;
 use Zenith\Workouts\Actions\GetCurrentWorkout;
 use Zenith\Workouts\Actions\GetWorkout;
+use Zenith\Workouts\Actions\ListDeletedWorkouts;
 use Zenith\Workouts\Actions\ListWorkouts;
 use Zenith\Workouts\Actions\LogWorkout;
 use Zenith\Workouts\Actions\MergeWorkouts;
@@ -125,7 +127,7 @@ class WorkoutController
         return $this->respond(fn () => response()->json(['data' => $action->execute($user, $workout)->payload()]));
     }
 
-    #[OA\Post(path: '/api/v1/zenith/workouts/log', operationId: 'zenithWorkoutsLog', tags: ['Zenith entrenamientos'], security: [['sessionCookie' => []]], requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/ZenithWorkoutLog')), responses: [new OA\Response(response: 201, description: 'Sesión pasada registrada', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ZenithWorkout')])), new OA\Response(response: 200, description: 'Ya registrada con ese client_id; se devuelve sin cambios', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ZenithWorkout')])), new OA\Response(response: 422, description: 'Validación o sin series completadas'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith')])]
+    #[OA\Post(path: '/api/v1/zenith/workouts/log', operationId: 'zenithWorkoutsLog', tags: ['Zenith entrenamientos'], security: [['sessionCookie' => []]], requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/ZenithWorkoutLog')), responses: [new OA\Response(response: 201, description: 'Sesión pasada registrada', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ZenithWorkout')])), new OA\Response(response: 200, description: 'Ya registrada con ese client_id; se devuelve sin cambios', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ZenithWorkout')])), new OA\Response(response: 404, description: 'Sesión sustituida no encontrada'), new OA\Response(response: 409, description: 'Sesión sustituida en curso o versión incompatible', content: new OA\JsonContent(ref: '#/components/schemas/ZenithWorkoutConflict')), new OA\Response(response: 422, description: 'Validación o sin series completadas'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith')])]
     public function log(Request $request, ValidateWorkoutDocument $validate, LogWorkout $action): JsonResponse|Response
     {
         $data = $validate->execute($request, false);
@@ -143,26 +145,35 @@ class WorkoutController
             new OA\Property(property: 'versions', type: 'object', description: 'Versión esperada de cada original, por identificador', additionalProperties: new OA\AdditionalProperties(type: 'integer')),
             new OA\Property(property: 'name', type: 'string', maxLength: 200), new OA\Property(property: 'notes', type: 'string', maxLength: 5000, nullable: true),
             new OA\Property(property: 'delete_originals', type: 'boolean', default: false),
+            new OA\Property(property: 'client_id', type: 'string', nullable: true, maxLength: 128, pattern: '^[A-Za-z0-9_-]{1,128}$', description: 'Idempotencia: si ya hay una sesión de la cuenta con este valor, se devuelve con 200 sin duplicar ni repetir borrados.'),
         ])),
-        responses: [new OA\Response(response: 201, description: 'Entrenamiento fusionado', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ZenithWorkout'), new OA\Property(property: 'meta', type: 'object', properties: [new OA\Property(property: 'conflicts', type: 'integer'), new OA\Property(property: 'deleted', type: 'array', items: new OA\Items(type: 'string', format: 'uuid'))])])), new OA\Response(response: 404, description: 'Entrenamiento no encontrado'), new OA\Response(response: 409, description: 'Versión distinta'), new OA\Response(response: 422, description: 'Validación o entrenamientos no fusionables'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith')])]
+        responses: [new OA\Response(response: 201, description: 'Entrenamiento fusionado', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ZenithWorkout'), new OA\Property(property: 'meta', type: 'object', properties: [new OA\Property(property: 'conflicts', type: 'integer'), new OA\Property(property: 'deleted', type: 'array', items: new OA\Items(type: 'string', format: 'uuid'))])])), new OA\Response(response: 200, description: 'Ya fusionado con ese client_id; se devuelve sin duplicar ni repetir borrados', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ZenithWorkout'), new OA\Property(property: 'meta', type: 'object', properties: [new OA\Property(property: 'conflicts', type: 'integer'), new OA\Property(property: 'deleted', type: 'array', items: new OA\Items(type: 'string', format: 'uuid'))])])), new OA\Response(response: 404, description: 'Entrenamiento no encontrado'), new OA\Response(response: 409, description: 'Versión distinta', content: new OA\JsonContent(ref: '#/components/schemas/ZenithWorkoutConflict')), new OA\Response(response: 422, description: 'Validación o entrenamientos no fusionables'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith')])]
     public function merge(Request $request, MergeWorkouts $action): JsonResponse|Response
     {
+        if (is_string($request->input('name'))) {
+            $request->merge(['name' => trim($request->input('name'))]);
+        }
         $data = $request->validate([
             'workout_ids' => ['required', 'array', 'list', 'size:2'], 'workout_ids.*' => ['required', 'uuid', 'distinct:ignore_case'],
             'versions' => ['sometimes', 'array'], 'versions.*' => [Validation::integer(), 'integer', 'min:1'],
             'name' => ['sometimes', 'string', 'min:1', 'max:200'], 'notes' => ['sometimes', 'nullable', 'string', 'max:'.MergeWorkouts::MAX_NOTES],
             'delete_originals' => ['sometimes', 'boolean'],
+            'client_id' => ValidateWorkoutDocument::clientId(),
         ], Validation::messages());
         /** @var User $user */
         $user = $request->user();
         $ids = array_map('strtolower', $data['workout_ids']);
         $versions = array_change_key_case($data['versions'] ?? []);
+        $clientId = isset($data['client_id']) && $data['client_id'] !== '' ? $data['client_id'] : null;
 
-        return $this->respond(function () use ($action, $user, $ids, $versions, $data): JsonResponse {
-            $result = $action->execute($user, [$ids[0], $ids[1]], $versions, isset($data['name']) ? trim($data['name']) : null,
-                array_key_exists('notes', $data) ? $data['notes'] : null, (bool) ($data['delete_originals'] ?? false));
+        return $this->respond(function () use ($action, $user, $ids, $versions, $data, $clientId): JsonResponse {
+            $result = $action->execute($user, [$ids[0], $ids[1]], $versions, $data['name'] ?? null,
+                array_key_exists('notes', $data) ? $data['notes'] : null, (bool) ($data['delete_originals'] ?? false), $clientId);
 
-            return response()->json(['data' => $result['workout']->payload(), 'meta' => ['conflicts' => $result['conflicts'], 'deleted' => $result['deleted']]], 201);
+            return response()->json(
+                ['data' => $result['workout']->payload(), 'meta' => ['conflicts' => $result['conflicts'], 'deleted' => $result['deleted']]],
+                $result['workout']->wasRecentlyCreated ? 201 : 200,
+            );
         });
     }
 
@@ -187,6 +198,18 @@ class WorkoutController
 
             return response()->json(['data' => $action->execute($user, $this->validateCardio($request, true), $workout)->payload()]);
         });
+    }
+
+    #[OA\Get(path: '/api/v1/zenith/workouts/deleted', operationId: 'zenithWorkoutsDeleted', tags: ['Zenith entrenamientos'], security: [['sessionCookie' => []]], parameters: [
+        new OA\Parameter(name: 'since', in: 'query', required: true, description: 'Borradas desde ese instante (para completar updated_since)', schema: new OA\Schema(type: 'string', format: 'date-time')),
+    ], responses: [new OA\Response(response: 200, description: 'Sesiones borradas, de la más antigua a la más reciente (máx. 1000)', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', type: 'array', items: new OA\Items(properties: [
+        new OA\Property(property: 'id', type: 'string', format: 'uuid'), new OA\Property(property: 'client_id', type: 'string', nullable: true), new OA\Property(property: 'deleted_at', type: 'string', format: 'date-time'),
+    ]))])), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith'), new OA\Response(response: 422, description: 'Fecha no válida')])]
+    public function deleted(Request $request, ListDeletedWorkouts $action): JsonResponse
+    {
+        $data = $request->validate(['since' => ValidateWorkoutDocument::timestamp(true)], Validation::messages());
+
+        return response()->json(['data' => $action->execute((string) $request->user()->getAuthIdentifier(), $data['since'])]);
     }
 
     #[OA\Delete(path: '/api/v1/zenith/workouts/{workout}', operationId: 'zenithWorkoutsDestroy', tags: ['Zenith entrenamientos'], security: [['sessionCookie' => []]], parameters: [new OA\Parameter(name: 'workout', in: 'path', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))], responses: [new OA\Response(response: 204, description: 'Borrado y marcas recalculadas'), new OA\Response(response: 409, description: 'Sesión en curso'), new OA\Response(response: 404, description: 'No encontrado'), new OA\Response(response: 401, description: 'Sin sesión'), new OA\Response(response: 403, description: 'Sin Zenith')])]
@@ -226,6 +249,7 @@ class WorkoutController
             $rules['version'] = ['required', Validation::integer(), 'integer', 'min:1'];
         } else {
             $rules['client_id'] = ValidateWorkoutDocument::clientId();
+            $rules['id'] = ClientKey::rule();
         }
 
         return $request->validate($rules, Validation::messages());

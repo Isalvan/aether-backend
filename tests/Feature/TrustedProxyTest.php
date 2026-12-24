@@ -20,3 +20,13 @@ it('ignora X-Forwarded-For si la petición no viene de un proxy de confianza', f
         ->getJson('/__test/client-ip')
         ->assertJson(['ip' => '198.51.100.9']);
 });
+
+it('no admite del cliente otras cabeceras X-Forwarded que Caddy no reescribe', function () {
+    Route::get('/__test/url', fn (): array => ['url' => url('/ruta')]);
+    $normal = $this->getJson('/__test/url')->json('url');
+
+    $this->withServerVariables(['REMOTE_ADDR' => '172.20.0.5'])
+        ->withHeaders(['X-Forwarded-Host' => 'malo.example', 'X-Forwarded-Port' => '1234', 'X-Forwarded-Prefix' => '/malo'])
+        ->getJson('/__test/url')
+        ->assertJson(['url' => $normal]);
+});

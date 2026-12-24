@@ -4,6 +4,9 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Platform\Realtime\Events\ResourceChanged;
+use Zenith\Health\Actions\PutHealthDays;
+use Zenith\Health\Series\PutHealthMinutes;
+use Zenith\Health\Series\PutSleepStages;
 use Zenith\Workouts\Models\Workout;
 
 uses(RefreshDatabase::class);
@@ -35,7 +38,7 @@ function benchWorkout(array $changes = []): array
     ], ...$changes];
 }
 
-it('publica exactamente las 32 herramientas y el prompt del Worker de Zenith', function () {
+it('publica las 32 herramientas y el prompt del Worker de Zenith, más las de Salud', function () {
     $contracts = json_decode(file_get_contents(resource_path('mcp/zenith-worker-tools.json')), true);
     $tools = collect(mcpCall($this->write, 'tools/list', [], 'zenith')->json('result.tools'));
     expect($tools->pluck('name')->all())->toBe(array_column($contracts['tools'], 'name'));
@@ -97,13 +100,13 @@ it('registra y edita cardio con los tipos de la app', function () {
 });
 
 it('gestiona rutinas, ejercicios propios y el catálogo', function () {
-    [$created, $exercise] = zenithCall($this->write, 'create_custom_exercise', ['name' => 'Remo Meadows', 'muscle' => 'ESPALDA', 'type' => 'BARRA', 'requestId' => 'ejercicio-01']);
-    expect($created)->toStartWith('Ejercicio creado: <user_data>REMO MEADOWS</user_data>')->and($exercise['exercise']['exerciseDocId'])->toBeString();
-    expect(mcpTool($this->write, 'create_custom_exercise', ['name' => 'remo  meadows', 'muscle' => 'ESPALDA', 'type' => 'BARRA'], 'zenith')->json('result.content.0.text'))
+    [$created, $exercise] = zenithCall($this->write, 'create_custom_exercise', ['name' => 'Remo Kroc Prueba', 'muscle' => 'ESPALDA', 'type' => 'BARRA', 'requestId' => 'ejercicio-01']);
+    expect($created)->toStartWith('Ejercicio creado: <user_data>REMO KROC PRUEBA</user_data>')->and($exercise['exercise']['exerciseDocId'])->toBeString();
+    expect(mcpTool($this->write, 'create_custom_exercise', ['name' => 'remo  kroc prueba', 'muscle' => 'ESPALDA', 'type' => 'BARRA'], 'zenith')->json('result.content.0.text'))
         ->toBe('Ya existe un ejercicio con ese nombre.');
     expect(mcpTool($this->write, 'update_custom_exercise', ['exerciseDocId' => 'bench-press', 'name' => 'X'], 'zenith')->json('result.content.0.text'))->toContain('Los ejercicios base no se pueden editar');
     zenithCall($this->write, 'update_custom_exercise', ['exerciseDocId' => $exercise['exercise']['exerciseDocId'], 'type' => 'MANCUERNA']);
-    [$catalog, $found] = zenithCall($this->read, 'get_exercise_catalog', ['search' => 'meadows']);
+    [$catalog, $found] = zenithCall($this->read, 'get_exercise_catalog', ['search' => 'kroc prueba']);
     expect($found['total'])->toBe(1)->and($catalog)->toContain('[Personalizado]; exerciseDocId: <user_data>'.$exercise['exercise']['exerciseDocId'].'</user_data>')
         ->and($found['exercises'][0]['type'])->toBe('MANCUERNA');
     expect(zenithCall($this->read, 'get_exercise_catalog', ['category' => 'pecho'])[1]['exercises'][0]['muscle'])->toBe('PECHO');
@@ -111,7 +114,7 @@ it('gestiona rutinas, ejercicios propios y el catálogo', function () {
     [$text, $routine] = zenithCall($this->write, 'create_routine', ['requestId' => 'rutina-0001', 'name' => 'Torso', 'exercises' => [
         ['exerciseId' => 'bench-press', 'name' => 'PRESS DE BANCA', 'alternatives' => [['exerciseId' => 'flat-db-press', 'name' => 'PRESS PLANO MANCUERNAS']],
             'sets' => [['reps' => '8-10', 'targetRpe' => 8], ['reps' => 8, 'setKind' => 'dropset', 'drops' => [['reps' => 6]]]]],
-        ['name' => 'REMO MEADOWS', 'muscle' => 'ESPALDA', 'type' => 'MANCUERNA', 'sets' => [['reps' => 12]]],
+        ['name' => 'REMO KROC PRUEBA', 'muscle' => 'ESPALDA', 'type' => 'MANCUERNA', 'sets' => [['reps' => 12]]],
     ]]);
     $id = $routine['routine']['id'];
     expect($text)->toBe("✅ Rutina '<user_data>Torso</user_data>' creada exitosamente con ID [".$id.'] y 2 ejercicios.');
@@ -187,7 +190,7 @@ it('calcula récords, volumen por músculo, series y logros sobre el historial',
     expect($sets['sets'][0]['weight'])->toEqual(62.5)->and($sets['hasMore'])->toBeTrue();
     expect(zenithCall($this->read, 'find_sets', ['exercise' => 'press de banca', 'minWeight' => 61, 'cursor' => $sets['nextCursor']])[1]['sets'][0]['weight'])->toEqual(70);
     [, $achievements] = zenithCall($this->read, 'get_achievements');
-    expect(collect($achievements['achievements'])->firstWhere('id', 'trono_de_banca')['unlocked'])->toBeTrue()->and($achievements['achievements'])->toHaveCount(33)
+    expect(collect($achievements['achievements'])->firstWhere('id', 'bench')['unlocked'])->toBeTrue()->and($achievements['achievements'])->toHaveCount(33)
         ->and($achievements['skillTree'])->toHaveCount(10);
 });
 
@@ -211,4 +214,51 @@ it('avisa a la aplicación abierta cuando una herramienta escribe, no al leer ni
     Event::assertNotDispatched(ResourceChanged::class);
     zenithCall($this->write, 'log_weight', ['weight' => 80]);
     Event::assertDispatched(ResourceChanged::class, fn (ResourceChanged $event): bool => $event->app === 'zenith' && $event->resource === '*');
+});
+
+it('devuelve los datos de Salud sincronizados desde Health Connect', function () {
+    app(PutHealthDays::class)->execute($this->user, [
+        ['date' => '2026-11-18', 'steps' => 8500, 'distance_km' => 6.2, 'heart_rate' => ['avg' => 72, 'min' => 51, 'max' => 140], 'resting_heart_rate' => 55,
+            'sleep' => ['minutes' => 452, 'deep_minutes' => 80, 'rem_minutes' => 95]],
+        ['date' => '2026-11-19', 'steps' => 12000],
+    ]);
+
+    [$text, $structured] = zenithCall($this->read, 'get_health_data', ['startDate' => '2026-11-18', 'endDate' => '2026-11-18']);
+    expect($structured['count'])->toBe(1)
+        ->and($structured['days'][0]['date'])->toBe('2026-11-18')
+        ->and($structured['days'][0]['restingHeartRate'])->toBe(55)
+        ->and($structured['days'][0]['sleep']['minutes'])->toBe(452)
+        ->and($text)->toContain('# ❤️ Datos de Salud (1 días)')
+        ->toContain('Pasos: 8500')->toContain('Sueño: 7h 32m (profundo 1h 20m, REM 1h 35m)')->toContain('Pulso medio: 72 lpm (51–140)');
+
+    [, $all] = zenithCall($this->read, 'get_health_data');
+    expect(array_column($all['days'], 'date'))->toBe(['2026-11-19', '2026-11-18']);
+
+    expect(mcpTool($this->read, 'get_health_data', ['startDate' => '19-11-2026'], 'zenith')->json('result.isError'))->toBeTrue();
+});
+
+it('cruza los entrenos con el pulso por minuto y da la serie intradía', function () {
+    [, $logged] = zenithCall($this->write, 'log_workout', [...benchWorkout(), 'requestId' => 'peticion-salud1']);
+    $id = $logged['workout']['id'];
+    $workout = Workout::query()->findOrFail($id);
+    $points = [];
+    for ($t = CarbonImmutable::parse($workout->started_at)->startOfMinute(); $t < $workout->completed_at; $t = $t->addMinute()) {
+        $points[] = [$t->toIso8601ZuluString(), 120];
+    }
+    app(PutHealthMinutes::class)->execute($this->user, [['metric' => 'heart_rate', 'points' => $points]]);
+    app(PutSleepStages::class)->execute($this->user, '2026-11-18T20:00:00Z', '2026-11-19T12:00:00Z', [
+        ['start' => '2026-11-18T23:00:00Z', 'end' => '2026-11-19T01:00:00Z', 'stage' => 'deep'],
+    ]);
+
+    [$text, $structured] = zenithCall($this->read, 'get_workout_health_data', ['workoutId' => $id]);
+    expect($structured['count'])->toBe(1)->and($structured['workouts'][0]['heart_rate']['avg'])->toBe(120)
+        ->and($text)->toContain('# 💓 Entrenos con datos de salud (1 entrenos)')->toContain('- **workoutId:** `'.$id.'`')
+        ->toContain('- **Pulso:** media 120 · mín 120 · máx 120 lpm');
+
+    [$timeline, $series] = zenithCall($this->read, 'get_health_timeline', ['date' => '2026-11-19', 'bucketMinutes' => 60]);
+    expect($series['series']['heart_rate'])->toHaveCount(1)->and($series['series']['heart_rate'][0]['value'])->toEqual(120)
+        ->and($series['sleepStages'])->toHaveCount(1)
+        ->and($timeline)->toContain('## Pulso (lpm) (1 tramos)')->toContain('profundo');
+
+    expect(mcpTool($this->read, 'get_health_timeline', ['date' => '2026-11-19', 'metrics' => ['glucose']], 'zenith')->json('result.isError'))->toBeTrue();
 });

@@ -4,12 +4,15 @@ namespace Platform\Identity\Http\Controllers\Admin;
 
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use InvalidArgumentException;
 use OpenApi\Attributes as OA;
+use Platform\Applications\Models\Application;
 use Platform\Identity\Actions\ChangeUserRole;
+use Platform\Identity\Actions\CreateUserByAdmin;
 use Platform\Identity\Actions\DeleteUser;
 use Platform\Identity\Actions\DisableUser;
 use Platform\Identity\Actions\EnableUser;
@@ -17,7 +20,9 @@ use Platform\Identity\Actions\RestoreUser;
 use Platform\Identity\Enums\UserRole;
 use Platform\Identity\Enums\UserStatus;
 use Platform\Identity\Models\User;
+use Platform\Identity\Rules\NoNullByte;
 use Platform\System\Http\Pagination;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class UserController
 {
@@ -103,6 +108,52 @@ class UserController
             'data' => $users->getCollection()->map(fn (User $user): array => $this->userPayload($user))->all(),
             'meta' => Pagination::meta($users),
         ]);
+    }
+
+    #[OA\Post(
+        path: '/api/v1/admin/users',
+        summary: 'Crear un usuario',
+        description: 'Crea directamente una cuenta activa con contraseña, sin invitación, y le concede y activa las aplicaciones indicadas. Revoca cualquier invitación pendiente para ese correo. 409 si ya existe una cuenta no eliminada con ese correo.',
+        operationId: 'adminUsersStore',
+        tags: ['Admin · Usuarios'],
+        security: [['sessionCookie' => []]],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/AdminUserCreateRequest')),
+        responses: [
+            new OA\Response(response: 201, description: 'Cuenta creada', content: new OA\JsonContent(ref: '#/components/schemas/AdminUserResponse')),
+            new OA\Response(response: 401, description: 'Sin sesión válida o cuenta no activa', content: new OA\JsonContent(ref: '#/components/schemas/MessageResponse')),
+            new OA\Response(response: 403, description: 'Se requiere el permiso global de administración', content: new OA\JsonContent(ref: '#/components/schemas/MessageResponse')),
+            new OA\Response(response: 409, description: 'Ya existe una cuenta con ese correo', content: new OA\JsonContent(ref: '#/components/schemas/MessageResponse')),
+            new OA\Response(response: 422, description: 'Datos no válidos', content: new OA\JsonContent(ref: '#/components/schemas/ValidationErrorResponse')),
+            new OA\Response(response: 429, description: 'Límite de peticiones excedido', content: new OA\JsonContent(ref: '#/components/schemas/MessageResponse')),
+        ]
+    )]
+    public function store(Request $request, CreateUserByAdmin $createUser): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'email', 'max:255'],
+            'password' => ['required', 'string', 'min:12', 'max:255', new NoNullByte],
+            'applications' => ['sometimes', 'array', 'max:20'],
+            'applications.*' => ['string', 'distinct', 'exists:applications,key'],
+        ], $this->validationMessages() + [
+            'email' => 'El correo electrónico no es válido.',
+            'password.min' => 'La contraseña debe tener al menos :min caracteres.',
+            'array' => 'Las aplicaciones deben enviarse como una lista.',
+            'applications.*.distinct' => 'Hay aplicaciones repetidas.',
+            'applications.*.exists' => 'La aplicación :input no existe.',
+        ]);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $applicationIds = Application::whereIn('key', $data['applications'] ?? [])->pluck('id')->all();
+
+        try {
+            $user = $createUser->execute(trim($data['name']), $data['email'], $data['password'], $applicationIds, $actor, $request->ip());
+        } catch (ConflictHttpException|UniqueConstraintViolationException) {
+            return response()->json(['message' => 'Ya existe una cuenta con ese correo electrónico.'], 409);
+        }
+
+        return response()->json(['user' => $this->userPayload($user->fresh())], 201);
     }
 
     #[OA\Get(

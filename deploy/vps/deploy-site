@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Aether - despliegue de un front estático (lo llama deploy-hook)
+# ==============================================================================
+# Sustituye /srv/sites/<sitio> por el contenido del paquete y guarda la versión
+# anterior en /srv/sites/.prev/<sitio> para poder volver atrás a mano:
+#   mv /srv/sites/<sitio> /tmp/x && mv /srv/sites/.prev/<sitio> /srv/sites/<sitio>
+#
+# Uso: deploy-site <hub|flowt|zenith> <sha40> <paquete.tar.gz>
+# ==============================================================================
+set -euo pipefail
+
+SITE="$1"
+SHA="$2"
+PKG="$3"
+SITES_DIR="${AETHER_SITES_DIR:-/srv/sites}"
+TARGET="${SITES_DIR}/${SITE}"
+PREV="${SITES_DIR}/.prev/${SITE}"
+
+log() { printf '[%s %s] %s\n' "$SITE" "$(date -u +%H:%M:%S)" "$*" >&2; }
+die() { log "ERROR: $*"; exit 1; }
+
+# Caddy monta /srv/sites entero (solo lectura), así que basta con renombrar:
+# el cambio es atómico y no hace falta reiniciar nada.
+NEW="${SITES_DIR}/.${SITE}.new"
+rm -rf "$NEW"
+mkdir -p "$NEW" "${SITES_DIR}/.prev"
+trap 'rm -rf "$NEW"' EXIT
+tar -xzf "$PKG" -C "$NEW"
+[ -f "$NEW/index.html" ] || die "el paquete no tiene index.html"
+echo "$SHA" > "$NEW/.version"
+chmod -R a+rX "$NEW"
+
+rm -rf "$PREV"
+if [ -d "$TARGET" ]; then
+  mv "$TARGET" "$PREV"
+fi
+mv "$NEW" "$TARGET"
+
+log "desplegado ${SHA:0:12}"

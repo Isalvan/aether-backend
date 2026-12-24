@@ -18,6 +18,7 @@ use Zenith\Compliance\Actions\EvaluateAffectedWeeks;
 use Zenith\Compliance\Actions\SnapshotWeeklyTarget;
 use Zenith\Exercises\Models\Exercise;
 use Zenith\Imports\Collections\ExercisesImporter;
+use Zenith\Imports\Collections\HealthDaysImporter;
 use Zenith\Imports\Collections\RoutinesImporter;
 use Zenith\Imports\Collections\SettingsImporter;
 use Zenith\Imports\Collections\StreakProtectionsImporter;
@@ -49,6 +50,7 @@ class ImportZenith
         private WorkoutsImporter $workouts,
         private WeightEntriesImporter $weights,
         private StreakProtectionsImporter $protections,
+        private HealthDaysImporter $healthDays,
         private RebuildPersonalBests $bests,
         private RecordAuditEntry $audit,
         private EvaluateAffectedWeeks $compliance,
@@ -101,6 +103,9 @@ class ImportZenith
             }
             if (is_array($export['collections']['push_devices'] ?? null)) {
                 $this->importPushDevices($context, $export['collections']['push_devices']);
+            }
+            if (is_array($export['collections']['health_days'] ?? null)) {
+                $this->healthDays->import($context, $export['collections']['health_days']);
             }
             if (is_array($export['collections']['achievements_seen'] ?? null)) {
                 $this->importSeen($context, $export['collections']['achievements_seen']);
@@ -186,7 +191,7 @@ class ImportZenith
 
     private static function validPushDevice(mixed $endpoint, mixed $keys): bool
     {
-        if (! is_string($endpoint) || ! str_starts_with($endpoint, 'https://') || strlen($endpoint) > 2000 || filter_var($endpoint, FILTER_VALIDATE_URL) === false
+        if (! WebPush::allowedEndpoint($endpoint) || filter_var($endpoint, FILTER_VALIDATE_URL) === false
             || ! is_array($keys) || ! is_string($keys['p256dh'] ?? null) || ! is_string($keys['auth'] ?? null)
             || preg_match('/^[A-Za-z0-9_-]{16,50}$/D', $keys['auth']) !== 1) {
             return false;

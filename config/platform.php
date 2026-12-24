@@ -14,7 +14,8 @@ return [
     'auth' => [
         // Adónde vuelve el navegador al terminar el flujo de Google (ruta del mismo origen o URL del frontend).
         'google_return_url' => env('AETHER_GOOGLE_RETURN_URL', '/console'),
-        // Otros destinos que un frontend puede pedir con `return` (URLs exactas separadas por comas), p. ej. Flowt y Zenith.
+        // Otros destinos que un frontend puede pedir con `return` (URLs exactas separadas por comas). La frontend_url de
+        // cada aplicación del catálogo ya vale sin añadirla aquí (Platform\Applications\CatalogFrontends).
         'google_return_urls' => explode(',', (string) env('AETHER_GOOGLE_RETURN_URLS', '')),
         // Minutos de validez de un restablecimiento de contraseña emitido por un administrador.
         'password_reset_ttl_minutes' => (int) env('AETHER_PASSWORD_RESET_TTL_MINUTES', 60),
@@ -28,6 +29,10 @@ return [
     ],
     'console' => [
         'enabled' => (bool) env('AETHER_DEV_CONSOLE', false),
+    ],
+    // Swagger UI y el JSON de OpenAPI (/api/documentation, /docs). En producción solo con AETHER_API_DOCS=true.
+    'api_docs' => [
+        'enabled' => (bool) env('AETHER_API_DOCS', env('APP_ENV', 'production') !== 'production'),
     ],
     'events' => [
         // Prefijo de exchange y colas. Las pruebas usan uno propio para no tocar las colas de desarrollo.

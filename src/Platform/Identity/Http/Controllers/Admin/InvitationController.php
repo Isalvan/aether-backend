@@ -9,6 +9,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use OpenApi\Attributes as OA;
+use Platform\Applications\Models\Application;
 use Platform\Identity\Actions\CreateInvitation;
 use Platform\Identity\Actions\RevokeInvitation;
 use Platform\Identity\Models\Invitation;
@@ -102,12 +103,18 @@ class InvitationController
         $data = $request->validate([
             'email' => ['required', 'email', 'max:255'],
             'expires_in_days' => ['sometimes', 'integer', 'min:1', 'max:30'],
+            'applications' => ['sometimes', 'array', 'max:20'],
+            'applications.*' => ['string', 'distinct', 'exists:applications,key'],
         ], [
             'required' => 'El correo electrónico es obligatorio.',
             'email' => 'El correo electrónico no es válido.',
             'integer' => 'Los días de validez deben ser un número entero.',
             'min' => 'Los días de validez deben ser al menos :min.',
             'max' => 'El campo :attribute no puede superar :max.',
+            'array' => 'Las aplicaciones deben enviarse como una lista.',
+            'applications.*.string' => 'Cada aplicación debe ser su clave.',
+            'applications.*.distinct' => 'Hay aplicaciones repetidas.',
+            'applications.*.exists' => 'La aplicación :input no existe.',
         ]);
         $email = strtolower(trim($data['email']));
 
@@ -119,7 +126,8 @@ class InvitationController
         $actor = $request->user();
 
         try {
-            $result = $createInvitation->execute($email, $actor->id, $data['expires_in_days'] ?? null, $actor, $request->ip());
+            $applicationIds = Application::whereIn('key', $data['applications'] ?? [])->pluck('id')->all();
+            $result = $createInvitation->execute($email, $actor->id, $data['expires_in_days'] ?? null, $actor, $request->ip(), $applicationIds);
         } catch (UniqueConstraintViolationException $exception) {
             if (! str_contains($exception->getMessage(), 'invitations_pending_email_unique')) {
                 throw $exception;
@@ -182,6 +190,7 @@ class InvitationController
             'accepted_at' => $invitation->accepted_at?->toISOString(),
             'revoked_at' => $invitation->revoked_at?->toISOString(),
             'created_at' => $invitation->created_at->toISOString(),
+            'applications' => $invitation->application_ids === [] ? [] : Application::whereIn('id', $invitation->application_ids)->orderBy('key')->pluck('key')->all(),
         ];
     }
 }

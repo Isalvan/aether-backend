@@ -2,6 +2,7 @@
 
 namespace Zenith\Settings\Http\Controllers;
 
+use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -50,6 +51,15 @@ class SettingsController
             'title' => ['sometimes', 'nullable', 'string', 'max:60'],
             'reminder_time' => ['sometimes', 'nullable', 'date_format:H:i'],
         ];
+        // Favoritos de la biblioteca (ids de la app) y configuraciones guardadas del constructor de informes.
+        $rules['favorite_exercises'] = ['sometimes', 'nullable', 'array', 'list', 'max:500'];
+        $rules['favorite_exercises.*'] = ['string', 'min:1', 'max:100', 'distinct:strict'];
+        $rules['report_configs'] = ['sometimes', 'nullable', 'array', 'list', 'max:50', static function (string $attribute, mixed $value, Closure $fail): void {
+            if (strlen((string) json_encode($value)) > 200_000) {
+                $fail('Las configuraciones de informes no pueden ocupar más de 200 KB.');
+            }
+        }];
+        $rules['report_configs.*'] = ['array'];
         foreach (['available_days', 'reminder_days'] as $field) {
             $rules[$field] = ['sometimes', 'nullable', 'array', 'list', 'max:7'];
             $rules[$field.'.*'] = [Validation::integer(), 'integer', 'min:0', 'max:6', 'distinct:strict'];

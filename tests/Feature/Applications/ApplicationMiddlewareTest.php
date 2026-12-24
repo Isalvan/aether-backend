@@ -54,7 +54,7 @@ it('permits access only for available and activated applications', function (str
         $response->assertForbidden()->assertExactJson(['message' => 'No tienes acceso a esta aplicación.']);
     }
 })->with([
-    ['activated', true], ['mandatory', true], ['inactive', false], ['admin', false],
+    ['activated', true], ['mandatory', true], ['inactive', true], ['admin', true],
     ['missing', false], ['disabled', false], ['development', false], ['granted-development', true], ['revoked', false],
 ]);
 

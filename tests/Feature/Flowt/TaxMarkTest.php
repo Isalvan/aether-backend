@@ -1,6 +1,7 @@
 <?php
 
 use Carbon\CarbonImmutable;
+use Flowt\Mail\Actions\ReviewTaxKinds;
 use Flowt\Mail\Clients\GeminiTaxKindClassifier;
 use Flowt\Mail\Contracts\TaxKindClassifier;
 use Flowt\Mail\Models\MailSettings;
@@ -10,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Http;
+use Platform\Identity\Enums\UserStatus;
 
 require_once __DIR__.'/../../Support/MailTesting.php';
 
@@ -148,6 +150,34 @@ it('deja el histórico para la siguiente pasada si la IA falla o la cuenta no la
     expect($classifier->calls)->toHaveCount(1)->and($movement->fresh()->tax_reviewed_at)->toBeNull();
 });
 
+it('omite la revisión fiscal sin una cuenta activa con acceso a Flowt', function (bool $disabled) {
+    $user = $disabled ? flowtUser(['status' => UserStatus::DISABLED]) : userWithoutFlowt();
+    $classifier = new FakeTaxKindClassifier;
+    app()->instance(TaxKindClassifier::class, $classifier);
+    mailConfigure($user);
+    $movement = flowtPosted($user, 'income', 100, [flowtWallet($user)->id => 100]);
+
+    expect(app(ReviewTaxKinds::class)->execute($user->id))->toBe(0);
+    $this->artisan('flowt:tax:review')->assertSuccessful();
+
+    expect($classifier->calls)->toBe([])->and($movement->fresh()->tax_reviewed_at)->toBeNull();
+})->with(['usuario deshabilitado' => [true], 'usuario sin acceso a Flowt' => [false]]);
+
+it('envía a la revisión fiscal una copia saneada del concepto y conserva el original', function () {
+    $concept = 'Intereses ES00 0000 0000 00 0000000000, tarjeta 0000 0000 0000 0000, documento 00000000A';
+    $sanitized = 'Intereses [CUENTA_REDACTADA], tarjeta [TARJETA_REDACTADA], documento [ID_REDACTADO]';
+    $classifier = new FakeTaxKindClassifier([$sanitized => 'interest']);
+    app()->instance(TaxKindClassifier::class, $classifier);
+    mailConfigure($this->owner);
+    $movement = taxMovement($this, 'income', 100, ['concept' => $concept]);
+
+    $this->artisan('flowt:tax:review')->assertSuccessful();
+
+    expect(collect($classifier->calls)->flatten(1)->pluck('concept')->all())->toBe([$sanitized])
+        ->and($movement->fresh()->concept)->toBe($concept)
+        ->and($movement->fresh()->suggested_tax_kind)->toBe('interest');
+});
+
 it('el clasificador de Gemini pide el tipo con esquema y descarta identificadores que no envió', function () {
     $answer = json_encode([['id' => 'a', 'tax_kind' => 'interest'], ['id' => 'intruso', 'tax_kind' => 'donation'], ['id' => 'b']]);
     Http::fake(['generativelanguage.googleapis.com/*' => Http::response(['candidates' => [['content' => ['parts' => [['text' => $answer]]]]]])]);
@@ -162,5 +192,6 @@ it('el clasificador de Gemini pide el tipo con esquema y descarta identificadore
 
 it('programa la revisión del histórico cada hora', function () {
     $event = collect(app(Schedule::class)->events())->first(fn ($event): bool => str_contains($event->command ?? '', 'flowt:tax:review'));
-    expect($event)->not->toBeNull()->and($event->expression)->toBe('0 * * * *')->and($event->withoutOverlapping)->toBeTrue();
+    expect($event)->not->toBeNull()->and($event->expression)->toBe('0 * * * *')->and($event->withoutOverlapping)->toBeTrue()
+        ->and($event->expiresAt)->toBe(30)->and($event->runInBackground)->toBeTrue();
 });

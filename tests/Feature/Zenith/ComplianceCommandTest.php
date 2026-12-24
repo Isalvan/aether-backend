@@ -67,5 +67,6 @@ it('informa de una cuenta seleccionada sin acceso', function () {
 
 it('registra la evaluación cada hora sin solapamientos', function () {
     $events = array_values(array_filter(app(Schedule::class)->events(), static fn ($event): bool => str_contains($event->command ?? '', 'zenith:compliance:evaluate')));
-    expect($events)->toHaveCount(1)->and($events[0]->expression)->toBe('0 * * * *')->and($events[0]->withoutOverlapping)->toBeTrue();
+    expect($events)->toHaveCount(1)->and($events[0]->expression)->toBe('0 * * * *')
+        ->and($events[0]->withoutOverlapping)->toBeTrue()->and($events[0]->expiresAt)->toBe(30);
 });

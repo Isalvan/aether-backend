@@ -11,7 +11,7 @@ use Zenith\Workouts\Models\Workout;
 
 class GetPlan
 {
-    public function __construct(private PlanVersions $versions) {}
+    public function __construct(private PlanVersions $versions, private EffectivePlan $effectivePlan) {}
 
     public function today(string $userId): string
     {
@@ -23,7 +23,7 @@ class GetPlan
     {
         $today = $this->today($userId);
         $date ??= $today;
-        $this->versions->promoteDue($userId, $today);
+        $this->effectivePlan->promoteDue($userId, $today);
 
         return DB::transaction(function () use ($userId, $date, $today): array {
             User::query()->whereKey($userId)->sharedLock()->firstOrFail();

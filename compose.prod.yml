@@ -310,6 +310,8 @@ services:
       BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
     volumes:
       - backups:/backups
+      # Ficheros subidos (iconos e imágenes), en solo lectura: se copian cifrados junto al volcado.
+      - app_storage:/data/storage:ro
     networks:
       - internal
     depends_on:

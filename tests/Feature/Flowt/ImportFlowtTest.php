@@ -667,7 +667,7 @@ it('importa los datos de revisión, la Renta, los avisos descartados y las regla
     // Flowt marcaba como internos algunos traspasos (p. ej. las multas de ZenithFit); la tabla solo lo admite en ingresos y gastos.
     $movements['transfer-in'] = [...$movements['transfer-in'], 'review_version' => 9, 'es_interno' => true];
     $export['collections']['movimientos'] = $movements->values()->all();
-    $export['collections']['review_configuration'] = ['category_huchas' => ['restaurantes' => 'cash', 'desconocida' => 'cash', 'ocio' => 'nope']];
+    $export['collections']['review_configuration'] = ['category_huchas' => ['restaurantes' => 'primary', 'desconocida' => 'primary', 'ocio' => 'cash', 'hogar' => 'nope']];
     $this->paths[] = $file = importFile($export);
     $report = app(ImportFlowt::class)->execute($user, app(ExportReader::class)->read($file));
 
@@ -691,7 +691,7 @@ it('importa los datos de revisión, la Renta, los avisos descartados y las regla
         ->toEqual(collect([[$expense->id, $archived], [$archived, $expense->id]])->sort()->values()->all())
         ->and(TransactionDismissal::query()->where('kind', 'compensation')->sole()->only(['transaction_id', 'other_transaction_id']))
         ->toBe(['transaction_id' => $income->id, 'other_transaction_id' => $expense->id]);
-    expect(CategoryWallet::query()->where('user_id', $user->id)->sole()->wallet_id)->toBe(importedId($user->id, 'huchas', 'cash'))
+    expect(CategoryWallet::query()->where('user_id', $user->id)->sole()->wallet_id)->toBe(importedId($user->id, 'huchas', 'primary'))
         ->and($report->summary()['incidents']['descarte_referencia_inexistente'] ?? null)->not->toBeNull()
         ->and($report->summary()['incidents']['regla_categoria_cartera_invalida'] ?? null)->not->toBeNull();
 
@@ -711,4 +711,16 @@ it('rechaza review_configuration que no sea un objeto', function () {
     $export['collections']['review_configuration'] = [1, 2];
     $this->paths[] = $file = importFile($export);
     expect(fn () => app(ExportReader::class)->read($file))->toThrow(InvalidArgumentException::class, 'review_configuration');
+});
+
+it('omite un movimiento con original_concept mayor de 500 caracteres sin tumbar la importación', function () {
+    $user = flowtUser();
+    $export = importFixture();
+    $export['collections']['movimientos'][4]['original_concept'] = str_repeat('a', 600);
+    $this->paths[] = $file = importFile($export);
+    $report = app(ImportFlowt::class)->execute($user, app(ExportReader::class)->read($file));
+    expect($report->collections['movimientos']['skipped'])->toBe(1)
+        ->and($report->collections['movimientos']['created'])->toBe(6)
+        ->and($report->incidents['texto_descriptivo_invalido']['count'])->toBe(1)
+        ->and(MigrationRun::query()->count())->toBe(1);
 });

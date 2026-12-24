@@ -3,10 +3,12 @@
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Platform\Accounts\Models\UserPreference;
+use Platform\Events\Models\OutboxMessage;
 use Zenith\Compliance\Actions\EvaluateWeek;
 use Zenith\Compliance\Actions\SnapshotWeeklyTarget;
 use Zenith\Compliance\Models\WeeklyTarget;
 use Zenith\Planning\Actions\SavePlan;
+use Zenith\Planning\Models\TrainingSchedule;
 
 require_once __DIR__.'/ComplianceFixtures.php';
 require_once __DIR__.'/ImportFixtures.php';
@@ -79,4 +81,44 @@ it('no fija objetivos futuros y usa el plan vigente al evaluar historia sin inst
     expect(app(SnapshotWeeklyTarget::class)->execute($user->id, '2020-01-01')->goal)->toBe(3);
     expect(fn () => app(SnapshotWeeklyTarget::class)->execute($user->id, '2026-10-19'))->toThrow(InvalidArgumentException::class);
     expect(WeeklyTarget::query()->count())->toBe(1);
+});
+
+it('promueve un plan pendiente vencido antes de fijar el objetivo semanal y evita multas del plan anterior', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-10-14T12:00:00Z'));
+    $user = zenithUser();
+    $routine = fixtureZenithRoutine($user);
+    $save = app(SavePlan::class);
+    $save->execute($user, ['weeks_count' => 1, 'start_date' => '2026-10-12', 'weeks' => [[1 => $routine->id, 2 => $routine->id, 3 => $routine->id, 4 => $routine->id]]]);
+    $save->execute($user, ['weeks_count' => 1, 'start_date' => '2026-10-19', 'weeks' => [[1 => $routine->id]], 'effective_from' => '2026-10-19']);
+
+    // Al vencer la semana del 19 sin haber consultado el plan antes, se evalúa con el plan entrante (1 día).
+    $this->travelTo(CarbonImmutable::parse('2026-10-27T12:00:00Z'));
+    complianceWorkout($user, '2026-10-19');
+    $state = app(EvaluateWeek::class)->execute($user->id, '2026-10-19');
+
+    expect($state->payload())->toMatchArray(['goal' => 1, 'effective_target' => 1, 'training_days' => 1, 'shortfall' => 0, 'status' => 'met'])
+        ->and(WeeklyTarget::query()->where('user_id', $user->id)->where('week_start', '2026-10-19')->sole()->goal)->toBe(1)
+        ->and(OutboxMessage::query()->where('event_name', 'zenith.compliance.shortfall_declared')->count())->toBe(0)
+        ->and(TrainingSchedule::query()->where('user_id', $user->id)->where('kind', 'pending')->exists())->toBeFalse();
+});
+
+it('la promoción de un plan pendiente fija la instantánea semanal con el plan entrante', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-10-14T12:00:00Z'));
+    $user = zenithUser();
+    $routine = fixtureZenithRoutine($user);
+    loginZenith($this, $user);
+    $this->putJson('/api/v1/zenith/plan', ['weeks_count' => 1, 'start_date' => '2026-10-12',
+        'weeks' => [(object) ['1' => $routine->id, '2' => $routine->id, '3' => $routine->id, '4' => $routine->id]]])->assertOk();
+    $this->putJson('/api/v1/zenith/plan', ['weeks_count' => 1, 'start_date' => '2026-10-19',
+        'weeks' => [(object) ['1' => $routine->id]], 'effective_from' => '2026-10-19'])->assertOk();
+
+    $this->travelTo(CarbonImmutable::parse('2026-10-19T08:00:00Z'));
+    $this->getJson('/api/v1/zenith/plan')->assertOk()->assertJsonPath('data.pending', null)->assertJsonPath('data.weeks.0.1.id', $routine->id);
+    expect(WeeklyTarget::query()->where('user_id', $user->id)->where('week_start', '2026-10-19')->sole()->goal)->toBe(1);
+
+    // Un cambio inmediato posterior conserva el objetivo del plan entrante (1), no el del plan sustituido (4).
+    $this->travelTo(CarbonImmutable::parse('2026-10-21T12:00:00Z'));
+    $this->putJson('/api/v1/zenith/plan', ['weeks_count' => 1, 'start_date' => '2026-10-19',
+        'weeks' => [(object) ['1' => $routine->id, '2' => $routine->id, '3' => $routine->id, '4' => $routine->id, '5' => $routine->id]]])->assertOk();
+    expect(app(EvaluateWeek::class)->execute($user->id, '2026-10-19')->goal)->toBe(1);
 });

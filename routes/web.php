@@ -7,6 +7,9 @@ Route::get('/', function () {
     return view('welcome');
 });
 
+// Política de privacidad pública: la exige Google para publicar la app OAuth (inicio de sesión y Gmail).
+Route::view('/privacidad', 'legal.privacidad')->name('privacy');
+
 // Autorización de canales privados de websockets con la misma sesión y el CSRF de la API (solo POST).
 Route::post('/broadcasting/auth', BroadcastAuthController::class)->middleware(['account.session', 'auth:sanctum']);
 

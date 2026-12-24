@@ -143,3 +143,22 @@ it('revisa un movimiento del banco con el contexto, la propuesta y el historial 
     workerCall($this->write, 'revert_review', ['review_id' => $applied['review_id']]);
     expect($expense->fresh()->concept)->toBe('MERCADONA 123');
 });
+
+it('no deja colar otra ruta en un identificador para escribir con un token de lectura', function () {
+    $expense = flowtPosted($this->user, 'expense', 2000, [$this->main->id => -2000], ['concept' => 'MERCADONA 123', 'source' => 'email']);
+    $proposal = ['expected_version' => 1, 'configuration_revision' => 0, 'operation_id' => 'rev-x', 'reason' => 'x',
+        'name' => 'Cambiado', 'evidence' => [['source' => 'movement', 'reference' => $expense->id, 'summary' => 'x']]];
+    foreach ([$expense->id.'/void?x=', $expense->id.'/review?x=', $expense->id.'#', '../transactions/'.$expense->id, 'no-es-un-uuid'] as $movementId) {
+        $response = mcpTool($this->read, 'preview_review', ['movement_id' => $movementId, 'proposal' => $proposal]);
+        expect($response->json('result.isError'))->toBeTrue()
+            ->and($response->json('result.content.0.text'))->toContain('Identificador no válido');
+    }
+    $fresh = $expense->fresh();
+    expect($fresh->concept)->toBe('MERCADONA 123')->and($fresh->status)->not->toBe('voided');
+});
+
+it('sigue aceptando los ids de movimiento con sufijo :out o :in', function () {
+    $expense = flowtPosted($this->user, 'expense', 2000, [$this->main->id => -2000], ['concept' => 'MERCADONA 123', 'source' => 'email']);
+    ReviewJob::query()->create(['user_id' => $this->user->id, 'transaction_id' => $expense->id]);
+    expect(workerCall($this->read, 'get_movement_context', ['movement_id' => strtoupper($expense->id).':out'])['movement']['importe'])->toEqual(20);
+});

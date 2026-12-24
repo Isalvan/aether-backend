@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Aether - despliegue del backend en el VPS (lo llama deploy-hook)
+# ==============================================================================
+# 1. Copia de seguridad cifrada de PostgreSQL (si falla, no se despliega).
+# 2. Sustituye el código de /opt/aether/backend (conserva .env* y lo no versionado).
+# 3. Carga las imágenes que construyó GitHub Actions (docker load). El VPS no
+#    construye nada: compilar aquí lo dejaba sin memoria. Lo que corre sigue en marcha.
+# 4. Migra con la imagen nueva (las migraciones deben ser compatibles con la versión anterior).
+# 5. Recrea los contenedores y comprueba la salud. Si falla, vuelve a la imagen anterior.
+#
+# Uso: deploy-backend <sha40> <paquete.tar.gz>
+# ==============================================================================
+set -euo pipefail
+
+SHA="$1"
+PKG="$2"
+AETHER_ROOT="${AETHER_ROOT:-/opt/aether}"
+VPS_DIR="${AETHER_ROOT}/vps"
+APP_DIR="${AETHER_ROOT}/backend"
+STATE_FILE="${VPS_DIR}/backend.version"
+HEALTH_URL="${AETHER_HEALTH_URL:-https://api.aetherhub.es/api/v1/health}"
+KEEP_IMAGES="${AETHER_KEEP_IMAGES:-4}"
+DC="${VPS_DIR}/dc"
+# Servicios que se recrean. Se nombran siempre: un `up -d` a secas arrancaría
+# mail-listener aunque esté parado a propósito. Para cambiar la lista sin tocar
+# este script: una línea con los servicios en /opt/aether/vps/backend.services.
+SERVICES_FILE="${VPS_DIR}/backend.services"
+DEFAULT_SERVICES="app outbox consumers scheduler push-alarms reverb backup caddy"
+read -r -a SERVICES <<< "$(cat "$SERVICES_FILE" 2>/dev/null || echo "$DEFAULT_SERVICES")"
+# mail-listener se recrea solo si ya está encendido: si no, seguiría con la imagen
+# del día en que se arrancó (pasó del 10/12 al 19/12) y se quedaría sin los arreglos.
+if [ ! -s "$SERVICES_FILE" ] && [ -n "$("$DC" ps -q --status running mail-listener 2>/dev/null || true)" ]; then
+  SERVICES+=(mail-listener)
+fi
+
+log() { printf '[backend %s] %s\n' "$(date -u +%H:%M:%S)" "$*" >&2; }
+die() { log "ERROR: $*"; exit 1; }
+
+NEW_VERSION="${SHA:0:12}"
+PREV_VERSION="$(cat "$STATE_FILE" 2>/dev/null || true)"
+if [ -z "$PREV_VERSION" ]; then
+  # Primer despliegue automático: la versión que corre es la de .env.production.
+  PREV_VERSION="$(sed -n 's/^AETHER_VERSION=//p' "$APP_DIR/.env.production" 2>/dev/null | tr -d '"' | tail -n1)"
+fi
+
+if [ "$NEW_VERSION" = "$PREV_VERSION" ]; then
+  log "la versión ${NEW_VERSION} ya está desplegada; nada que hacer"
+  exit 0
+fi
+
+log "desplegando ${NEW_VERSION} (anterior: ${PREV_VERSION:-desconocida})"
+
+# 1. Copia de seguridad previa.
+log "copia de seguridad previa de PostgreSQL"
+"$DC" run --rm backup /usr/local/bin/backup.sh >&2 || die "la copia de seguridad falló; no se despliega"
+
+# 2. Código nuevo. Se extrae aparte y se sincroniza para no dejar un árbol a medias.
+STAGE="$(mktemp -d "${VPS_DIR}/stage-XXXXXX")"
+trap 'rm -rf "$STAGE"' EXIT
+tar -xzf "$PKG" -C "$STAGE"
+# Paquete: src/ (git archive) + images.tar (docker save de app, caddy y backup).
+[ -f "$STAGE/src/compose.prod.yml" ] || die "el paquete no parece aether-backend"
+[ -f "$STAGE/images.tar" ] || die "el paquete no trae las imágenes construidas"
+
+log "sincronizando código en ${APP_DIR}"
+# Lo que se borre o sustituya queda en releases/<fecha> por si acaso.
+rsync -a --delete --backup --backup-dir="${AETHER_ROOT}/releases/$(date -u +%Y%m%dT%H%M%SZ)-${PREV_VERSION:-inicial}" \
+  --exclude '/.env*' \
+  --exclude '/.deployed-commit' \
+  --exclude '/storage/app/private/' \
+  --exclude '/storage/logs/' \
+  "$STAGE/src/" "$APP_DIR/"
+echo "$SHA" > "$APP_DIR/.deployed-commit"
+
+export AETHER_VERSION="$NEW_VERSION"
+
+# 3. Cargar las imágenes construidas en GitHub, sin parar nada.
+log "cargando imágenes ${NEW_VERSION}"
+docker load -i "$STAGE/images.tar" >&2
+rm -f "$STAGE/images.tar"
+for repo in aether-backend aether-caddy aether-backup; do
+  docker image inspect "${repo}:${NEW_VERSION}" >/dev/null 2>&1 || die "falta la imagen ${repo}:${NEW_VERSION}"
+done
+
+# 4. Migraciones con la imagen nueva antes de cambiar los contenedores.
+log "aplicando migraciones"
+"$DC" run --rm --no-deps -e APP_VERSION="$NEW_VERSION" app php artisan migrate --force >&2 \
+  || die "las migraciones fallaron; sigue corriendo ${PREV_VERSION:-la versión anterior} (revisa la copia previa)"
+
+# 5. Recrear contenedores y comprobar salud (status ok y la versión esperada).
+log "recreando contenedores"
+"$DC" up -d --no-build "${SERVICES[@]}" >&2
+
+healthy() {
+  local i body
+  for i in $(seq 1 30); do
+    body="$(curl -fsS --max-time 5 "$HEALTH_URL" 2>/dev/null || true)"
+    if printf '%s' "$body" | grep -q '"status" *: *"ok"' \
+      && printf '%s' "$body" | grep -q "\"version\" *: *\"${AETHER_VERSION}\""; then
+      log "salud OK: ${body:0:200}"
+      return 0
+    fi
+    sleep 4
+  done
+  return 1
+}
+
+if ! healthy; then
+  log "la comprobación de salud falló"
+  if [ -n "$PREV_VERSION" ]; then
+    export AETHER_VERSION="$PREV_VERSION"
+    log "volviendo a ${PREV_VERSION} (las migraciones aplicadas NO se deshacen)"
+    "$DC" up -d --no-build "${SERVICES[@]}" >&2 || true
+    healthy || log "la versión anterior tampoco responde: revisar a mano"
+  fi
+  die "despliegue de ${NEW_VERSION} fallido"
+fi
+
+echo "$NEW_VERSION" > "$STATE_FILE"
+echo "$(date -u +%FT%TZ) ${SHA}" >> "${VPS_DIR}/backend.history"
+
+# Limpieza: conservar las últimas imágenes etiquetadas para poder volver atrás.
+for repo in aether-backend aether-caddy aether-backup; do
+  docker image ls "$repo" --format '{{.CreatedAt}}\t{{.Tag}}' \
+    | sort -r | tail -n "+$((KEEP_IMAGES + 1))" | cut -f2 \
+    | { grep -v -x -e latest -e "$NEW_VERSION" -e "${PREV_VERSION:-none}" || true; } \
+    | while read -r tag; do docker image rm "${repo}:${tag}" >/dev/null 2>&1 || true; done
+done
+docker image prune -f >/dev/null 2>&1 || true
+find "${AETHER_ROOT}/releases" -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} + 2>/dev/null || true
+
+log "desplegado ${NEW_VERSION}"

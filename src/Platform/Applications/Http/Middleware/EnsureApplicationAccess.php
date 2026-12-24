@@ -24,6 +24,11 @@ class EnsureApplicationAccess
             return response()->json(['message' => 'No tienes acceso a esta aplicación.'], 403);
         }
 
+        // Verla en la portada del Hub no es entrar en ella.
+        if (! $request->routeIs('hub-card.*')) {
+            $this->access->recordFirstUse($user, $application);
+        }
+
         return $next($request);
     }
 }

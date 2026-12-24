@@ -2,9 +2,9 @@
 
 namespace Flowt\Transactions;
 
+use Brick\Math\BigInteger;
 use Carbon\CarbonImmutable;
 use Flowt\Transactions\Models\Transaction;
-use Flowt\Transactions\Models\TransactionEntry;
 use Flowt\Wallets\WalletBalances;
 use Illuminate\Support\Collection;
 use Platform\Accounts\Models\UserPreference;
@@ -83,7 +83,7 @@ class TransactionSummary
     }
 
     /**
-     * Grupo o grupos a los que suma un movimiento. Por cartera, el neto se reparte en proporción a sus apuntes.
+     * Grupo o grupos a los que suma un movimiento. Por cartera, los apuntes conservan el signo relativo al tipo de movimiento.
      *
      * @return list<array{0: string|null, 1: string, 2: int}>
      */
@@ -102,20 +102,26 @@ class TransactionSummary
             return [[$transaction->category->id, $transaction->category->label, $net]];
         }
 
-        $entries = collect($transaction->netEntries());
-        if ($entries->isEmpty()) {
+        $entries = $transaction->netEntries();
+        if ($entries === []) {
             return [[null, 'Sin cartera', $net]];
         }
-        $gross = WalletBalances::sum($entries->map(fn (TransactionEntry $entry): int => abs($entry->amount_minor)));
+        $direction = $transaction->kind === Transaction::KIND_INCOME ? 1 : -1;
+        $gross = $transaction->amount_minor;
+        $last = array_key_last($entries);
         $result = [];
+        $cumulative = 0;
         $assigned = 0;
         foreach ($entries as $index => $entry) {
-            $share = $index === $entries->count() - 1
-                ? $net - $assigned
-                // En coma flotante para no desbordar el producto; el último apunte se queda el resto exacto.
-                : min($net - $assigned, (int) floor(abs($entry->amount_minor) / max(1, $gross) * $net));
-            $assigned += $share;
-            $result[] = [$entry->wallet_id, $entry->wallet->name ?? 'Cartera', $share];
+            // Redondear el acumulado reparte los céntimos sin invertir el signo de ningún apunte.
+            $cumulative = WalletBalances::sum([$cumulative, $direction * $entry->amount_minor]);
+            $rounded = match (true) {
+                $index === $last => $net,
+                $net === $gross => $cumulative,
+                default => BigInteger::of($cumulative)->multipliedBy($net)->quotient($gross)->toInt(),
+            };
+            $result[] = [$entry->wallet_id, $entry->wallet->name ?? 'Cartera', $rounded - $assigned];
+            $assigned = $rounded;
         }
 
         return $result;

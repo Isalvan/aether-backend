@@ -3,19 +3,19 @@
 namespace Flowt\Mail\Actions;
 
 use Flowt\Mail\Contracts\GmailClient;
+use Flowt\Mail\MailUserAccess;
 use Flowt\Mail\Models\BankEmail;
 use Flowt\Mail\Models\MailConnection;
 use Flowt\Mail\Models\MailSettings;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Platform\Applications\ApplicationAccess;
-use Platform\Identity\Models\User;
+use Illuminate\Support\Facades\Log;
 use Platform\Realtime\Actions\NotifyChange;
 use Throwable;
 
 class SyncBankEmails
 {
-    public function __construct(private GmailClient $gmail, private ProcessBankEmail $process, private ApplicationAccess $access, private NotifyChange $notify) {}
+    public function __construct(private GmailClient $gmail, private ProcessBankEmail $process, private MailUserAccess $access, private NotifyChange $notify) {}
 
     public function execute(MailConnection $connection): bool
     {
@@ -35,11 +35,8 @@ class SyncBankEmails
             }
             $connection->refresh();
             $settings = MailSettings::forUser($connection->user_id);
-            $user = User::query()->find($connection->user_id);
-            $application = $user === null ? null : $this->access->catalogFor($user)->where('key', 'flowt')->first();
             if ($connection->status !== 'active' || $connection->token === null || ! $settings->enabled
-                || blank($settings->gemini_api_key) || $settings->senders === [] || $user === null || ! $user->isActive()
-                || $application === null || ! $this->access->hasAccess($user, $application)) {
+                || blank($settings->gemini_api_key) || $settings->senders === [] || ! $this->access->allows($connection->user_id)) {
                 return true;
             }
             $startedAt = now()->utc();
@@ -61,6 +58,8 @@ class SyncBankEmails
                 MailConnection::query()->whereKey($connection->id)->where('status', 'active')
                     ->where('gmail_account', $connection->gmail_account)->update(['last_read_at' => $startedAt]);
             } catch (Throwable $exception) {
+                // Solo la clase: los mensajes de transporte pueden llevar tokens o texto de correos.
+                Log::warning('No se pudo buscar avisos nuevos en Gmail.', ['connection_id' => $connection->id, 'error' => class_basename($exception)]);
                 $success = false;
             }
             // Los fallos antiguos se reintentan aunque falle la búsqueda de nuevos correos.

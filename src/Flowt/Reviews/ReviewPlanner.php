@@ -49,6 +49,9 @@ class ReviewPlanner
         if (! is_string($proposal['operation_id'] ?? null) || trim($proposal['operation_id']) === '') {
             throw new ReviewRejected('invalid_operation', 'Falta el identificador de operación.', 'operation_id');
         }
+        if (mb_strlen(trim($proposal['operation_id'])) > 200) {
+            throw new ReviewRejected('invalid_operation', 'El identificador de operación no puede pasar de 200 caracteres.', 'operation_id');
+        }
         if (! is_string($proposal['reason'] ?? null) || trim($proposal['reason']) === '') {
             throw new ReviewRejected('missing_reason', 'La revisión necesita una explicación.', 'reason');
         }
@@ -133,7 +136,9 @@ class ReviewPlanner
         $deltas = [];
         if ($target !== null && $target !== $currentWallet) {
             $deltas = $this->reassignment->plan($transaction, $target, $wallets);
-            $changes['wallet_id'] = $target;
+            if ($deltas !== []) {
+                $changes['wallet_id'] = $target;
+            }
         }
 
         return [
@@ -194,7 +199,8 @@ class ReviewPlanner
         }
         $timezone = UserPreference::forUser($transaction->user_id)->timezone;
         $anchor = self::localDate($data['anchor_date'], $timezone);
-        $evidence = Transaction::query()->where('user_id', $transaction->user_id)->whereIn('id', $ids)->with('entries')->lockForUpdate()->get()->keyBy('id');
+        $evidence = Transaction::query()->where('user_id', $transaction->user_id)->whereIn('id', $ids)
+            ->with('entries')->orderBy('id')->lockForUpdate()->get()->keyBy('id');
         if ($evidence->count() !== count($ids)) {
             throw new ReviewRejected('invalid_evidence', 'Un movimiento de prueba no existe.', 'new_subscription.evidence_transaction_ids');
         }

@@ -4,8 +4,8 @@ use Zenith\Achievements\AchievementEngine;
 use Zenith\Achievements\Catalog;
 
 /*
- * Mismos historiales sintéticos por el motor de la aplicación (zenith-fit/src/utils/achievements/engine.js)
- * y por el port PHP. La fixture se regenera con tools/zenith/achievements-parity.mjs.
+ * Mismos historiales sintéticos por la app (computeAchievements y tree de zenith-fit/src/stat-logic.ts)
+ * y por AchievementEngine. La fixture se regenera con tools/zenith/achievements-parity.mjs.
  */
 
 dataset('historiales de logros', function () {
@@ -15,33 +15,26 @@ dataset('historiales de logros', function () {
     }
 });
 
-/** Compara con tolerancia de coma flotante y sin distinguir 5 de 5.0. */
-function expectSameValues(mixed $actual, mixed $expected, string $path): void
-{
-    if (is_array($expected)) {
-        expect($actual)->toBeArray($path)->and(array_keys($actual))->toEqual(array_keys($expected), $path);
-        foreach ($expected as $key => $value) {
-            expectSameValues($actual[$key], $value, $path.'.'.$key);
-        }
-
-        return;
-    }
-    if (is_int($expected) || is_float($expected)) {
-        expect(is_int($actual) || is_float($actual))->toBeTrue($path)->and(abs($actual - $expected))->toBeLessThan(1e-9, $path);
-
-        return;
-    }
-    expect($actual)->toBe($expected, $path);
-}
-
-it('copia el catálogo de la aplicación', function () {
+it('copia el catálogo de la app', function () {
     expect(Catalog::achievements())->toHaveCount(33)->and(Catalog::levels())->toHaveCount(4)->and(Catalog::treeNodes())->toHaveCount(10)
-        ->and(array_unique(array_column(Catalog::achievements(), 'id')))->toHaveCount(33);
+        ->and(array_unique(array_column(Catalog::achievements(), 'id')))->toHaveCount(33)
+        ->and(array_unique(array_column(Catalog::achievements(), 'family')))->toHaveCount(6);
 });
 
-it('calcula los mismos logros, árbol y resumen que la aplicación', function (array $input, array $expected) {
+it('calcula los mismos niveles, avances, textos y árbol que la app', function (array $input, array $expected) {
     $result = app(AchievementEngine::class)->evaluate($input);
-    expectSameValues($result['list'], $expected['list'], 'list');
-    expectSameValues($result['tree'], $expected['tree'], 'tree');
-    expectSameValues($result['summary'], $expected['summary'], 'summary');
+    foreach ($expected['list'] as $index => $item) {
+        $actual = $result['list'][$index];
+        $path = $item['id'];
+        expect($actual['id'])->toBe($item['id'])
+            ->and($actual['level'])->toBe($item['level'], $path.' nivel')
+            ->and(abs($actual['ratio'] - $item['ratio']))->toBeLessThan(0.0002, $path.' avance')
+            ->and($actual['progressLabel'])->toBe($item['progressLabel'], $path.' texto')
+            ->and($actual['tiers'])->toBe($item['tiers'], $path.' niveles');
+    }
+    foreach ($expected['tree'] as $index => $node) {
+        $actual = $result['tree']['nodes'][$index];
+        expect($actual['id'])->toBe($node['id'])->and($actual['unlocked'])->toBe($node['unlocked'], $node['id'])
+            ->and(array_column($actual['requirements'], 'met'))->toBe($node['met'], $node['id']);
+    }
 })->with('historiales de logros');

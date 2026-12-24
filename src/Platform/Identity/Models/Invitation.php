@@ -18,12 +18,17 @@ use Platform\System\Traits\HasUuidV7;
  * @property Carbon $expires_at
  * @property Carbon|null $accepted_at
  * @property Carbon|null $revoked_at
+ * @property list<string> $application_ids
  * @property Carbon $created_at
  * @property Carbon $updated_at
  */
 class Invitation extends Model
 {
     use HasFactory, HasUuidV7;
+
+    protected $attributes = [
+        'application_ids' => '[]',
+    ];
 
     protected $fillable = [
         'email',
@@ -33,6 +38,7 @@ class Invitation extends Model
         'expires_at',
         'accepted_at',
         'revoked_at',
+        'application_ids',
     ];
 
     protected function casts(): array
@@ -41,6 +47,7 @@ class Invitation extends Model
             'expires_at' => 'datetime',
             'accepted_at' => 'datetime',
             'revoked_at' => 'datetime',
+            'application_ids' => 'array',
         ];
     }
 

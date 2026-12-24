@@ -5,15 +5,16 @@ namespace Automation\Penalties\Actions;
 use Automation\Penalties\Models\Penalty;
 use Automation\Penalties\Models\PenaltyRule;
 use Illuminate\Support\Facades\DB;
+use Platform\Applications\ApplicationAccess;
 use Platform\Events\Actions\RecordOutboxMessage;
 use Platform\Identity\Models\User;
 use Platform\Realtime\Actions\NotifyChange;
 
 class EvaluatePenalties
 {
-    public function __construct(private RecordOutboxMessage $outbox, private NotifyChange $notify) {}
+    public function __construct(private RecordOutboxMessage $outbox, private NotifyChange $notify, private ApplicationAccess $access) {}
 
-    /** @param list<string> $missedDates  días del plan multados, uno por unidad (el primero es la unidad 1) */
+    /** @param list<string> $missedDates  días del plan vencidos sin cubrir en la semana */
     public function execute(string $userId, string $weekStart, int $shortfall, int $previousShortfall, array $missedDates = []): void
     {
         DB::transaction(function () use ($userId, $weekStart, $shortfall, $previousShortfall, $missedDates): void {
@@ -23,18 +24,39 @@ class EvaluatePenalties
             }
             $rule = PenaltyRule::forUser($userId);
             $eligible = ! $user->trashed() && $rule->enabled && $rule->activation_week_start !== null
-                && $weekStart >= $rule->activation_week_start->toDateString();
+                && $weekStart >= $rule->activation_week_start->toDateString()
+                // Sin Zenith o sin Flowt no hay multas nuevas: quedan omitidas y no se cobran al volver.
+                && ! $this->access->isBlocked($userId, 'zenith') && ! $this->access->isBlocked($userId, 'flowt');
 
-            for ($unit = 1; $unit <= max($shortfall, $previousShortfall); $unit++) {
-                if (Penalty::query()->where('user_id', $userId)->where('week_start', $weekStart)->where('unit', $unit)->exists()) {
-                    // Una unidad omitida, rechazada o reembolsada no vuelve a cobrarse.
-                    continue;
+            $existing = Penalty::query()->where('user_id', $userId)->where('week_start', $weekStart)->get()->keyBy('unit');
+            $usedDates = [];
+            foreach ($existing as $penalty) {
+                if ($penalty->missed_date !== null) {
+                    $usedDates[$penalty->missed_date->toDateString()] = true;
                 }
+            }
+            $newUnits = [];
+            for ($unit = 1; $unit <= max($shortfall, $previousShortfall); $unit++) {
+                // Una unidad omitida, rechazada, importada o reembolsada no vuelve a cobrarse.
+                if (! $existing->has($unit)) {
+                    $newUnits[] = $unit;
+                }
+            }
+            $availableDates = array_values(array_filter(
+                array_unique($missedDates),
+                static fn (string $date): bool => ! isset($usedDates[$date]),
+            ));
+            $activeNewUnits = count(array_filter($newUnits, static fn (int $unit): bool => $unit <= $shortfall));
+            $assignedDates = $activeNewUnits > 0 ? array_slice($availableDates, -$activeNewUnits) : [];
+
+            foreach ($newUnits as $unit) {
                 // Si la resolución llega antes que la declaración, estas unidades ya recuperadas
                 // se conservan como omitidas para impedir que el mensaje antiguo las cobre después.
                 $requested = $eligible && $unit <= $shortfall;
+                $missedDate = $unit <= $shortfall ? array_shift($assignedDates) : null;
                 $penalty = Penalty::query()->create([
                     'user_id' => $userId, 'week_start' => $weekStart, 'unit' => $unit,
+                    'missed_date' => $missedDate,
                     'amount_minor' => $rule->amount_minor, 'currency' => $rule->currency,
                     'source_wallet_id' => $rule->source_wallet_id, 'target_wallet_id' => $rule->target_wallet_id,
                     'status' => $requested ? Penalty::REQUESTED : Penalty::SKIPPED,
@@ -47,7 +69,7 @@ class EvaluatePenalties
                         payload: ['penalty_id' => $penalty->id, 'user_id' => $userId, 'week_start' => $weekStart,
                             'unit' => $unit, 'amount_minor' => $penalty->amount_minor, 'currency' => $penalty->currency,
                             'source_wallet_id' => $penalty->source_wallet_id, 'target_wallet_id' => $penalty->target_wallet_id,
-                            'missed_date' => $missedDates[$unit - 1] ?? null],
+                            'missed_date' => $missedDate],
                         userId: $userId,
                     );
                 }

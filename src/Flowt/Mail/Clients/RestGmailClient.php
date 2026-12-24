@@ -4,12 +4,14 @@ namespace Flowt\Mail\Clients;
 
 use Carbon\CarbonImmutable;
 use Flowt\Mail\Contracts\GmailClient;
+use Flowt\Mail\Exceptions\GmailAccessRevoked;
 use Flowt\Mail\GmailMessage;
 use Flowt\Mail\Models\MailConnection;
 use Flowt\Mail\SanitizeBankEmail;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Throwable;
 use ValueError;
@@ -109,10 +111,7 @@ class RestGmailClient implements GmailClient
         $authentication = $headers['authentication-results'] ?? '';
         $address = self::senderAddress($sender);
         $domain = $address !== null ? substr($address, (int) strpos($address, '@') + 1) : '';
-        $authenticated = str_starts_with(strtolower(ltrim($authentication)), 'mx.google.com;')
-            && preg_match('/\bdmarc=pass\b/i', $authentication) === 1
-            && preg_match('/\bheader\.from=([a-z0-9.-]+)(?:[;\s]|$)/i', $authentication, $match) === 1
-            && self::alignedDomain(strtolower($domain), strtolower($match[1]));
+        $authenticated = self::passesDmarc($authentication, strtolower($domain));
 
         return new GmailMessage(
             $messageId, isset($data['threadId']) ? (string) $data['threadId'] : null,
@@ -120,6 +119,32 @@ class RestGmailClient implements GmailClient
             CarbonImmutable::createFromTimestampUTC(intdiv((int) $data['internalDate'], 1000)),
             mb_substr($this->body($data['payload']), 0, 100_000), $authenticated,
         );
+    }
+
+    private static function passesDmarc(string $authentication, string $domain): bool
+    {
+        // Los comentarios pueden anidarse. Los valores entre comillas pueden contener punto y coma.
+        $pattern = <<<'REGEX'
+        ~(\((?:[^()\\]++|\\.|(?1))*\))|"(?:[^"\\]++|\\.)*"~s
+        REGEX;
+        $results = preg_replace_callback($pattern, fn (array $match): string => $match[0][0] === '(' ? ' ' : '#', $authentication);
+        if ($results === null || strpbrk($results, '()"') !== false) {
+            return false;
+        }
+
+        $clauses = explode(';', $results);
+        if (strcasecmp(trim((string) array_shift($clauses)), 'mx.google.com') !== 0) {
+            return false;
+        }
+
+        foreach ($clauses as $clause) {
+            if (preg_match('/^\s*dmarc=pass\s+.*?(?<!\S)header\.from=([a-z0-9.-]+)(?=\s|$)/is', $clause, $match) === 1
+                && self::alignedDomain($domain, strtolower($match[1]))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -286,7 +311,8 @@ class RestGmailClient implements GmailClient
 
     private function accessToken(MailConnection $connection, bool $refresh = false): string
     {
-        return DB::transaction(function () use ($connection, $refresh): string {
+        // null: Google rechazó la renovación y la conexión se guardó desconectada (fuera de la transacción se avisa).
+        $token = DB::transaction(function () use ($connection, $refresh): ?string {
             $current = MailConnection::query()->whereKey($connection->id)->lockForUpdate()->firstOrFail();
             $token = $current->token;
             if ($current->status !== 'active' || $token === null) {
@@ -296,10 +322,17 @@ class RestGmailClient implements GmailClient
                 throw new RuntimeException('La cuenta Gmail ha cambiado.');
             }
             if ($refresh || $token['expires_at'] <= now()->timestamp + 60) {
-                $data = $this->json(Http::asForm()->timeout(30)->post('https://oauth2.googleapis.com/token', [
+                $response = Http::asForm()->timeout(30)->post('https://oauth2.googleapis.com/token', [
                     'client_id' => config('services.google.client_id'), 'client_secret' => config('services.google.client_secret'),
                     'refresh_token' => $token['refresh_token'], 'grant_type' => 'refresh_token',
-                ]));
+                ]);
+                if ($response->status() === 400 && $response->json('error') === 'invalid_grant') {
+                    // Sin esto el sondeo fallaría en silencio cada cinco minutos y la app seguiría mostrando «conectado».
+                    $current->update(['status' => 'disconnected', 'token' => null, 'watch_history_id' => null, 'watch_expires_at' => null]);
+
+                    return null;
+                }
+                $data = $this->json($response);
                 if (! is_string($data['access_token'] ?? null) || $data['access_token'] === '') {
                     throw new RuntimeException('No se pudo renovar la conexión de Gmail.');
                 }
@@ -310,6 +343,13 @@ class RestGmailClient implements GmailClient
 
             return $token['access_token'];
         });
+        if ($token === null) {
+            Log::warning('Google retiró el acceso a Gmail; la conexión queda desconectada hasta que se vuelva a conectar.', ['connection_id' => $connection->id]);
+
+            throw new GmailAccessRevoked;
+        }
+
+        return $token;
     }
 
     /** @return array<string, mixed> */

@@ -1,5 +1,6 @@
 <?php
 
+use Database\Factories\ApplicationFactory;
 use Database\Factories\InvitationFactory;
 use Database\Factories\UserFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -8,8 +9,10 @@ use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\GoogleProvider;
 use Laravel\Socialite\Two\InvalidStateException;
 use Laravel\Socialite\Two\User as GoogleUser;
+use Platform\Applications\Enums\ApplicationStatus;
 use Platform\Audit\Models\AuditEntry;
 use Platform\Identity\Enums\UserStatus;
+use Platform\Identity\Http\Controllers\GoogleAuthController;
 use Platform\Identity\Models\User;
 use Platform\Identity\Models\UserIdentity;
 
@@ -197,12 +200,16 @@ it('logs in by subject, rotates the session and exposes the linked identity in m
     $identity = googleAuthIdentity($user);
     mockGoogleAuthProfile(googleAuthProfile());
 
-    $this->withSession(['google' => ['intent' => 'login']]);
+    $this->withSession([
+        'google' => ['intent' => 'login'],
+        'auth.google_reauthenticated_at' => ['user_id' => $user->id, 'at' => now()->getTimestamp()],
+    ]);
     $previousSession = session()->getId();
     $this->get('/api/v1/auth/google/callback?state=testing-state&code=testing-code')
         ->assertRedirect('/console?google=ok&action=login')
         ->assertSessionHas('session_version', 3)
-        ->assertSessionMissing('google');
+        ->assertSessionMissing('google')
+        ->assertSessionMissing('auth.google_reauthenticated_at');
 
     $this->assertAuthenticatedAs($user, 'web');
     expect(session()->getId())->not->toBe($previousSession)
@@ -503,6 +510,7 @@ it('rejects incomplete or invalid verified Google profiles without creating iden
 ]);
 
 it('confirms reauthentication only for the Google identity linked to the session account', function (string $kind) {
+    $this->freezeTime();
     $user = UserFactory::new()->create();
     if ($kind !== 'unlinked') {
         googleAuthIdentity($user, $kind === 'other-subject' ? 'another-subject' : 'google-subject-test');
@@ -516,7 +524,8 @@ it('confirms reauthentication only for the Google identity linked to the session
     ])->get('/api/v1/auth/google/callback');
 
     if ($kind === 'linked') {
-        $response->assertRedirect('/console?google=ok&action=reauthenticated')->assertSessionHas('auth.google_reauthenticated_at');
+        $response->assertRedirect('/console?google=ok&action=reauthenticated')
+            ->assertSessionHas('auth.google_reauthenticated_at', ['user_id' => $user->id, 'at' => now()->getTimestamp()]);
         expect(AuditEntry::sole()->action)->toBe('identity.google.reauthenticated');
     } else {
         $response->assertRedirect('/console?google=error&code=reauth_mismatch')->assertSessionMissing('auth.google_reauthenticated_at');
@@ -549,3 +558,32 @@ it('returns to an allowed frontend URL and ignores any other requested destinati
     'not allowed' => ['https://evil.example.test/', '/console'],
     'prefix of allowed' => ['http://localhost:5173/evil', '/console'],
 ]);
+
+it('returns to the frontend of a catalog application without listing it in AETHER_GOOGLE_RETURN_URLS', function (string $frontendUrl, string $requested, ApplicationStatus $status, string $expected) {
+    config(['platform.auth.google_return_urls' => ['http://localhost:5173/'], 'platform.auth.google_return_url' => '/console']);
+    ApplicationFactory::new()->create(['key' => 'percha', 'frontend_url' => $frontendUrl, 'status' => $status]);
+    $provider = Mockery::mock(GoogleProvider::class);
+    $provider->shouldReceive('scopes')->once()->andReturnSelf();
+    $provider->shouldReceive('redirect')->once()->andReturn(redirect()->away('https://accounts.google.com/o/oauth2/auth?state=s'));
+    $provider->shouldReceive('user')->once()->andReturn(googleAuthProfile());
+    Socialite::shouldReceive('driver')->with('google')->twice()->andReturn($provider);
+    googleAuthIdentity(UserFactory::new()->create());
+
+    $this->get('/api/v1/auth/google/redirect?return='.urlencode($requested))->assertRedirect('https://accounts.google.com/o/oauth2/auth?state=s');
+    $this->get('/api/v1/auth/google/callback')->assertRedirect($expected.'?google=ok&action=login');
+})->with([
+    'same url' => ['https://percha.example.test', 'https://percha.example.test', ApplicationStatus::ACTIVE, 'https://percha.example.test'],
+    'trailing slash in request' => ['https://percha.example.test', 'https://percha.example.test/', ApplicationStatus::DEVELOPMENT, 'https://percha.example.test/'],
+    'trailing slash in catalog' => ['https://percha.example.test/', 'https://percha.example.test', ApplicationStatus::ACTIVE, 'https://percha.example.test'],
+    'in a folder' => ['https://apps.example.test/percha/', 'https://apps.example.test/percha', ApplicationStatus::ACTIVE, 'https://apps.example.test/percha'],
+    'subpath is not allowed' => ['https://percha.example.test', 'https://percha.example.test/evil', ApplicationStatus::ACTIVE, '/console'],
+    'other host is not allowed' => ['https://percha.example.test', 'https://percha.example.test.evil.test', ApplicationStatus::ACTIVE, '/console'],
+    'disabled application' => ['https://percha.example.test', 'https://percha.example.test', ApplicationStatus::DISABLED, '/console'],
+]);
+
+it('accepts a configured return URL without its trailing slash', function () {
+    config(['platform.auth.google_return_urls' => ['https://flowt.example.test/']]);
+
+    expect(GoogleAuthController::isAllowedReturnUrl('https://flowt.example.test'))->toBeTrue()
+        ->and(GoogleAuthController::isAllowedReturnUrl('https://flowt.example.test/x'))->toBeFalse();
+});

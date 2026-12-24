@@ -2,22 +2,30 @@
 
 namespace Platform\Identity\Http\Controllers;
 
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use OpenApi\Attributes as OA;
 use Platform\Accounts\Models\UserPreference;
 use Platform\Identity\Actions\CreateInvitedUser;
-use Platform\Identity\Actions\ValidateInvitation;
 use Platform\Identity\Enums\UserStatus;
+use Platform\Identity\Http\GoogleReauthentication;
 use Platform\Identity\Models\User;
 use Platform\Identity\Models\UserIdentity;
 use Platform\Identity\Rules\NoNullByte;
+use Platform\Identity\Sessions\LoggedOutSessions;
 
 class AuthController
 {
+    /** Fallos de contraseña admitidos por cuenta en la ventana antes de responder 429. */
+    private const MAX_FAILED_LOGINS = 10;
+
+    private const FAILED_LOGIN_WINDOW_SECONDS = 900;
+
     #[OA\Post(
         path: '/api/v1/auth/register',
         summary: 'Registro de nuevo usuario mediante invitación',
@@ -53,7 +61,7 @@ class AuthController
             ),
             new OA\Response(
                 response: 422,
-                description: 'Fallo de validación o invitación no válida',
+                description: 'Fallo de validación, invitación no válida o correo en conflicto. Los dos últimos casos devuelven el mismo error en invitation_token.',
                 content: new OA\JsonContent(ref: '#/components/schemas/ValidationErrorResponse')
             ),
             new OA\Response(
@@ -66,7 +74,7 @@ class AuthController
             ),
         ]
     )]
-    public function register(Request $request, ValidateInvitation $validateInvitation, CreateInvitedUser $createInvitedUser): JsonResponse
+    public function register(Request $request, CreateInvitedUser $createInvitedUser): JsonResponse
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -75,24 +83,16 @@ class AuthController
             'invitation_token' => ['required', 'string', 'min:32', 'max:255'],
         ]);
 
-        $email = strtolower(trim($data['email']));
-        $invitation = $validateInvitation->execute($data['invitation_token'], $email);
-
-        if (! $invitation) {
-            throw ValidationException::withMessages([
-                'invitation_token' => ['Los datos de invitación no son válidos.'],
-            ]);
-        }
-
         try {
-            $user = $createInvitedUser->execute($data['name'], $email, $data['password'], $data['invitation_token']);
-        } catch (InvalidArgumentException $exception) {
+            $user = $createInvitedUser->execute($data['name'], $data['email'], $data['password'], $data['invitation_token']);
+        } catch (InvalidArgumentException|UniqueConstraintViolationException) {
             throw ValidationException::withMessages([
                 'invitation_token' => ['Los datos de invitación no son válidos.'],
             ]);
         }
 
         Auth::guard('web')->login($user);
+        GoogleReauthentication::forget($request->session());
         $request->session()->regenerate();
         $request->session()->put('session_version', $user->session_version);
 
@@ -155,12 +155,25 @@ class AuthController
         $credentials['email'] = strtolower(trim($credentials['email']));
         $credentials['status'] = UserStatus::ACTIVE->value;
 
+        // Además del límite por IP (throttle:auth), los fallos se cuentan por cuenta: repartir los intentos
+        // entre muchas IP no permite probar contraseñas de una misma cuenta sin freno.
+        $throttleKey = 'login-failures:'.hash('sha256', $credentials['email']);
+        if (RateLimiter::tooManyAttempts($throttleKey, self::MAX_FAILED_LOGINS)) {
+            return response()->json(['message' => 'Demasiados intentos fallidos. Inténtalo más tarde.'], 429, [
+                'Retry-After' => (string) RateLimiter::availableIn($throttleKey),
+            ]);
+        }
+
         if (! Auth::guard('web')->attempt($credentials)) {
+            RateLimiter::hit($throttleKey, self::FAILED_LOGIN_WINDOW_SECONDS);
+
             throw ValidationException::withMessages([
                 'email' => ['Las credenciales no son válidas.'],
             ]);
         }
+        RateLimiter::clear($throttleKey);
 
+        GoogleReauthentication::forget($request->session());
         $request->session()->regenerate();
         /** @var User $user */
         $user = Auth::guard('web')->user();
@@ -234,9 +247,11 @@ class AuthController
     )]
     public function logout(Request $request): JsonResponse
     {
+        $sessionId = $request->session()->getId();
         Auth::guard('web')->logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+        LoggedOutSessions::forget($sessionId);
 
         return response()->json(null, 204);
     }

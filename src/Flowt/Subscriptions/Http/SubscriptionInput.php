@@ -15,17 +15,17 @@ class SubscriptionInput
 
         return [
             'name' => [$required, 'required', 'string', 'min:1', 'max:100'],
-            'total_amount_minor' => [$required, self::amount()],
+            'total_amount_minor' => [$required, 'required', self::amount()],
             'user_amount_minor' => ['sometimes', 'nullable', self::amount()],
             'currency' => ['sometimes', 'required', 'string', Rule::in(config('flowt.currencies'))],
             'frequency' => [$required, 'required', Rule::in(array_keys(Subscription::FREQUENCY_MONTHS))],
-            'start_date' => ['sometimes', 'required', 'date_format:Y-m-d'],
+            'start_date' => ['sometimes', 'required', 'date_format:Y-m-d', 'after_or_equal:1900-01-01', 'before_or_equal:2100-12-31'],
             'payment_day' => ['sometimes', 'required', 'integer', 'between:1,31'],
             'category' => [$required, 'required', Rule::in(Subscription::CATEGORIES)],
             'color' => ['sometimes', 'required', 'string', 'regex:/^#[0-9a-f]{6}$/D'],
             'is_active' => ['sometimes', 'required', 'boolean'],
             'wallet_id' => ['sometimes', 'nullable', 'uuid'],
-            'cancel_effective_date' => $update ? ['sometimes', 'nullable', 'date_format:Y-m-d'] : ['missing'],
+            'cancel_effective_date' => $update ? ['sometimes', 'nullable', 'date_format:Y-m-d', 'after_or_equal:1900-01-01', 'before_or_equal:2100-12-31'] : ['missing'],
             'user_id' => ['missing'],
         ];
     }

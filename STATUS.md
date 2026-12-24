@@ -15,7 +15,7 @@ En `main` están integradas las fases 0 a 8 (Platform, Flowt y Zenith), la 7.5 d
 | Modularidad | Autoload Platform/Flowt/Zenith y PlatformServiceProvider | Estructura inicial |
 | Salud | HealthCheckController (`/api/v1/health`), `/up` y Swagger UI (`/api/documentation`) | Responden 200; PostgreSQL, Redis y RabbitMQ en ok |
 | Usuarios | User y migración users | UUIDv7, correo normalizado, rol, estados, soft delete, índice único parcial para cuentas no eliminadas; restauración en disabled e invalidación por session_version |
-| Invitaciones | 5 acciones, modelo, migración, comando `aether:invite` y API admin | Integrado con registro HTTP y administración |
+| Invitaciones | 5 acciones, modelo, migración, comando `aether:invite` (`--app`) y API admin; desde 2026-12-22 una invitación pendiente basta para entrar con Google (sin token) y concede sus aplicaciones; `POST /admin/users` crea cuentas con contraseña | Integrado con registro HTTP y administración; `tests/Feature/Admin/DirectAccessTest.php` |
 | Administración | Endpoints `/api/v1/admin/*`, gate `platform.admin`, protección del último admin y comandos Artisan | Verificado en Docker y descrito en OpenAPI |
 | Auditoría | Tabla `audit_entries` y acciones de auditoría en `Platform\Audit` | Inmutable, transaccional, metadatos sanitizados, actor nulo para consola |
 | Aplicaciones | Módulo `Platform/Applications`, 11 endpoints, regla de acceso única (`ApplicationAccess`) y middleware `app.access` | Verificado en pruebas y en navegador |
@@ -32,9 +32,11 @@ En `main` están integradas las fases 0 a 8 (Platform, Flowt y Zenith), la 7.5 d
 | Calidad | Pest, Larastan nivel 5 y Pint; CI en GitHub Actions | 1288 pruebas y 7094 aserciones pasan en local; Larastan sin errores; Pint correcto en 379 archivos |
 | Datos | 21 migraciones aplicadas en la base de desarrollo | Añade columnas de subsanar y extra en `flowt_wallets`, `flowt_wallet_debt_entries`, `flowt_wallet_extra_applications` y `flowt_transaction_compensations` |
 | Pruebas | Pruebas en `tests/` contra base aislada `aether_backend_testing` | 263 pruebas, 1393 aserciones; aislamiento verificado por guardia |
-| Sanctum | Sanctum v4, `statefulApi`, cookies de sesión y CSRF, CORS restrictivo | Verificado en pruebas y configuración |
+| Sanctum | Sanctum v4, grupo `web` en las rutas con sesión (sin `statefulApi` desde 2026-12-19), cookies de sesión y CSRF, CORS restrictivo | Verificado en pruebas y configuración |
 | API | Health, /up, Swagger UI, acceso (`/register`, `/login`, `/me`, `/logout`) y administración (`/api/v1/admin/*`) | Implementados y descritos en OpenAPI desde atributos PHP |
 | Sesiones | `session_version`, middleware `account.session`, acciones y comandos `aether:user:disable` / `aether:user:enable` / `aether:admin:grant` / `aether:admin:revoke` | Verificado en pruebas y en navegador |
+
+2026-12-23: [cuadro del Hub](docs/ecosistema/cuadro-del-hub.md) implementado para Flowt y Zenith (`hub_card_url` en `GET /api/v1/applications` y `GET /api/v1/{flowt,zenith}/hub-card`, con el dibujo en `public/hub/`). Verificado con Pest en local (`HubCard*Test.php`); sin desplegar ni probar contra el Hub.
 
 ## Pendiente
 
@@ -50,18 +52,45 @@ En `main` están integradas las fases 0 a 8 (Platform, Flowt y Zenith), la 7.5 d
 - **Zenith: notificaciones push (2026-11-30)**: Web Push propio (RFC 8291 y VAPID, sin dependencias) con `/zenith/push/*`: alta y baja de dispositivos, notificación de prueba y aviso de fin de descanso (servicio `push-alarms`), más el recordatorio diario `zenith:push:reminders` cada 5 minutos con las reglas del Worker. La importación trae `push_subscriptions/{uid}/devices`. Hacen falta las mismas claves `ZENITH_VAPID_*` del Worker para que sigan valiendo las suscripciones.
 - **Zenith: logros de la aplicación (2026-11-30)**: los 6 logros provisionales se sustituyen por el catálogo que la aplicación usa desde el 2026-10-21 (33 logros en 4 niveles, 6 familias y árbol de habilidades), copiado en `resources/zenith/achievements.json`, y por un port del motor de la app (`Zenith\Achievements\AchievementEngine`). `GET /zenith/achievements`, la sincronización, la consola y `get_achievements` del MCP dan ya lo mismo que la pantalla de logros. Una prueba pasa siete historiales sintéticos por los dos motores y exige el mismo resultado. Los niveles guardados de los logros antiguos se ignoran.
 - **Zenith: recompensas del árbol (2026-12-02)**: ajustes `theme` (tema del árbol: `zenith`, `obsidiana`, `forja`, `monocromo`, `neon`, `void_gold`) y `title` (título elegido, hasta 60 caracteres), también importados de `user_settings`; el `theme: 'dark'` antiguo de Firestore se sigue ignorando. El catálogo incluye los temas y, en cada nodo, el `theme`/`perk` que activa en la app.
+- **Zenith: nueva aplicación (2026-12-17)**: el backend se adapta a la nueva app de Zenith (React + TypeScript). Biblioteca ilustrada: 384 ejercicios del sistema más (`resources/zenith/exercise-library.json`, 419 en total). Ids generados en la app: `id` opcional (UUID) al crear entrenos, cardio, rutinas, ejercicios propios y plantillas; repetir el mismo id devuelve lo ya creado y un id ajeno, borrado o de otro tipo da 409 (`Zenith\Shared\Support\ClientKey`). Ajustes `favorite_exercises` e `report_configs`. Logros: el catálogo y el motor pasan a los de la app nueva (`stat-logic.ts`, misma prueba de paridad). La rama incluye además las de salud diaria, sincronización sin conexión, plan efectivo, logros y multas, y fusiones seguras.
 - **Zenith: fusión atómica de entrenos (2026-11-30)**: `POST /zenith/workouts/log` acepta `replaces` (hasta 10 ids): la sesión fusionada en la aplicación se crea y los sustituidos se borran en la misma transacción; si alguno no existe o está en curso no se guarda nada.
+- **Widget de escritorio de Flowt (2026-12-13)**: `GET /widget/flowt/summary` con un token MCP de Flowt de solo lectura y CORS abierto sin credenciales, para la barra de Seelen UI del propietario: carteras activas con saldo, totales por divisa y totales del mes. Verificado con pruebas de función; ver [docs/mcp.md](docs/mcp.md#widgets-de-escritorio).
+- **MCP: herramientas propias del backend (2026-12-19)**: además de los contratos de los Workers, `/mcp/flowt` publica `list_upcoming_charges` (próximos cobros y si cada hucha llega), `list_banks` y `set_bank_balance` (saldo estimado de los bancos y su ancla), `get_receipt` (ticket con la parte exacta de cada persona), `lend_between_huchas` y `reconcile_hucha`; `/mcp/zenith` publica `get_today_plan`, `get_weekly_compliance`, `get_training_summary`, `get_exercise_progress` y `get_current_workout`. Recuperan capacidades de la API que se habían quedado fuera del MCP al pasar a los contratos de los Workers (PR #93). Verificado con pruebas de función (`tests/Feature/Mcp/*ExtraToolsTest.php`).
 - **Fase 9**: 9.1 a 9.4 integradas en `main` (PR #52 y #58): multas de Zenith en Flowt, aviso previo semanal, recordatorios de entrenamiento e importación del historial de multas del worker. Queda la puesta en marcha: importar el historial y retirar el worker antiguo cuando el propietario lo decida. Plan en [docs/ecosistema/plan-fase-9.md](docs/ecosistema/plan-fase-9.md).
 
 ## Diferencias y riesgos vigentes
 
-1. **Swagger UI público en producción**: `/api/documentation` queda accesible sin sesión. Describe solo el contrato; decidir si se oculta antes del despliegue real.
+1. **Swagger UI**: desde la auditoría de seguridad del 2026-12-19, `/api/documentation` y `/docs` responden 404 en producción salvo con `AETHER_API_DOCS=true`.
 2. **Puertos publicados en desarrollo**: Docker Compose publica puertos de los servicios de datos al host (PostgreSQL 5432, Redis 6379, RabbitMQ 5672/15672). Configuración local para depuración, no apta para despliegue público. En producción (`compose.prod.yml`) solo Caddy publica puertos.
 5. **Copias dentro del servidor**: las copias cifradas quedan en un volumen del propio servidor; falta enviarlas a un destino externo y confirmar los objetivos de recuperación.
 3. **Colas y broker**: Los eventos de integración usan RabbitMQ con `php-amqplib` directo (ADR-0005); las colas técnicas de Laravel siguen en Redis. Límites aceptados del diseño de eventos en `docs/SECURITY.md`. Los procesos `outbox` y `consumers` no escriben logs por mensaje; su estado se consulta en "Admin · Eventos".
 4. **Trampa de `REDIS_HOST` en entorno local**: Si `.env` define `REDIS_HOST` dos veces (por ejemplo, manteniendo el bloque por defecto de Laravel con `127.0.0.1` al final), el health devuelve 503 y las sesiones fallan en el contenedor. Debe mantenerse un único `REDIS_HOST=redis`.
 
 ## Verificaciones
+
+### Una cuenta entra en todas las apps salvo en las que se le quiten (2026-12-23)
+
+Quitar el acceso a una persona no hacía nada si la aplicación estaba abierta a todas. Ahora `DELETE /admin/applications/{app}/users/{user}` la bloquea (`user_applications.blocked_at`) y `PUT` la devuelve; las abiertas no necesitan activarse y las nuevas nacen abiertas. El bloqueo se comprueba en cada petición (sesión, MCP y widget), avisa por WebSocket (`access`) y para correos, suscripciones, cumplimiento, recordatorios y multas nuevas sin borrar nada. Los reembolsos de multas ya cobradas sí se procesan. Pruebas: `tests/Feature/Applications/AccountAccessTest.php` (reglas AETHER-ACCESO-1 a 5).
+
+### Frontends del catálogo en Google y CORS (2026-12-22)
+
+Al publicar Percha, el login con Google volvía a Flowt porque su URL no estaba en `AETHER_GOOGLE_RETURN_URLS`. Ahora la `frontend_url` de cada aplicación del catálogo no desactivada vale como URL de vuelta (salvo la barra final) y su origen entra en CORS (`Platform\Applications\CatalogFrontends`, middleware `AllowCatalogFrontendsCors`). Las listas del `.env` siguen funcionando. Pruebas: `tests/Feature/Auth/GoogleAuthTest.php` y `tests/Feature/Applications/CatalogFrontendsCorsTest.php`, pasadas en CI.
+
+### Auditoría de seguridad tras hacer público el repositorio (2026-12-19)
+
+- Revisado: aislamiento entre cuentas (rutas con `whereUuid`, consultas por `user_id`, ids del cuerpo validados contra la cuenta), OAuth de los MCP (PKCE S256, rotación y reutilización de códigos y tokens de renovación, retorno validado), `EnsureMcpAccess` y permisos de escritura de las herramientas, CORS, CSRF de Sanctum, PIN de Flowt con bloqueo, conexión de Gmail con `state` ligado a la sesión, ID token de Google con audiencia, SQL sin interpolar, sin asignación masiva abierta.
+- Corregido: SSRF por el `endpoint` de las suscripciones Web Push (solo servicios push admitidos), límite de contraseñas fallidas por cuenta además de por IP, Swagger oculto en producción y Reverb 1.15 (avisos de `composer audit`, uno alto).
+- 2026-12-24: la app ve la IP real del cliente (PR #104): solo se confía en `X-Forwarded-For` de las redes privadas, donde está Caddy; el límite de login por IP deja de compartirse entre todos. `tests/Feature/TrustedProxyTest.php`.
+- Sin verificar contra producción: la nube de trabajo no llega a `aetherhub.es`.
+
+### Lector de correos: puntos débiles heredados de Flowt (verificación local 2026-12-19)
+
+- **Importe**: se exige el valor exacto en céntimos escrito como número en el aviso (`ValidateMailMovements::bodyAmounts`), no la subcadena de dígitos de Flowt; un saldo, otra cifra con los mismos dígitos o una fecha con puntos ya no validan un importe inventado.
+- **Trade Republic**: sigue forzado a gasto salvo un ingreso claro (Renta de intereses, dividendos o venta, o concepto de intereses, devolución, abono...).
+- **Duplicados entre correos**: un movimiento del mismo tipo e importe que otro correo recibido a 30 minutos o menos ya apuntó va a revisión («Posible duplicado»), comprobado con la conexión bloqueada.
+- **Fechas**: la hora sin desfase es la del usuario (antes UTC) y los 7 días se cuentan por días naturales locales.
+- **Avisos reales de Unicaja** (revisados en el Gmail del propietario): el prompt extrae la anulación de una autorización como ingreso y el «traspaso de dinero» como gasto a confirmar, y `UnicajaNoticeParser` lee sin IA sus 8 plantillas cuando Gemini falla.
+- Pruebas: `tests/Feature/Flowt/Mail` 241 aprobadas tras añadir las plantillas; antes, 225 (15 de ellas fallan con el código anterior); suite completa en el contenedor de Claude con PostgreSQL y sin RabbitMQ, Redis ni GD: 2.792 aprobadas, 70 fallos todos de Events, salud, observabilidad y recibos por esos servicios ausentes. Larastan sin errores en `src/Flowt/Mail`; Pint correcto.
 
 ### Entrega 9.4: avisos, recordatorios e historial de multas (verificación local 2026-11-28)
 

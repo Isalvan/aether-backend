@@ -2,7 +2,7 @@
 
 Backend central del ecosistema Aether: un monolito modular en Laravel que sustituye a Firebase y a los Workers de Cloudflare de **Flowt** (finanzas) y **ZenithFit** (entrenamiento), con una plataforma común de cuentas, aplicaciones, eventos y notificaciones.
 
-**Estado (2026-11-30):** el backend está completo y en paridad con las apps actuales. Las fases 0 a 9 están integradas en `main` (hasta la PR #93). Se ejecuta de momento en el PC del propietario; aún no hay datos reales ni despliegue público. Detalle comprobado en [STATUS.md](STATUS.md).
+**Estado (2026-12-19):** el backend está completo y en paridad con las apps actuales. Corre en un VPS (`api.aetherhub.es`) y cada commit de `main` con la CI en verde se despliega solo ([deploy/vps/README.md](deploy/vps/README.md)). Detalle comprobado en [STATUS.md](STATUS.md).
 
 ## Logros
 
@@ -127,10 +127,8 @@ Las pruebas usan la base aislada `aether_backend_testing`, protegida por `tests/
 
 ## Lo que falta
 
-- Probar todo en el PC con Gmail, Gemini y Pub/Sub reales.
-- Pasar los frontends de Flowt y Zenith al backend (ramas de migración en sus repositorios).
+- Terminar de pasar los frontends de Flowt y Zenith al backend (ramas de migración en sus repositorios).
 - Importar los datos reales de Firebase y retirar el worker antiguo de multas.
-- Contratar un VPS y desplegar con `compose.prod.yml` ([docs/OPERATIONS.md](docs/OPERATIONS.md)).
 
 ## Documentación
 
@@ -139,3 +137,7 @@ Las pruebas usan la base aislada `aether_backend_testing`, protegida por `tests/
 - [PROJECT.md](PROJECT.md): visión y arquitectura.
 - [docs/README.md](docs/README.md): índice de especificaciones.
 - [AGENTS.md](AGENTS.md) y [CONTRIBUTING.md](CONTRIBUTING.md): cómo se trabaja en el repositorio.
+
+## Licencia
+
+[MIT](LICENSE). Es un proyecto personal: el código es público, pero las instancias desplegadas son privadas y por invitación. Para avisar de un fallo de seguridad, ver [SECURITY.md](SECURITY.md).

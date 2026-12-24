@@ -24,6 +24,8 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'theme', type: 'string', nullable: true, enum: ['zenith', 'obsidiana', 'forja', 'monocromo', 'neon', 'void_gold'], description: 'Tema visual elegido entre las recompensas del árbol de logros'),
         new OA\Property(property: 'title', type: 'string', nullable: true, maxLength: 60, description: 'Título del árbol de logros que se muestra en el perfil'),
         new OA\Property(property: 'reminder_days', type: 'array', nullable: true, uniqueItems: true, items: new OA\Items(type: 'integer', minimum: 0, maximum: 6)),
+        new OA\Property(property: 'favorite_exercises', type: 'array', nullable: true, maxItems: 500, uniqueItems: true, items: new OA\Items(type: 'string', maxLength: 100), description: 'Favoritos de la biblioteca: clave del sistema o UUID del ejercicio propio'),
+        new OA\Property(property: 'report_configs', type: 'array', nullable: true, maxItems: 50, items: new OA\Items(type: 'object'), description: 'Configuraciones guardadas del constructor de informes (formato de la app, hasta 200 KB)'),
     ],
 )]
 class SettingsSchema {}

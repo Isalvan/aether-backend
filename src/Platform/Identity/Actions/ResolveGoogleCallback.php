@@ -15,7 +15,6 @@ use Platform\Identity\Models\UserIdentity;
 class ResolveGoogleCallback
 {
     public function __construct(
-        private ValidateInvitation $validateInvitation,
         private CreateInvitedUser $createInvitedUser,
         private LinkGoogleIdentity $linkGoogleIdentity,
         private RecordAuditEntry $audit,
@@ -70,14 +69,17 @@ class ResolveGoogleCallback
                     return ['user' => $account, 'action' => 'login'];
                 }
 
-                if ($intent !== 'register' || $invitationToken === null
-                    || $this->validateInvitation->execute($invitationToken, $email) === null
-                    || User::where('email', $email)->exists()) {
+                if ($intent === 'register' && $invitationToken === null) {
                     throw new GoogleAuthException('not_allowed');
                 }
 
                 $name = trim((string) $profile->getName());
-                $account = $this->createInvitedUser->execute(mb_substr($name !== '' ? $name : 'Usuario', 0, 255), $email, null, $invitationToken);
+                $name = mb_substr($name !== '' ? $name : 'Usuario', 0, 255);
+                // Con token se valida esa invitación; sin él (entrar con Google) basta una invitación pendiente
+                // para el correo verificado por Google. Sin ninguna de las dos, not_allowed.
+                $account = $invitationToken !== null
+                    ? $this->createInvitedUser->execute($name, $email, null, $invitationToken)
+                    : $this->createInvitedUser->executeForVerifiedEmail($name, $email);
                 $account->forceFill(['email_verified_at' => now(), 'last_login_at' => now()])->saveQuietly();
                 $account->identities()->create([
                     'provider' => UserIdentity::PROVIDER_GOOGLE,

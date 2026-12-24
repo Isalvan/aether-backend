@@ -152,10 +152,12 @@ it('ignores protected fields throughout routine documents', function () {
     loginZenith($this, $user);
     $body = zenithDocument();
     $id = (string) Str::uuid7();
-    $protected = ['id' => $id, 'user_id' => $id, 'owner_user_id' => $id, 'system_key' => 'forged', 'version' => 50, 'created_at' => '1900-01-01', 'updated_at' => '1900-01-01', 'deleted_at' => '1900-01-01'];
+    // `id` en el alta es el id que genera la app (ClientKeysTest); aquí solo se prueban los demás campos protegidos.
+    $body = [...$body, 'id' => (string) Str::uuid7()];
+    $protected = ['user_id' => $id, 'owner_user_id' => $id, 'system_key' => 'forged', 'version' => 50, 'created_at' => '1900-01-01', 'updated_at' => '1900-01-01', 'deleted_at' => '1900-01-01'];
     $body = [...$body, ...$protected, 'is_active' => false];
-    $body['slots'][0] += [...$protected, 'routine_id' => $id, 'position' => 42];
-    $body['slots'][0]['sets'][0] += [...$protected, 'routine_slot_id' => $id, 'position' => 42];
+    $body['slots'][0] += [...$protected, 'id' => $id, 'routine_id' => $id, 'position' => 42];
+    $body['slots'][0]['sets'][0] += [...$protected, 'id' => $id, 'routine_slot_id' => $id, 'position' => 42];
     $resource = $this->postJson('/api/v1/zenith/routines', $body)->assertCreated()->assertJsonPath('data.version', 1)->assertJsonPath('data.is_active', true)->assertJsonPath('data.slots.0.position', 0)->assertJsonPath('data.slots.0.sets.0.position', 0)->json('data');
     expect($resource['id'])->not->toBe($id)->and($resource['slots'][0]['id'])->not->toBe($id)
         ->and($resource['slots'][0]['sets'][0]['id'])->not->toBe($id)

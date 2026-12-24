@@ -37,7 +37,7 @@ it('lists only available applications in name order with the exact public fields
     $response = $this->getJson('/api/v1/applications')->assertOk()->assertJsonCount(2, 'data')
         ->assertJsonPath('data.0.key', $development->key)->assertJsonPath('data.1.key', $everyone->key);
     expect(array_keys($response->json('data.0')))->toBe([
-        'key', 'name', 'description', 'icon_url', 'frontend_url', 'version', 'is_mandatory', 'activated', 'activated_at', 'public_config',
+        'key', 'name', 'description', 'icon_url', 'frontend_url', 'version', 'is_mandatory', 'activated', 'activated_at', 'public_config', 'hub_card_url',
     ])->and(json_decode($response->getContent())->data[0]->public_config)->toBeInstanceOf(stdClass::class);
 });
 
@@ -64,7 +64,8 @@ it('uses two catalog queries regardless of the number of available applications'
 });
 
 it('activates and deactivates idempotently while preserving the row and avoiding audit entries', function () {
-    $application = ApplicationFactory::new()->everyone()->create();
+    $application = ApplicationFactory::new()->create(['status' => 'active']);
+    UserApplicationFactory::new()->create(['application_id' => $application->id, 'user_id' => $this->applicationUser->id, 'granted_at' => now()]);
     Auth::forgetGuards();
     $this->actingAs($this->applicationUser, 'web')->withSession(['session_version' => $this->applicationUser->session_version]);
     $uri = '/api/v1/applications/'.$application->key.'/activation';
@@ -84,13 +85,14 @@ it('activates and deactivates idempotently while preserving the row and avoiding
         ->and(AuditEntry::count())->toBe(0);
 });
 
-it('does not create a row for an already inactive or implicitly active application', function () {
+it('does not create a row nor allow deactivating implicitly active applications', function () {
     config(['app.debug' => true]);
-    $optional = ApplicationFactory::new()->everyone()->create();
+    $open = ApplicationFactory::new()->everyone()->create();
     $mandatory = ApplicationFactory::new()->everyone()->create(['is_mandatory' => true]);
     Auth::forgetGuards();
     $this->actingAs($this->applicationUser, 'web')->withSession(['session_version' => $this->applicationUser->session_version]);
-    $this->deleteJson('/api/v1/applications/'.$optional->key.'/activation')->assertOk()->assertJsonPath('application.activated', false);
+    $this->deleteJson('/api/v1/applications/'.$open->key.'/activation')->assertStatus(409)
+        ->assertExactJson(['message' => 'Esta aplicación está abierta a todas las cuentas y no se puede desactivar.']);
     $this->postJson('/api/v1/applications/'.$mandatory->key.'/activation')->assertOk()
         ->assertJsonPath('application.activated', true)->assertJsonPath('application.activated_at', null);
     $this->deleteJson('/api/v1/applications/'.$mandatory->key.'/activation')->assertStatus(409)
@@ -118,12 +120,13 @@ it('isolates grants and activation state between identities and ignores owner in
     $otherActivation = UserApplicationFactory::new()->activated()->create(['application_id' => $everyone->id, 'user_id' => $other->id]);
     Auth::forgetGuards();
     $this->actingAs($this->applicationUser, 'web')->withSession(['session_version' => $this->applicationUser->session_version]);
-    $this->getJson('/api/v1/applications')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.activated', false);
+    $this->getJson('/api/v1/applications')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.activated', true)
+        ->assertJsonPath('data.0.activated_at', null);
     foreach (['POST', 'DELETE'] as $method) {
         $this->json($method, '/api/v1/applications/'.$restricted->key.'/activation', ['user_id' => $other->id])->assertNotFound();
     }
     $this->postJson('/api/v1/applications/'.$everyone->key.'/activation', ['user_id' => $other->id])->assertOk()->assertJsonPath('application.activated', true);
-    $this->deleteJson('/api/v1/applications/'.$everyone->key.'/activation', ['user_id' => $other->id])->assertOk()->assertJsonPath('application.activated', false);
+    $this->deleteJson('/api/v1/applications/'.$everyone->key.'/activation', ['user_id' => $other->id])->assertStatus(409);
     expect($otherAssignment->fresh()->activated_at->toISOString())->toBe($otherAssignment->activated_at->toISOString())
         ->and($otherActivation->fresh()->activated_at->toISOString())->toBe($otherActivation->activated_at->toISOString());
     Auth::forgetGuards();

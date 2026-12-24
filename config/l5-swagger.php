@@ -3,6 +3,7 @@
 use L5Swagger\CustomGeneratorInterface;
 use L5Swagger\Generator;
 use OpenApi\scan;
+use Platform\System\Http\Middleware\EnsureApiDocsAreEnabled;
 
 return [
     'default' => 'default',
@@ -70,10 +71,10 @@ return [
              * Middleware allows to prevent unexpected access to API documentation
              */
             'middleware' => [
-                'api' => [],
-                'asset' => [],
-                'docs' => [],
-                'oauth2_callback' => [],
+                'api' => [EnsureApiDocsAreEnabled::class],
+                'asset' => [EnsureApiDocsAreEnabled::class],
+                'docs' => [EnsureApiDocsAreEnabled::class],
+                'oauth2_callback' => [EnsureApiDocsAreEnabled::class],
             ],
 
             /*
