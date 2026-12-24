@@ -5,6 +5,7 @@ use Flowt\Mail\GmailMessage;
 use Flowt\Mail\Models\BankEmail;
 use Flowt\Transactions\Models\FinancialAccount;
 use Flowt\Transactions\Models\Transaction;
+use Flowt\Wallets\WalletBalances;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 require_once __DIR__.'/../../../Support/MailTesting.php';
@@ -89,5 +90,5 @@ it('FLOWT-BANCOS-3: el reintegro leído del correo baja el saldo estimado del ba
     mailLogin($this, $this->owner);
     $this->getJson('/api/v1/flowt/banks')->assertOk()->assertJsonPath('data.0.estimated_balance_minor', 95000)
         ->assertJsonPath('data.0.movements_since_anchor', 1);
-    expect(app(Flowt\Wallets\WalletBalances::class)->forWallet($this->owner->id, $cash->id))->toBe(5000);
+    expect(app(WalletBalances::class)->forWallet($this->owner->id, $cash->id))->toBe(5000);
 });

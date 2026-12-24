@@ -2351,7 +2351,9 @@ Endpoints para gestionar las cuentas bancarias o entidades de procedencia de los
 - **Cálculo del saldo estimado (`BankBalances`)**:
   - `saldo estimado = saldo de referencia (ancla) + ingresos − gastos contabilizados de ese banco y de su misma divisa posteriores al ancla`
   - Solo computan movimientos con estado contabilizado (`status = 'posted'`), asociados a ese banco (`financial_account_id`), con la misma divisa del banco (`t.currency = b.currency`) y cuya fecha sea estrictamente posterior al instante del ancla (`occurred_at > anchored_at`).
-  - **Exclusiones**: No cuentan transferencias (`transfer`), ajustes (`adjustment`), movimientos anulados (`status = 'voided'`), ni ingresos que tengan algún asiento en una cartera de efectivo (`wallet_type = 'cash'`).
+  - **Retirada en cajero**: una transferencia asociada a un banco que mete dinero en una cartera de efectivo resta su importe del banco.
+  - **Exclusiones**: No cuentan el resto de transferencias (`transfer`), los ajustes (`adjustment`), los movimientos anulados (`status = 'voided'`), ni los ingresos que tengan algún asiento en una cartera de efectivo (`wallet_type = 'cash'`).
+- **Banco de los correos**: los movimientos leídos de un aviso, también los aprobados a mano, se apuntan en el banco activo cuyo nombre corresponde al dominio del remitente (`Flowt\Banks\BankFromSender`). Si la cuenta no lo tiene añadido, quedan sin banco; no se crea ninguno.
   - Si el banco no dispone de un saldo de referencia registrado (`anchored_at = null`), su saldo estimado (`estimated_balance_minor`) es `null` y el contador de movimientos posteriores (`movements_since_anchor`) es `0`.
 - **Unicidad de nombres**: Los nombres deben ser únicos entre los bancos activos (`is_active = true`) de la cuenta, evaluándose sin distinguir mayúsculas, minúsculas, espacios redundantes ni acentos/tildes.
 - **Límite de bancos**: Máximo de 50 bancos activos por cuenta (`config('flowt.max_banks', 50)`).
