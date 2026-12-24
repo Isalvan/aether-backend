@@ -40,6 +40,8 @@ En `main` están integradas las fases 0 a 8 (Platform, Flowt y Zenith), la 7.5 d
 
 2026-12-24: los movimientos leídos de un aviso se apuntan en su banco y la retirada en cajero resta del saldo estimado (FLOWT-BANCOS-1 a 3; `MailBankTest`, `BankCashWithdrawalTest`). Verificado en pruebas, sin desplegar.
 
+2026-12-24: los ingresos que llegan por correo se reparten entre las carteras, como en la app antigua; antes entraban enteros en la principal (FLOWT-REPARTO-1; `MailIncomeSplitTest`). Verificado en pruebas, sin desplegar.
+
 ## Pendiente
 
 - **Integración (2026-10-15)**: los stacks de Flowt (7.1 a 7.4, 7.2, API del frontend y tiempo real), Zenith (8.1 a 8.4) y la 9.1, y las pruebas en paralelo, están fusionados en `main`. Las entregas de abajo marcadas como "pendiente de revisión" quedan integradas.

@@ -11,6 +11,9 @@ use Flowt\Mail\Models\MailMovement;
 use Flowt\Reviews\ReviewService;
 use Flowt\Subscriptions\Models\Subscription;
 use Flowt\Transactions\Actions\PostTransaction;
+use Flowt\Transactions\Actions\RecordTransaction;
+use Flowt\Transactions\Exceptions\InvalidDistribution;
+use Flowt\Transactions\Exceptions\NoWalletAvailable;
 use Flowt\Transactions\Models\Transaction;
 use Flowt\Wallets\Actions\CreateWallet;
 use Flowt\Wallets\Models\Wallet;
@@ -21,7 +24,7 @@ use Platform\Realtime\Actions\NotifyChange;
 
 class PostMailMovements
 {
-    public function __construct(private PostTransaction $post, private NotifyChange $notify, private CreateWallet $createWallet, private BankFromSender $banks) {}
+    public function __construct(private PostTransaction $post, private NotifyChange $notify, private CreateWallet $createWallet, private BankFromSender $banks, private RecordTransaction $record) {}
 
     /**
      * El consumidor bloquea la cuenta y el correo, en ese orden, en la transacción que contiene libro, recibos y estado.
@@ -86,9 +89,13 @@ class PostMailMovements
                     $subscription = null;
                 }
             }
-            $wallet ??= Wallet::query()->where('user_id', $email->user_id)->where('wallet_type', 'primary')
-                ->where('is_active', true)->where('currency', $movement['currency'])->first();
-            if ($wallet === null) {
+            // Un ingreso sin cartera elegida se reparte con las reglas de las carteras, igual que en Flowt.
+            $split = $wallet === null && $movement['kind'] === Transaction::KIND_INCOME && $movement['currency'] === config('flowt.currencies')[0];
+            if (! $split) {
+                $wallet ??= Wallet::query()->where('user_id', $email->user_id)->where('wallet_type', 'primary')
+                    ->where('is_active', true)->where('currency', $movement['currency'])->first();
+            }
+            if ($wallet === null && ! $split) {
                 throw new MailReviewRequired('Configura una cartera principal activa en la divisa del movimiento.');
             }
             // Lo que elige el usuario al aprobar es su categoría; lo que propone el lector queda como sugerencia
@@ -101,7 +108,7 @@ class PostMailMovements
                     $suggestedId = null;
                 }
             }
-            $transaction = $this->post->execute($email->user_id, [
+            $data = [
                 'kind' => $movement['kind'], 'concept' => $movement['concept'], 'amount_minor' => $movement['amount_minor'],
                 'occurred_at' => $movement['occurred_at'], 'category_id' => $categoryId,
                 'suggested_category_id' => $suggestedId,
@@ -110,8 +117,14 @@ class PostMailMovements
                 'financial_account_id' => $bankId,
                 'suggested_tax_kind' => $movement['suggested_tax_kind'] ?? null,
                 'tax_reviewed_at' => ($movement['tax_reviewed'] ?? false) === true ? now()->utc()->toISOString() : null,
-                'entries' => [['wallet_id' => $wallet->id, 'amount_minor' => ($movement['kind'] === 'expense' ? -1 : 1) * $movement['amount_minor']]],
-            ], 'email');
+            ];
+            try {
+                $transaction = $this->record->execute($email->user_id, $data, $wallet === null ? null : [
+                    ['wallet_id' => $wallet->id, 'amount_minor' => ($movement['kind'] === 'expense' ? -1 : 1) * $movement['amount_minor'], 'wallet_field' => 'wallet_id'],
+                ], 'email');
+            } catch (InvalidDistribution|NoWalletAvailable $exception) {
+                throw new MailReviewRequired($exception->getMessage());
+            }
             MailMovement::query()->create(['bank_email_id' => $email->id, 'movement_index' => $index, 'transaction_id' => $transaction->id]);
             $ids[] = $transaction->id;
             $posted[] = ['kind' => $movement['kind'], 'amount_minor' => (int) $movement['amount_minor'], 'concept' => $movement['concept'], 'currency' => $movement['currency']];
