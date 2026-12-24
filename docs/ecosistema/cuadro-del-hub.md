@@ -63,9 +63,11 @@ El cuadro es solo de lectura y no incluye identificadores internos.
 | App | Situación | Cuadro |
 | --- | --- | --- |
 | Zenith | Entreno a medias | «Entreno a medias», su nombre y «Seguir». |
-| Zenith | Rutina de hoy sin hacer | «Hoy toca», la rutina, ejercicios y series, y «Empezar». |
+| Zenith | Queda una rutina de esta semana sin hacer, de un día anterior | «Pendiente del lunes» (el día más antiguo), la rutina, ejercicios y series, y «Empezar». |
+| Zenith | Solo falta la rutina de hoy | «Hoy toca», la rutina, ejercicios y series, y «Empezar». |
+| Zenith | Hay rutinas, pero ninguna en el plan | «Última rutina», la última de la lista, ejercicios y series, y «Empezar». |
 | Zenith | Ya ha entrenado hoy | «Hecho», el nombre del último entreno de hoy y «Ver». |
-| Zenith | Hoy no hay rutina | «Hoy», «Descanso» y «Abrir». |
+| Zenith | No hay nada que proponer | «Hoy», «Descanso» y «Abrir». |
 | Flowt | Siempre | «Gastado en» el mes y el importe en la divisa base, neto como en Flowt. |
 | Flowt | Hay correos del banco por revisar | Botón «Revisar N correos», que lleva a los correos. Si no, «Abrir». |
 | Flowt | Un cobro en los próximos 7 días | El más próximo, con su día y su importe. |
