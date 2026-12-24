@@ -109,6 +109,7 @@ Route::prefix('v1/zenith')
         require __DIR__.'/zenith/compliance.php';
         require __DIR__.'/zenith/achievements.php';
         require __DIR__.'/zenith/push.php';
+        require __DIR__.'/zenith/hub-card.php';
     });
 
 // Flujos de acceso sin sesión previa.

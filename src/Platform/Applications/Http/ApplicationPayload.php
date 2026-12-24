@@ -3,6 +3,8 @@
 namespace Platform\Applications\Http;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
 use Platform\Applications\ApplicationAccess;
 use Platform\Applications\Models\Application;
 use Platform\Applications\Models\UserApplication;
@@ -26,7 +28,20 @@ class ApplicationPayload
             'activated' => $this->access->state($user, $application)['activated'],
             'activated_at' => $this->access->assignment($user, $application)?->activated_at?->toISOString(),
             'public_config' => $application->public_config,
+            'hub_card_url' => $this->hubCardUrl($application),
         ];
+    }
+
+    /** La ficha del catálogo manda; si no, la ruta `hub-card.<clave>` de este backend. */
+    private function hubCardUrl(Application $application): ?string
+    {
+        $url = $application->public_config->hub_card_url ?? null;
+        if (is_string($url) && Str::isUrl($url, ['http', 'https'])) {
+            return $url;
+        }
+        $route = 'hub-card.'.$application->key;
+
+        return Route::has($route) ? route($route, [], false) : null;
     }
 
     /** @return array<string, mixed> */

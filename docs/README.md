@@ -14,6 +14,7 @@ Para retomar: leer [estado](../STATUS.md) y [plan](../PLAN.md). Las fases 0 a 9 
 | [Diseño de datos](database/database.md) | Modelo futuro detallado y notas legacy (diseño; no editar) |
 | [Desarrollo](DEVELOPMENT.md) | Entorno y persistencia aislada de pruebas |
 | [API](API.md) | Contrato y reglas de rutas |
+| [Cuadro del Hub](ecosistema/cuadro-del-hub.md) | Contrato de `hub_card_url` y lo que enseña cada app |
 | [Seguridad](SECURITY.md) | Requisitos y comprobaciones |
 | [Operación](OPERATIONS.md) | Despliegue y recuperación (Fase 6) |
 | [Decisiones](decisions/README.md) | Preguntas abiertas y registro ADR |
