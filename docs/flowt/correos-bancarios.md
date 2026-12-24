@@ -120,7 +120,7 @@ Igual que el bucle de `tracker-backend/main.py`. Primero, el correo pertenece a 
 Si alguna de las comprobaciones del correo no se cumple, el correo no crea movimientos contables y queda en `status = 'needs_review'` con el motivo explicativo en `error_reason` y las propuestas guardadas en `extracted_movements`.
 
 Cuando el correo sí es claro y se contabiliza automáticamente:
-- **Ingresos (`income`)**: se registran mediante `PostTransaction` sin asientos manuales, aplicando el reparto automático configurado en las carteras del usuario.
+- **Ingresos (`income`)**: se registran mediante `RecordTransaction` sin asientos manuales, aplicando el reparto automático configurado en las carteras del usuario (FLOWT-REPARTO-1). Cuentan como nómina (extras del mes y cuotas de deuda) si la categoría, elegida o propuesta por el lector, es la de nómina; sin categoría, si el concepto dice nómina, salario o sueldo. Al aprobar a mano un correo se reparte igual, salvo que se elija una cartera. Si los porcentajes suman más del 100 %, el correo queda en revisión.
 - **Gastos (`expense`)**: `PostMailMovements` comprueba primero si el gasto corresponde sin ambigüedad a una suscripción activa del usuario en `EUR` (con cartera activa y fecha de inicio anterior o igual a la fecha local del movimiento):
   1. Busca suscripciones cuyo nombre (de al menos 3 caracteres) esté contenido en el concepto del movimiento. Si coincide exactamente una, usa su `wallet_id`; si coinciden varias, no elige ninguna por nombre.
   2. Si ninguna coincidió por nombre, busca suscripciones cuyo coste para el usuario (`userAmountMinor()`) coincida exactamente con `amount_minor`. Si coincide exactamente una, usa su `wallet_id`.

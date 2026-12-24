@@ -24,13 +24,13 @@ class RecordTransaction
      * @param  array<string, mixed>  $data  Datos validados del movimiento, sin `entries`.
      * @param  list<array{wallet_id: string, amount_minor: int, wallet_field: string}>|null  $entries  Asientos con signo indicados por el usuario, o null para asignación automática.
      */
-    public function execute(string $userId, array $data, ?array $entries): Transaction
+    public function execute(string $userId, array $data, ?array $entries, string $source = Transaction::SOURCE_MANUAL): Transaction
     {
-        return DB::transaction(function () use ($userId, $data, $entries): Transaction {
+        return DB::transaction(function () use ($userId, $data, $entries, $source): Transaction {
             $allocation = null;
             $data['occurred_at'] ??= now()->utc()->toISOString();
             if ($entries === null && $data['kind'] === Transaction::KIND_INCOME) {
-                $allocation = $this->allocate->income($userId, $data['amount_minor'], $data['occurred_at'], $data['category_id'] ?? null, $data['concept']);
+                $allocation = $this->allocate->income($userId, $data['amount_minor'], $data['occurred_at'], $data['category_id'] ?? $data['suggested_category_id'] ?? null, $data['concept']);
                 $entries = $allocation->entries;
             }
             if ($entries !== null && $data['kind'] === Transaction::KIND_TRANSFER) {
@@ -39,7 +39,7 @@ class RecordTransaction
             }
             $data['entries'] = $entries ?? $this->categoryWallet($userId, $data) ?? $this->allocate->expense($userId, $data['amount_minor']);
 
-            $transaction = $this->post->execute($userId, $data);
+            $transaction = $this->post->execute($userId, $data, $source);
             foreach ($allocation->repayments ?? [] as $repayment) {
                 WalletDebtEntry::query()->create([
                     'user_id' => $userId, 'transaction_id' => $transaction->id,
