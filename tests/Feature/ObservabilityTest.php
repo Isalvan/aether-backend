@@ -80,6 +80,31 @@ it('masks emails and secrets in messages, drops local variables, extra data and 
         ->and($scrubbed->getBreadcrumbs()[0]->getMessage())->not->toContain('persona@example.test');
 });
 
+it('AETHER-ERRORES-2: no envía a Sentry importes, correos ni datos de salud', function (string $message, string $expected) {
+    $event = Event::createEvent();
+    $event->setExceptions([new ExceptionDataBag(new RuntimeException($message))]);
+    $event->setMessage($message);
+    $event->setBreadcrumb([new Breadcrumb(Breadcrumb::LEVEL_INFO, Breadcrumb::TYPE_DEFAULT, 'log', $message)]);
+
+    $scrubbed = SentryScrubber::beforeSend($event);
+
+    expect($scrubbed->getExceptions()[0]->getValue())->toBe($expected)
+        ->and($scrubbed->getMessage())->toBe($expected)
+        ->and($scrubbed->getBreadcrumbs()[0]->getMessage())->toBe($expected);
+})->with([
+    'consulta con sus valores' => [
+        "SQLSTATE[23505]: Unique violation: 7 ERROR:  duplicate key value violates unique constraint \"users_email_unique\"\nDETAIL:  Key (email)=(persona@example.test) already exists. (Connection: pgsql, SQL: insert into \"movements\" (\"amount\", \"concept\") values (1234.56, Farmacia))",
+        'SQLSTATE[23505]: Unique violation: # ERROR:  duplicate key value violates unique constraint "users_email_unique"',
+    ],
+    'valor mal escrito' => [
+        'SQLSTATE[22P02]: ERROR:  invalid input syntax for type integer: "Farmacia" (Connection: pgsql, SQL: select 1)',
+        'SQLSTATE[22P02]: ERROR:  invalid input syntax for type integer: [filtrado]',
+    ],
+    'importe' => ['La hucha «Viaje» no tiene 1.234,56 € para persona@example.test', 'La hucha [filtrado] no tiene # € para [filtrado]'],
+    'salud' => ['Pulso 182 y peso 71.5 fuera de rango', 'Pulso # y peso # fuera de rango'],
+    'clase del código' => ["Class 'Flowt\\Mail\\Reader' not found", "Class 'Flowt\\Mail\\Reader' not found"],
+]);
+
 it('tags the event with the correlation identifier of the request', function () {
     $id = (string) Str::uuid7();
     Correlation::set($id);

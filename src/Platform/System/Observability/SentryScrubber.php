@@ -53,15 +53,29 @@ final class SentryScrubber
     }
 
     /**
-     * Sustituye correos y cadenas con aspecto de secreto (tokens, claves, hashes).
+     * Sustituye correos, cifras, textos entrecomillados y cadenas con aspecto de secreto (tokens, claves, hashes).
      */
     public static function maskText(string $text): string
     {
+        // Laravel añade la consulta con sus valores, y PostgreSQL la fila que falla.
+        $text = preg_replace('/\s*(?:\(Connection: |\b(?:DETAIL|CONTEXT|HINT|QUERY):\s).*/s', '', $text) ?? self::MASK;
+        // De lo entrecomillado solo se conservan los nombres del código: tablas, restricciones y clases.
+        $text = preg_replace_callback(
+            '/"([^"]*)"|«([^»]*)»|(?<!\w)\'([^\']*)\'/u',
+            fn (array $match): string => preg_match('/^(?:[a-z0-9]+(?:_[a-z0-9]+)+|\w+(?:(?:\\\\|::)\w+)+)$/', end($match)) === 1 ? $match[0] : self::MASK,
+            $text,
+        ) ?? self::MASK;
         $text = preg_replace('/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/iu', self::MASK, $text) ?? self::MASK;
         // Los UUID se conservan: son identificadores, no secretos, y hacen falta para investigar.
         $text = preg_replace_callback(
             '/[A-Za-z0-9+\/_=-]{32,}/',
             fn (array $match): string => preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $match[0]) === 1 ? $match[0] : self::MASK,
+            $text,
+        ) ?? self::MASK;
+        // Cualquier cifra puede ser un importe o un dato de salud.
+        $text = preg_replace(
+            '/(?:SQLSTATE\[\w+\]|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b)(*SKIP)(*FAIL)|(?<![A-Za-z_])\d+(?:[.,]\d+)*/i',
+            '#',
             $text,
         ) ?? self::MASK;
 
