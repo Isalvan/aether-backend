@@ -38,8 +38,6 @@ En `main` están integradas las fases 0 a 8 (Platform, Flowt y Zenith), la 7.5 d
 
 2026-12-23: [cuadro del Hub](docs/ecosistema/cuadro-del-hub.md) implementado para Flowt y Zenith (`hub_card_url` en `GET /api/v1/applications` y `GET /api/v1/{flowt,zenith}/hub-card`, con el dibujo en `public/hub/`). Verificado con Pest en local (`HubCard*Test.php`); sin desplegar ni probar contra el Hub.
 
-2026-12-24: el cuadro de Zenith propone el mismo entreno que la portada de Zenith (`Zenith\Planning\Actions\ProposedRoutine`): lo pendiente más antiguo de la semana antes que lo de hoy. Verificado con Pest en local; sin desplegar.
-
 ## Pendiente
 
 - **Integración (2026-10-15)**: los stacks de Flowt (7.1 a 7.4, 7.2, API del frontend y tiempo real), Zenith (8.1 a 8.4) y la 9.1, y las pruebas en paralelo, están fusionados en `main`. Las entregas de abajo marcadas como "pendiente de revisión" quedan integradas.
