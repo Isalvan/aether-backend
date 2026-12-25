@@ -22,6 +22,7 @@ use Platform\Identity\Enums\UserRole;
 use Platform\Identity\Models\User;
 use Platform\Mcp\Commands\IssueMcpTokenCommand;
 use Platform\Notifications\Commands\PruneNotificationsCommand;
+use Platform\System\Commands\SeedDemoCommand;
 use Platform\System\Http\Controllers\HealthCheckController;
 use Zenith\Compliance\Commands\EvaluateComplianceCommand;
 use Zenith\Imports\Commands\ImportZenithCommand;
@@ -54,6 +55,7 @@ class PlatformServiceProvider extends ServiceProvider
                 InviteUserCommand::class,
                 IssueMcpTokenCommand::class,
                 ImportZenithCommand::class,
+                SeedDemoCommand::class,
                 PruneEventsCommand::class,
                 PruneNotificationsCommand::class,
                 PublishOutboxCommand::class,
