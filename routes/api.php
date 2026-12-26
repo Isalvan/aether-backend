@@ -102,6 +102,7 @@ Route::prefix('v1/zenith')
         require __DIR__.'/zenith/routines.php';
         require __DIR__.'/zenith/body-weight.php';
         require __DIR__.'/zenith/health.php';
+        require __DIR__.'/zenith/creatine.php';
         require __DIR__.'/zenith/workouts.php';
         require __DIR__.'/zenith/stats.php';
         require __DIR__.'/zenith/plan.php';
