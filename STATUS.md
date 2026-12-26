@@ -84,6 +84,7 @@ Al publicar Percha, el login con Google volvía a Flowt porque su URL no estaba 
 
 - Revisado: aislamiento entre cuentas (rutas con `whereUuid`, consultas por `user_id`, ids del cuerpo validados contra la cuenta), OAuth de los MCP (PKCE S256, rotación y reutilización de códigos y tokens de renovación, retorno validado), `EnsureMcpAccess` y permisos de escritura de las herramientas, CORS, CSRF de Sanctum, PIN de Flowt con bloqueo, conexión de Gmail con `state` ligado a la sesión, ID token de Google con audiencia, SQL sin interpolar, sin asignación masiva abierta.
 - Corregido: SSRF por el `endpoint` de las suscripciones Web Push (solo servicios push admitidos), límite de contraseñas fallidas por cuenta además de por IP, Swagger oculto en producción y Reverb 1.15 (avisos de `composer audit`, uno alto).
+- 2026-12-26: registro de creatina de Zenith (`/api/v1/zenith/creatine` y cuatro ajustes `creatine_*`, reglas ZENITH-CREATINA-1 a 5 del vault). `tests/Feature/Zenith/CreatineTest.php`.
 - 2026-12-24: la app ve la IP real del cliente (PR #104): solo se confía en `X-Forwarded-For` de las redes privadas, donde está Caddy; el límite de login por IP deja de compartirse entre todos. `tests/Feature/TrustedProxyTest.php`.
 - Sin verificar contra producción: la nube de trabajo no llega a `aetherhub.es`.
 

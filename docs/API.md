@@ -3570,6 +3570,14 @@ En modo compacto (dentro de las opciones de huecos de rutinas), incluye únicame
   - Respuesta HTTP 204 No Content.
   - Errores: HTTP 401, HTTP 403, HTTP 404 (si no existe pesaje para ese día), HTTP 422 (fecha malformada).
 
+### Endpoints de creatina (`/api/v1/zenith/creatine`)
+
+Registro de los días en que se tomó. El día que no está en la lista no se tomó. Las horas del recordatorio y los periodos en que estuvo activado van en los ajustes (`creatine_enabled`, `creatine_time`, `creatine_last_time`, `creatine_periods`).
+
+- `GET /api/v1/zenith/creatine`: lista paginada por fecha descendente, `{ date, time }`.
+- `PUT /api/v1/zenith/creatine/{date}`: marca el día como tomado (`{ "time": "21:05" }`, opcional). Reenviarlo no duplica. HTTP 422 si la fecha es futura.
+- `DELETE /api/v1/zenith/creatine/{date}`: el día queda como no tomado. HTTP 204 aunque no estuviera.
+
 ### Endpoints de salud diaria (`/api/v1/zenith/health/days`)
 
 Resumen por día que la app Android de Zenith lee de Health Connect (pasos, sueño, pulso, oxígeno en sangre…). Un registro por cuenta y día local; la noche cuenta para el día en que te despiertas. Toda métrica es opcional.

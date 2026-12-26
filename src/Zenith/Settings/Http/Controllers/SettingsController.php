@@ -50,6 +50,13 @@ class SettingsController
             'theme' => ['sometimes', 'nullable', 'string', Rule::in(array_column(Catalog::themes(), 'id'))],
             'title' => ['sometimes', 'nullable', 'string', 'max:60'],
             'reminder_time' => ['sometimes', 'nullable', 'date_format:H:i'],
+            'creatine_enabled' => ['sometimes', 'boolean'],
+            'creatine_time' => ['sometimes', 'nullable', 'date_format:H:i'],
+            'creatine_last_time' => ['sometimes', 'nullable', 'date_format:H:i'],
+            'creatine_periods' => ['sometimes', 'nullable', 'array', 'list', 'max:200'],
+            'creatine_periods.*' => ['array:from,to'],
+            'creatine_periods.*.from' => ['required', 'date_format:Y-m-d'],
+            'creatine_periods.*.to' => ['present', 'nullable', 'date_format:Y-m-d'],
         ];
         // Favoritos de la biblioteca (ids de la app) y configuraciones guardadas del constructor de informes.
         $rules['favorite_exercises'] = ['sometimes', 'nullable', 'array', 'list', 'max:500'];

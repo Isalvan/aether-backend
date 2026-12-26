@@ -26,6 +26,7 @@ it('returns all migration defaults without inserting a row', function () {
         'goal' => null, 'injuries' => null, 'description' => null, 'effort_scale' => 'rpe',
         'internal_reminders_enabled' => false, 'reminder_time' => null, 'reminder_days' => null, 'rest_push_enabled' => false,
         'theme' => null, 'title' => null, 'favorite_exercises' => null, 'report_configs' => null,
+        'creatine_enabled' => false, 'creatine_time' => null, 'creatine_last_time' => null, 'creatine_periods' => null,
     ]]);
     expect(UserSettings::query()->count())->toBe(0);
 });
